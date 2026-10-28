@@ -372,7 +372,10 @@ class SeeingSystem:
         self.things_seen = []  # Visual observations
         
         # Learning
-        # Ledger: key -> {first_seen, times_seen, simulation, memory_strength}.
+        # Ledger: key -> {first_seen, times_seen, simulation}.  No
+        # memory_strength (DATA-5): episodes.py calls that name an
+        # engineering parameter, and what a person has instead is
+        # familiarity - which is `times_seen`.
         # The key is an internal index and nothing else (OPEN-21 C): it holds
         # no content, it is never placed in `what`, and it means nothing
         # outside this ledger.  Categories are grown by induction, never
@@ -413,6 +416,14 @@ class SeeingSystem:
                     state = json.load(f)
                     self.visual_acuity = state.get("visual_acuity", 0.2)
                     self.known_objects = state.get("known_objects", {})
+                    # DATA-5 (2026-10-29): strength went, and a file written
+                    # before that date still carries it inside every entry.
+                    # Strip it on the way in, so the next save is clean and
+                    # nothing downstream can read a number that no longer
+                    # means anything.
+                    for entry in self.known_objects.values():
+                        if isinstance(entry, dict):
+                            entry.pop("memory_strength", None)
                     self._next_category = state.get("next_category", 0)
             except:
                 pass
@@ -843,70 +854,34 @@ class SeeingSystem:
             "visual_memory_size": len(self.visual_memory)
         }
     
-    def consolidate_visual_memory(self):
-        """
-        Visual Memory Consolidation
-        Like sleep-dependent memory consolidation in the brain
-        Reviews and strengthens important visual memories
-        """
-        consolidated = 0
-        
-        for obj_name, obj_data in self.known_objects.items():
-            times_seen = obj_data.get("times_seen", 0)
-            
-            # Calculate memory importance
-            importance = times_seen / 10.0  # More seen = more important
-            
-            # Apply spaced repetition
-            if "memory_strength" not in obj_data:
-                obj_data["memory_strength"] = 0.5
-            
-            # Strengthen based on importance and recency
-            if importance > 0.5:
-                obj_data["memory_strength"] = min(1.0, 
-                    obj_data["memory_strength"] + 0.01 * importance)
-                consolidated += 1
-            
-            # Decay weak memories
-            if obj_data["memory_strength"] < 0.1 and times_seen < 3:
-                # Mark for forgetting (but don't delete immediately)
-                obj_data["memory_strength"] *= 0.9
-        
-        self._save_state()
-        return consolidated
-
-    def forget_pass(self, max_objects=500, max_things=600,
-                    forget_threshold=0.05):
+    def forget_pass(self, max_objects=500, max_things=600):
         """
         Sleep-time pruning, called by MemoryPipeline.sleep().
 
-        consolidate_visual_memory() only lowers memory_strength, and strength
-        multiplied by 0.9 never reaches zero - so it never deletes anything.
-        This method does the actual deleting.
+        DATA-5 (2026-10-29) took the strength number away, and with it the
+        pass that only ever lowered it - episodes.py had already ruled
+        `memory_strength` an engineering parameter, and a store whose whole
+        job is multiplying a score by 0.9 never deletes anything.
+
+        What is left is the shape hearing already uses: a budget, kept by
+        how often a category was met, because familiarity is the part of
+        this a person actually has.
         """
         dropped = {"known_objects": 0, "things_seen": 0,
                    "visual_memory": 0}
 
-        # Objects that were seen once, long ago, and never impressed
+        # A budget rather than a threshold: the ledger gains a row for every
+        # distinct shape ever met and nothing else prunes it, so without
+        # this it grows without end.
         before = len(self.known_objects)
-        weak = [
-            name for name, d in self.known_objects.items()
-            if d.get("times_seen", 0) < 3
-            and d.get("memory_strength", 0.5) < forget_threshold
-        ]
-        for name in weak:
-            del self.known_objects[name]
-        dropped["known_objects"] = before - len(self.known_objects)
-
-        if len(self.known_objects) > max_objects:
+        if before > max_objects:
             ranked = sorted(
                 self.known_objects.items(),
-                key=lambda kv: (kv[1].get("memory_strength", 0.5),
-                                kv[1].get("times_seen", 0)),
+                key=lambda kv: kv[1].get("times_seen", 0),
                 reverse=True,
             )
             keep = dict(ranked[:max_objects])
-            dropped["known_objects"] += len(self.known_objects) - len(keep)
+            dropped["known_objects"] = before - len(keep)
             self.known_objects = keep
 
         # Raw observation buffers: vision is not a video recorder

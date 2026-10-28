@@ -255,8 +255,11 @@ def test_r3_focus_never_reaches_back_into_a_record_already_written(tmp_path):
     # about to be written, never the amount by which a stored one moves.
     assert (distracted.known_objects["0"]["simulation"]
             == intent.known_objects["0"]["simulation"])
-    assert (distracted.known_objects["0"]["memory_strength"]
-            == intent.known_objects["0"]["memory_strength"])
+    # The same rehearsal either way.  DATA-5 removed `memory_strength`, so
+    # how often a category counts as met is the number left to disagree
+    # about - and attention must not move it.
+    assert (distracted.known_objects["0"]["times_seen"]
+            == intent.known_objects["0"]["times_seen"])
 
 
 # ---------------------------------------------------------------------------

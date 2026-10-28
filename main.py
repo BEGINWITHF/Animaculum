@@ -48,7 +48,9 @@ def register_stores(pipeline, senses, brain):
     )
     pipeline.register(
         "seeing",
-        consolidate=senses.seeing.consolidate_visual_memory,
+        # DATA-5 (2026-10-29): no consolidate pass.  What it did was lower a
+        # strength number that is no longer stored, and a pass whose whole
+        # job is multiplying a score never deletes anything.
         forget=senses.seeing.forget_pass,
     )
     pipeline.register("learning", forget=brain.forget_pass)

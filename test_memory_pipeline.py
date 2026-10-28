@@ -645,7 +645,6 @@ def test_hearing_forget_pass_really_deletes(tmp_path):
             "first_seen": "2026-10-29T00:00:00",
             "times_seen": index + 1,
             "simulation": [0.1, 0.2, 0.3, 0.4],
-            "memory_strength": 0.5,
         }
 
     report = h.forget_pass(max_auditory=10)
@@ -665,21 +664,32 @@ def test_hearing_forget_pass_really_deletes(tmp_path):
 
 def test_seeing_forget_pass_really_deletes(tmp_path):
     s = SeeingSystem(str(tmp_path))
-    s.known_objects = {
-        "forgettable": {"times_seen": 1, "memory_strength": 0.01},
-        "memorable": {"times_seen": 30, "memory_strength": 0.9},
-    }
+    for index in range(600):
+        s.known_objects[str(index)] = {
+            "first_seen": "2026-10-29T00:00:00",
+            "times_seen": index + 1,
+            "simulation": [0.1] * 19,
+        }
     s.things_seen = [{"n": i} for i in range(1000)]
 
-    report = s.forget_pass(max_things=50)
+    report = s.forget_pass(max_objects=10, max_things=50)
 
-    assert "forgettable" not in s.known_objects
-    assert "memorable" in s.known_objects
+    # A budget, kept by how often a category was met - familiarity, which is
+    # what a person has (DATA-5), and the same shape hearing already uses.
+    assert len(s.known_objects) == 10
+    assert report["known_objects"] == 590
+    assert "599" in s.known_objects
+    assert "0" not in s.known_objects
+
     assert len(s.things_seen) == 50
     assert report["things_seen"] == 950
 
+    # and it is written to disk, otherwise sleep was theatre
     reloaded = SeeingSystem(str(tmp_path))
-    assert "memorable" in reloaded.known_objects
+    assert len(reloaded.known_objects) == 10
+    # DATA-5: even a file written before the field was removed comes back
+    # without it, because it is stripped on the way in.
+    assert "memory_strength" not in next(iter(reloaded.known_objects.values()))
 
 
 def test_human_like_keeps_state_but_holds_no_memories(tmp_path):

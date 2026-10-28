@@ -192,11 +192,13 @@ def show_seeing():
         return
     ranked = sorted(known.items(),
                     key=lambda kv: kv[1].get("times_seen", 0), reverse=True)
-    print(f"{len(ranked)} distinct objects, strongest first:")
+    # DATA-5 (2026-10-29): no strength column.  It was an engineering
+    # parameter - episodes.py ruled that name out - and how often a category
+    # has been met is the familiarity a person does have.
+    print(f"{len(ranked)} distinct objects, most often met first:")
     for name, data in ranked[:12]:
         first = str(data.get("first_seen", ""))[:19].replace("T", " ")
         print(f"  {name:<24} seen {data.get('times_seen', 0):>4}x  "
-              f"strength {data.get('memory_strength', 0):.2f}  "
               f"since {first}")
 
 

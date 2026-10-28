@@ -80,9 +80,13 @@ def induct(descriptor, ledger, next_key=0, tau=INDUCTION_TAU,
             (1.0 - alpha) * old + alpha * new
             for old, new in zip(simulation, descriptor)
         ]
+        # No strength, and none to add.  A category carries how often it was
+        # met and nothing else: episodes.py already ruled that name out -
+        # "times_seen, memory_strength, salience ... are engineering
+        # parameters, not parts of an episode (DATA-4 / DATA-5)" - and
+        # OPEN-19 deleted the same field from patterns for the same reason.
+        # Familiarity is what a person has, and that is `times_seen`.
         entry["times_seen"] = entry.get("times_seen", 0) + 1
-        entry["memory_strength"] = min(
-            1.0, entry.get("memory_strength", 0.5) + 0.05)
         return best_key, next_key
 
     key = str(next_key)
@@ -94,6 +98,5 @@ def induct(descriptor, ledger, next_key=0, tau=INDUCTION_TAU,
         "first_seen": first_seen,
         "times_seen": 1,
         "simulation": list(descriptor),
-        "memory_strength": 0.5,
     }
     return key, next_key

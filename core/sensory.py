@@ -108,27 +108,23 @@ class SensorySystem:
         self.awareness_level = min(1.0, self.awareness_level + 0.2)
         self._save_state()
     
-    def sleep_like_consolidation(self):
+    def rest_for_the_night(self):
         """
-        Sleep-like memory consolidation
-        Consolidates memories from all sensory systems
-        Like the brain during sleep
+        What sleep still owes the senses: the body's own reset.
+
+        There is no consolidation pass here any more.  DATA-5 (2026-10-29)
+        took the strength number away - episodes.py had already called it an
+        engineering parameter - and both old passes did nothing but lower
+        it.  `forget_pass` does the same reset as part of the night, so this
+        exists only as the entry point the GUI presses.
         """
-        # Consolidate visual memories
-        seeing_consolidated = self.seeing.consolidate_visual_memory()
-        
-        # Reset sensory fatigue
         self.fatigue_level = max(0.0, self.fatigue_level - 0.5)
         self.sensory_load = 0.0
         self.awareness_level = min(1.0, self.awareness_level + 0.3)
-        
+
         self._save_state()
-        
-        # Hearing has no half of its own to speak of any more: IO-6 took its
-        # word-keyed ledger away, and what is left is pruned by its own
-        # forget_pass through the pipeline rather than by this method.
+
         return {
-            "seeing_consolidated": seeing_consolidated,
             "fatigue_reset": self.fatigue_level,
             "awareness_restored": self.awareness_level
         }

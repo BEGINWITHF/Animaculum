@@ -197,7 +197,10 @@ class SensoryExperienceWindow(QMainWindow):
     def sleep_worker(self):
         """Sleep worker"""
         try:
-            result = self.senses.sleep_like_consolidation()
-            self.message_label.setText("Memories consolidated")
+            # DATA-5: nothing is left to consolidate - both old passes only
+            # lowered a strength number that is no longer stored.  What this
+            # button presses is the body's own night reset.
+            self.senses.rest_for_the_night()
+            self.message_label.setText("Senses rested")
         except Exception as e:
             self.message_label.setText(f"Error: {str(e)}")

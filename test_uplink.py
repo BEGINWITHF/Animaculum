@@ -557,6 +557,37 @@ def test_a_device_reaches_a_live_host_without_any_hardware(tmp_path, server):
                         "--once"]) == 0
 
 
+def test_a_device_ships_both_of_its_channels_to_a_live_host(tmp_path,
+                                                            deliveries,
+                                                            server):
+    """
+    CAP-2, from the sending side.  Every other device test here either
+    turns both senses off or exercises a failure - this is the one that
+    actually sends an observation, once for each channel a device is
+    allowed to use, and checks that what left is what arrived.
+    """
+    import device
+
+    _, port = server.address
+    cfg = dict(uplink_config.DEFAULTS, token=TOKEN, port=port)
+
+    frame = b"\xff\xd8\xff\xe0a-jpeg-a-device-would-read"
+    device.push(cfg, "image/jpeg", frame)
+
+    samples = struct.pack("<1024h", *([9000] * 1024))
+    device.push(cfg, "audio/pcm", samples,
+                extra={"X-Sample-Rate": "16000", "X-Channels": "1"})
+
+    # CAP-2: vision and hearing, and a third channel would be a bug.
+    assert [channel for channel, _, _ in deliveries] == ["vision", "sound"]
+    # CAP-7: the transport carries bytes it never opened, so what arrived is
+    # byte for byte what was sent - the host, not the wire, is what looks.
+    assert deliveries[0][1] == frame
+    assert deliveries[1][1] == samples
+    assert deliveries[1][2]["sample_rate"] == 16000
+    assert deliveries[1][2]["channels"] == 1
+
+
 def test_a_device_refuses_the_placeholder_token(tmp_path):
     import device
 

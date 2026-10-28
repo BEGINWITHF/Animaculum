@@ -640,28 +640,27 @@ def test_ledger_survives_a_restart(tmp_path):
 
 def test_hearing_forget_pass_really_deletes(tmp_path):
     h = HearingSystem(str(tmp_path))
-    h.auditory_memory = {
-        "weak": {"strength": 0.01, "times_heard": 1},
-        "strong": {"strength": 0.9, "times_heard": 20},
-    }
-    h.known_sounds = {
-        "rare": {"times_heard": 1, "strength": 0.01},
-        "common": {"times_heard": 5, "strength": 0.5},
-    }
-    h.words_recognized = [str(i) for i in range(1000)]
+    for index in range(600):
+        h.auditory_ledger[str(index)] = {
+            "first_seen": "2026-10-29T00:00:00",
+            "times_seen": index + 1,
+            "simulation": [0.1, 0.2, 0.3, 0.4],
+            "memory_strength": 0.5,
+        }
 
-    report = h.forget_pass(max_words=100)
+    report = h.forget_pass(max_auditory=10)
 
-    assert "weak" not in h.auditory_memory
-    assert "strong" in h.auditory_memory
-    assert "rare" not in h.known_sounds
-    assert "common" in h.known_sounds
-    assert len(h.words_recognized) == 100
-    assert report["known_sounds"] == 1
+    assert len(h.auditory_ledger) == 10
+    assert report["auditory_ledger"] == 590
+    # What survives is what was met most often: forgetting here is a row
+    # gone, not a score lowered - a store which only lowers strength never
+    # forgets anything (register_stores).
+    assert "599" in h.auditory_ledger
+    assert "0" not in h.auditory_ledger
 
     # and it is written to disk, otherwise sleep was theatre
     reloaded = HearingSystem(str(tmp_path))
-    assert "strong" in reloaded.auditory_memory
+    assert len(reloaded.auditory_ledger) == 10
 
 
 def test_seeing_forget_pass_really_deletes(tmp_path):
@@ -800,15 +799,21 @@ def test_pruning_only_ever_touches_patterns(tmp_path):
     assert set(report) == {"patterns"}
 
 
-def test_sensory_history_is_capped(tmp_path):
+def test_sleep_resets_the_body(tmp_path):
+    """
+    The `sensory_history` buffer is gone with IO-6 (its only writer took a
+    text payload); what sleep still owes the body is the reset, and it has
+    to reach the disk or the night was theatre.
+    """
     s = SensorySystem(str(tmp_path))
-    s.sensory_history = [{"n": i} for i in range(1000)]
     s.sensory_load = 0.9
+    s.fatigue_level = 0.8
 
-    s.forget_pass(max_history=100)
+    s.forget_pass()
 
-    assert len(s.sensory_history) == 100
     assert s.sensory_load == 0.0
+    assert s.fatigue_level == pytest.approx(0.3)
+    assert SensorySystem(str(tmp_path)).sensory_load == 0.0
 
 
 # ---------------------------------------------------------------------------

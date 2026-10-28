@@ -82,7 +82,7 @@ class SensoryStatusWidget(QWidget):
         hearing_title.setStyleSheet("color: #007acc; font-size: 12px; font-weight: bold;")
         layout.addWidget(hearing_title)
         
-        self.hearing_label = QLabel("Sounds heard: 0")
+        self.hearing_label = QLabel("Sound categories: 0")
         self.hearing_label.setStyleSheet("color: #eee; font-size: 11px;")
         layout.addWidget(self.hearing_label)
         
@@ -118,10 +118,12 @@ class SensoryStatusWidget(QWidget):
             fatigue = stats.get("fatigue_level", 0)
             self.fatigue_label.setText(f"Fatigue: {fatigue:.2f}")
             
-            # Update hearing
+            # Update hearing.  IO-6 / DATA-7: hearing counts the categories
+            # it has met, and there is no "sounds heard" any more because
+            # nothing along the path could name a sound.
             hearing_stats = stats.get("hearing", {})
-            sounds = hearing_stats.get("total_sounds_heard", 0)
-            self.hearing_label.setText(f"Sounds heard: {sounds}")
+            categories = hearing_stats.get("sound_categories", 0)
+            self.hearing_label.setText(f"Sound categories: {categories}")
             
             # Update seeing
             seeing_stats = stats.get("seeing", {})

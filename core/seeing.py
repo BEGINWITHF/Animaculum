@@ -370,7 +370,6 @@ class SeeingSystem:
         
         # What has been seen
         self.things_seen = []  # Visual observations
-        self.objects_recognized = []  # Processed objects
         
         # Learning
         # Ledger: key -> {first_seen, times_seen, simulation, memory_strength}.
@@ -414,7 +413,6 @@ class SeeingSystem:
                     state = json.load(f)
                     self.visual_acuity = state.get("visual_acuity", 0.2)
                     self.known_objects = state.get("known_objects", {})
-                    self.objects_recognized = state.get("objects_recognized", [])
                     self._next_category = state.get("next_category", 0)
             except:
                 pass
@@ -425,7 +423,6 @@ class SeeingSystem:
         state = {
             "visual_acuity": self.visual_acuity,
             "known_objects": self.known_objects,
-            "objects_recognized": self.objects_recognized,
             "next_category": self._next_category,
             "last_updated": datetime.now().isoformat()
         }
@@ -841,7 +838,6 @@ class SeeingSystem:
             "visual_acuity": self.visual_acuity,
             "camera_available": self.camera_available,
             "total_things_seen": len(self.things_seen),
-            "objects_recognized": len(self.objects_recognized),
             "unique_objects": len(self.known_objects),
             "focus_level": self.focus_level,
             "visual_memory_size": len(self.visual_memory)
@@ -879,7 +875,7 @@ class SeeingSystem:
         self._save_state()
         return consolidated
 
-    def forget_pass(self, max_objects=500, max_things=600, max_recognized=600,
+    def forget_pass(self, max_objects=500, max_things=600,
                     forget_threshold=0.05):
         """
         Sleep-time pruning, called by MemoryPipeline.sleep().
@@ -888,7 +884,7 @@ class SeeingSystem:
         multiplied by 0.9 never reaches zero - so it never deletes anything.
         This method does the actual deleting.
         """
-        dropped = {"known_objects": 0, "things_seen": 0, "objects_recognized": 0,
+        dropped = {"known_objects": 0, "things_seen": 0,
                    "visual_memory": 0}
 
         # Objects that were seen once, long ago, and never impressed
@@ -917,9 +913,6 @@ class SeeingSystem:
         if len(self.things_seen) > max_things:
             dropped["things_seen"] = len(self.things_seen) - max_things
             self.things_seen = self.things_seen[-max_things:]
-        if len(self.objects_recognized) > max_recognized:
-            dropped["objects_recognized"] = len(self.objects_recognized) - max_recognized
-            self.objects_recognized = self.objects_recognized[-max_recognized:]
 
         if len(self.visual_memory) > max_objects:
             ranked = sorted(

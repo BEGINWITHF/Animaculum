@@ -30,9 +30,6 @@ class SensorySystem:
         self.sensory_load = 0.0  # 0=no input, 1=overloaded
         self.fatigue_level = 0.0  # 0=rested, 1=exhausted
         
-        # Sensory history
-        self.sensory_history = []
-        
         self._load_state()
     
     def _load_state(self):
@@ -60,39 +57,6 @@ class SensorySystem:
         with open(state_file, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=2, ensure_ascii=False)
     
-    def process_sensory_input(self, input_type, data):
-        """
-        Process any sensory input.
-        Like a brain integrating different senses.
-        """
-        result = None
-        
-        if input_type == "hearing":
-            result = self.hearing.hear_sound(data.get("sound", ""), data.get("volume", 1.0))
-            self.sensory_load += 0.1
-        
-        elif input_type == "seeing":
-            result = self.seeing.see_visual(data.get("description", ""), data.get("details"))
-            self.sensory_load += 0.15
-        
-        # Update awareness based on sensory input
-        self.awareness_level = min(1.0, self.awareness_level + 0.05)
-        
-        # Add to history
-        self.sensory_history.append({
-            "type": input_type,
-            "data": data,
-            "result": result,
-            "timestamp": datetime.now().isoformat()
-        })
-        
-        # Check for sensory overload
-        if self.sensory_load > 0.8:
-            self.awareness_level = max(0.1, self.awareness_level - 0.2)
-        
-        self._save_state()
-        return result
-    
     def see_camera(self):
         """
         Capture and process camera input.
@@ -118,17 +82,22 @@ class SensorySystem:
         self._save_state()
         return result
     
-    def hear_sound(self, sound, volume=1.0):
+    def hear_samples(self, samples, sample_rate=44100, now=None):
         """
-        Process hearing input.
-        Like hearing a sound.
+        One act of hearing, from raw samples: the only way in.
+
+        IO-6 / DATA-7 (2026-10-29) took the old `hear_sound` away with the
+        words it fed.  Sound arrives as samples or it does not arrive - the
+        old signature took a string, and a string is a word.
         """
-        result = self.hearing.hear_sound(sound, volume)
+        result = self.hearing.hear_samples(samples, sample_rate, now=now)
+        if result is None:
+            return None
         self.sensory_load += 0.1
         self.awareness_level = min(1.0, self.awareness_level + 0.05)
         self._save_state()
         return result
-    
+
     def rest(self):
         """
         Rest and recover from sensory fatigue.
@@ -145,9 +114,6 @@ class SensorySystem:
         Consolidates memories from all sensory systems
         Like the brain during sleep
         """
-        # Consolidate hearing memories
-        hearing_consolidated = self.hearing.consolidate_auditory_memory()
-        
         # Consolidate visual memories
         seeing_consolidated = self.seeing.consolidate_visual_memory()
         
@@ -158,24 +124,25 @@ class SensorySystem:
         
         self._save_state()
         
+        # Hearing has no half of its own to speak of any more: IO-6 took its
+        # word-keyed ledger away, and what is left is pruned by its own
+        # forget_pass through the pipeline rather than by this method.
         return {
-            "hearing_consolidated": hearing_consolidated,
             "seeing_consolidated": seeing_consolidated,
             "fatigue_reset": self.fatigue_level,
             "awareness_restored": self.awareness_level
         }
     
-    def forget_pass(self, max_history=500):
+    def forget_pass(self):
         """
-        Sleep-time pruning of the sensory buffer, called by MemoryPipeline.sleep().
+        Sleep-time reset of the body, called by MemoryPipeline.sleep().
 
-        sensory_history used to grow forever and was never written to disk,
-        so it was both a memory leak and useless across restarts.
+        The `sensory_history` buffer this used to cap went out with IO-6
+        (2026-10-29): its only writer took a text payload and called a
+        method that no longer exists, it was never written to disk, and it
+        was unbounded - a memory leak holding nothing worth having.
         """
         dropped = 0
-        if len(self.sensory_history) > max_history:
-            dropped = len(self.sensory_history) - max_history
-            self.sensory_history = self.sensory_history[-max_history:]
 
         # Sensory load must not survive the night
         self.sensory_load = 0.0

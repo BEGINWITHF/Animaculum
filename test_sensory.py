@@ -12,9 +12,25 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import pytest
+
+try:
+    import numpy as np
+except ImportError:
+    np = None
+
+needs_numpy = pytest.mark.skipif(np is None, reason="numpy is not installed")
+
 from core.sensory import SensorySystem
 from core.pure_learning import PureLearningSystem
 from core.seeing import SeeingSystem
+
+
+def _tone(frequency, rate=44100, seconds=0.5):
+    """A s16 signal. Hearing takes samples; it never took a word."""
+    t = np.arange(int(rate * seconds)) / float(rate)
+    wave = np.sin(2.0 * np.pi * frequency * t) * 20000.0
+    return np.clip(wave, -32768, 32767).astype(np.int16)
 
 
 def run_demo():
@@ -29,12 +45,13 @@ def run_demo():
     senses = SensorySystem()
     brain = PureLearningSystem()
 
-    # Hearing
+    # Hearing: samples in, categories out.  IO-6 / DATA-7 - there is no
+    # string anywhere along this path, and nothing that leaves it could
+    # name a sound.
     print("1. HEARING:")
-    senses.hear_sound("hello", 1.0)
-    print("   I heard: hello")
-    senses.hear_sound("world", 0.8)
-    print("   I heard: world")
+    heard = senses.hear_samples(_tone(440.0), 44100)
+    print("   streams:", (heard or {}).get("streams", 0))
+    print("   categories:", len(senses.hearing.auditory_ledger))
     print()
 
     # Camera
@@ -59,7 +76,7 @@ def run_demo():
     print("   Awareness:", stats["awareness_level"])
     print("   Sensory Load:", stats["sensory_load"])
     print("   Fatigue:", stats["fatigue_level"])
-    print("   Hearing:", stats["hearing"]["total_sounds_heard"], "sounds heard")
+    print("   Hearing:", stats["hearing"]["sound_categories"], "sound categories")
     print("   Camera:", "available" if stats["seeing"]["camera_available"] else "not available")
     print()
 
@@ -74,6 +91,7 @@ def run_demo():
     print("=== Test Complete ===")
 
 
+@needs_numpy
 def test_sensory_smoke(tmp_path, monkeypatch):
     """Hearing and brain wiring, with hardware and real data/ neutralised."""
     monkeypatch.setattr(SeeingSystem, "_check_camera", lambda self: None)
@@ -81,14 +99,25 @@ def test_sensory_smoke(tmp_path, monkeypatch):
     senses = SensorySystem(str(tmp_path / "senses"))
     brain = PureLearningSystem(str(tmp_path / "brain"))
 
-    senses.hear_sound("hello", 1.0)
-    senses.hear_sound("world", 0.8)
+    # IO-6 / DATA-7: sound arrives as samples and leaves as categories.
+    low = senses.hear_samples(_tone(440.0), 44100)
+    high = senses.hear_samples(_tone(1200.0), 44100)
 
     stats = senses.get_stats()
-    assert stats["hearing"]["total_sounds_heard"] == 2
+    assert low["streams"] >= 1
+    assert high["streams"] >= 1
+    assert stats["hearing"]["sound_categories"] >= 1
     assert 0.0 <= stats["awareness_level"] <= 1.0
     assert stats["sensory_load"] > 0.0
     assert stats["seeing"]["camera_available"] is False
+
+    # The ear keeps no word and exposes no method that takes one.  This is
+    # the same guard the brain gets below, for the same reason.
+    for attribute in ("words_recognized", "known_sounds", "auditory_memory",
+                      "sound_frequencies", "sounds_heard", "patterns_detected",
+                      "hear_sound", "hear_sentence"):
+        assert not hasattr(senses.hearing, attribute)
+    assert not hasattr(senses, "hear_sound")
 
     # DATA-7 read A: a person keeps no word list, so neither does this.
     # Nothing may exist that is keyed by a word.

@@ -40,7 +40,10 @@ def register_stores(pipeline, senses, brain):
     """
     pipeline.register(
         "hearing",
-        consolidate=senses.hearing.consolidate_auditory_memory,
+        # IO-6 (2026-10-29): hearing has nothing left to strengthen during
+        # sleep - the word-keyed ledger that `consolidate_auditory_memory`
+        # raised and decayed went out with the rest of the text path.  What
+        # hearing keeps is pruned by the same forget hook as everything else.
         forget=senses.hearing.forget_pass,
     )
     pipeline.register(

@@ -76,7 +76,8 @@ class CollectorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (running) return START_STICKY
+        Trace.note("start requested (running=$running)")
+        if (running) return START_NOT_STICKY
         running = true
 
         startForegroundNotification()
@@ -85,10 +86,16 @@ class CollectorService : Service() {
         startUploader()
         startMicrophone()
         startCamera()
-        return START_STICKY
+        // NOT sticky, and deliberately.  Sticky asks the system to restart us
+        // after every kill, and every restart is a camera open: that is the
+        // open-closed-open cycle the phone was flagging as abnormal.  A kill
+        // that stays a kill is the honest failure.  What prevents the kill is
+        // the phone's battery and autostart whitelist, not this flag.
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        Trace.note("destroy")
         running = false
         closeCamera()
         audioRecord?.let {
@@ -149,6 +156,7 @@ class CollectorService : Service() {
         // dropping it: the host being off is the normal case here, not an
         // error.
         var held: Observation? = null
+        var failures = 0
         while (running) {
             val item = held ?: queue.take()
             if (item == null) {
@@ -159,8 +167,17 @@ class CollectorService : Service() {
             // and the other place the lock is re-taken for a moment.
             holdWakeLock()
             if (uplink.tryPush(item)) {
+                Trace.note("sent ${item.contentType} ${item.body.size}B")
+                failures = 0
                 held = null
             } else {
+                failures++
+                // Once, then sparsely: a host that is off is the normal
+                // case, not an incident, and a line a second would bury
+                // whatever the camera said.
+                if (failures == 1 || failures % 30 == 0) {
+                    Trace.note("send failed x$failures (host unreachable?)")
+                }
                 held = item
                 Thread.sleep(RETRY_MS)
             }
@@ -173,7 +190,10 @@ class CollectorService : Service() {
         val rate = AUDIO_RATE
         val minBuffer = AudioRecord.getMinBufferSize(
             rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        if (minBuffer <= 0) return@Thread
+        if (minBuffer <= 0) {
+            Trace.note("microphone unavailable (no buffer size)")
+            return@Thread
+        }
 
         val record = try {
             AudioRecord(
@@ -181,7 +201,8 @@ class CollectorService : Service() {
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
                 maxOf(minBuffer, AUDIO_SAMPLE_MS * rate / 1000 * 2),
             )
-        } catch (_: SecurityException) {
+        } catch (exc: SecurityException) {
+            Trace.note("microphone refused: $exc")
             return@Thread
         }
         audioRecord = record
@@ -190,6 +211,7 @@ class CollectorService : Service() {
         val buffer = ByteArray(wanted)
         try {
             record.startRecording()
+            Trace.note("microphone recording")
             while (running) {
                 var read = 0
                 while (read < wanted && running) {
@@ -251,6 +273,7 @@ class CollectorService : Service() {
         try {
             manager.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) {
+                    Trace.note("camera opened (id=$id)")
                     camera = device
                     val surface = imageReader!!.surface
                     try {
@@ -258,23 +281,34 @@ class CollectorService : Service() {
                             listOf(surface),
                             object : CameraCaptureSession.StateCallback() {
                                 override fun onConfigured(session: CameraCaptureSession) {
+                                    Trace.note("capture session ready")
                                     captureSession = session
                                     scheduleFrames()
                                 }
-                                override fun onConfigureFailed(s: CameraCaptureSession) {}
+                                override fun onConfigureFailed(s: CameraCaptureSession) {
+                                    // The usual cause is a size this camera
+                                    // does not offer for JPEG - worth knowing
+                                    // without a debugger.
+                                    Trace.note("capture session FAILED (size " +
+                                        "$FRAME_WIDTH x $FRAME_HEIGHT unsupported?)")
+                                }
                             },
                             captureLooper,
                         )
-                    } catch (_: CameraAccessException) {
-                    } catch (_: SecurityException) {
+                    } catch (exc: Exception) {
+                        Trace.note("createCaptureSession threw: $exc")
                     }
                 }
 
                 override fun onDisconnected(device: CameraDevice) {
+                    // Something else took the camera, or the system revoked
+                    // it.  This is the line that explains a stop.
+                    Trace.note("camera DISCONNECTED")
                     device.close(); camera = null
                 }
 
                 override fun onError(device: CameraDevice, error: Int) {
+                    Trace.note("camera ERROR $error")
                     device.close(); camera = null
                 }
             }, captureLooper)
@@ -315,7 +349,8 @@ class CollectorService : Service() {
                     }
                 }.build()
             session.capture(request, null, captureLooper)
-        } catch (_: CameraAccessException) {
+        } catch (exc: CameraAccessException) {
+            Trace.note("capture failed: $exc")
             return
         }
         captureLooper.postDelayed({ if (running) scheduleFrames() }, CAPTURE_INTERVAL_MS)
@@ -363,7 +398,7 @@ class CollectorService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (exc: Exception) {
-            System.err.println("collector cannot go foreground: $exc")
+            Trace.note("foreground REFUSED: $exc")
             stopSelf()
         }
     }

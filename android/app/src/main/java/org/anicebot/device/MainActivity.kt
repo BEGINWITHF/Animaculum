@@ -29,6 +29,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Trace.init(applicationContext)
         setContentView(R.layout.activity_main)
 
         host = findViewById(R.id.host)
@@ -83,12 +84,26 @@ class MainActivity : Activity() {
 
     private fun statusText(): String {
         val cfg = Settings.read(this)
-        return if (cfg.host.isBlank()) {
+        val head = if (cfg.host.isBlank()) {
             "Not configured. Set the host and the token, then press Start."
         } else {
-            "Ready for ${cfg.host}:${cfg.port} as ${cfg.deviceId}.  " +
-                "It sees and hears, and it keeps nothing here."
+            "Target ${cfg.host}:${cfg.port} as ${cfg.deviceId}."
         }
+        return head + "\n\n" + lastTrace()
+    }
+
+    /**
+     * What the app actually did, on screen.
+     *
+     * The awkward question is always "why did it stop", and the answer is in
+     * a file the author cannot reach without a cable.  Showing the tail of
+     * that file on the way in means a photograph of this screen carries the
+     * whole diagnosis.
+     */
+    private fun lastTrace(): String {
+        val lines = Trace.dump().lines().filter { it.isNotBlank() }
+        if (lines.isEmpty()) return "Nothing logged yet."
+        return lines.takeLast(14).joinToString("\n")
     }
 
     private fun requestPermissions() {

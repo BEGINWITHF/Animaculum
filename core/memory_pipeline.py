@@ -474,8 +474,12 @@ class MemoryPipeline:
             self.body.work(now, amount)
             gate = self.body.gate(gate, now)
 
+        passed = salience >= gate
+        if self.body is not None and not self.asleep:
+            self._log_decision(now, kind, salience, gate, passed, error, amount)
+
         # Gate 1: unimportant things are not memorized
-        if salience < gate:
+        if not passed:
             self.total_dropped += 1
             return None
 
@@ -549,6 +553,46 @@ class MemoryPipeline:
             self._recent_hits.pop(oldest, None)
 
         return min(1.0, decayed / P.HABITUATION_SATURATION)
+
+    def _log_decision(self, now, kind, salience, gate, passed, error, amount):
+        """
+        One line per gate decision, for calibration (2026-10-30).
+
+        Why: the body constants are guesses, and the only way to stop guessing
+        is to see what the gate actually did.  A line costs about a hundred
+        bytes and there is one per observation, so a day at the phone's rate
+        is a few megabytes - `decisions.jsonl`, rotated at 8 MB.
+
+        What it does NOT record: anything about the content.  A salience, a
+        threshold, two body numbers and a boolean.  No descriptor reaches this
+        file, so IO-6 and DATA-5 are untouched.
+
+        Never allowed to raise: a diagnostic that can end the bot is a bug.
+        """
+        try:
+            import json as _json
+            path = os.path.join(self.data_dir, "decisions.jsonl")
+            try:
+                if os.path.getsize(path) > 8 * 1024 * 1024:
+                    os.replace(path, path + ".1")
+            except OSError:
+                pass
+            line = _json.dumps({
+                "t": round(now, 3),
+                "k": kind,
+                "s": round(salience, 4),
+                "g": round(gate, 4),
+                "f": round(self.body.fatigue(now), 4),
+                "b": round(self.body.boredom(now), 4),
+                "a": round(self.body.arousal(now), 4),
+                "e": round(float(error), 4),
+                "w": round(float(amount), 3),
+                "ok": bool(passed),
+            }, separators=(",", ":"))
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        except Exception:               # noqa: BLE001 - a log must not kill the bot
+            pass
 
     # -- segmentation (OPEN-16 G, OPEN-21 point B) --------------------
     def _segment(self, kind, payload, now, attention=1.0):

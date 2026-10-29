@@ -398,9 +398,16 @@ TAU_FATIGUE_REST_S = 10 * 60
 
 # # ASSUMPTION: how much the bar rises at full fatigue.  Boksem & Tops 2008
 #         say the cost/benefit ratio drives abandonment, not by how much.
-#         0.25 means a tired bot needs a quarter more salience for the same
-#         frame - enough to change what gets through, not enough to shut it.
-FATIGUE_GATE = 0.25
+# FITTED 2026-10-30 by fit_params.py, not chosen: 0.202 is the value that
+#         makes acceptance fall 19% over thirty minutes of continuous
+#         watching - the decrement Haubert et al. 2018 measured (d' 3.88 to
+#         3.13).  The shipped 0.25 gave 23%; the 90% bootstrap range for the
+#         fit was 0.187..0.223.
+# ⚠️ The input distribution behind that fit was synthetic (3000 decisions
+#         through the real gate in a sandbox, salience ~N(0.33, 0.09) and
+#         ~N(0.22, 0.05)).  Re-run fit_params.py on a day of real decisions
+#         before treating 0.202 as the world's answer.
+FATIGUE_GATE = 0.202
 
 # SOURCE: Eastwood et al. 2012 (Perspect Psychol Sci 7:482-495) for the state,
 #         Bench & Lench 2013 (Behav Sci 3:459-472) for its output being the

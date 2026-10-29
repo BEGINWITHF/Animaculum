@@ -131,7 +131,7 @@ def _create(path, quiet=False):
 # --- the page --------------------------------------------------------------
 
 PANEL_HTML = """<!doctype html>
-<html lang="en">
+<html lang="zh">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -143,7 +143,7 @@ PANEL_HTML = """<!doctype html>
   }
   * { box-sizing: border-box; }
   body { margin: 0; padding: 20px; background: var(--bg); color: var(--ink);
-         font: 13px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+         font: 13px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
   h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: .3px; }
   .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
          margin-bottom: 16px; }
@@ -182,7 +182,7 @@ PANEL_HTML = """<!doctype html>
   button:hover { background: #23272f; }
   button.warn { border-color: #6a3b3b; color: #e7a9a9; }
   input { font: inherit; padding: 7px 9px; background: #1c1f25; color: var(--ink);
-          border: 1px solid #3a3f49; border-radius: 6px; width: 300px; }
+          border: 1px solid #3a3f49; border-radius: 6px; width: 280px; }
   details { margin-top: 12px; }
   pre { background: #12141a; border: 1px solid var(--line); border-radius: 8px;
         padding: 10px; overflow: auto; max-height: 340px; color: #9fb8a0; }
@@ -213,19 +213,20 @@ PANEL_HTML = """<!doctype html>
 <body>
 
 <div class="top">
-  <h1>A_Nice_Bot <span class="muted" style="font-size:11px;font-weight:400">operator panel</span></h1>
+  <h1>A_Nice_Bot <span class="muted" style="font-size:11px;font-weight:400" data-i18n="subtitle">operator panel</span></h1>
   <span class="pill" id="state">—</span>
   <span class="muted" id="uptime">—</span>
   <span class="muted" id="note"></span>
   <span style="flex:1"></span>
-  <input id="token" type="password" placeholder="control token">
-  <button onclick="saveToken()">Remember</button>
+  <button onclick="toggleLang()" id="langBtn">中文</button>
+  <input id="token" type="password" data-i18n-ph="token.ph" placeholder="control token">
+  <button onclick="saveToken()" data-i18n="token.save">Remember</button>
 </div>
 
 <div class="grid">
 
   <div class="card span4">
-    <h2>rhythm</h2>
+    <h2 data-i18n="rhythm">rhythm</h2>
     <div class="row">
       <div><span class="big" id="pressure">—</span> <span class="muted">/ 1.00</span></div>
       <div class="muted" id="thresholds">—</div>
@@ -233,97 +234,100 @@ PANEL_HTML = """<!doctype html>
     <div class="bar" id="pressureBar"><i></i><span class="tick" data-side="lo"></span><span class="tick" data-side="hi"></span></div>
     <div class="muted" id="pressureHint">—</div>
     <canvas id="spark" width="600" height="120"></canvas>
-    <div class="muted">pressure over the last few minutes</div>
+    <div class="muted" data-i18n="rhythm.hint">pressure over the last few minutes</div>
   </div>
 
   <div class="card span4">
-    <h2>body</h2>
-    <div class="row"><span>fatigue</span><span id="fatigueV">—</span></div>
+    <h2 data-i18n="body">body</h2>
+    <div class="row"><span data-i18n="body.fatigue">fatigue</span><span id="fatigueV">—</span></div>
     <div class="bar warm" id="fatigueBar"><i></i></div>
-    <div class="row"><span>boredom</span><span id="boredomV">—</span></div>
+    <div class="row"><span data-i18n="body.boredom">boredom</span><span id="boredomV">—</span></div>
     <div class="bar" id="boredomBar"><i></i></div>
-    <div class="row"><span>arousal</span><span id="arousalV">—</span></div>
+    <div class="row"><span data-i18n="body.arousal">arousal</span><span id="arousalV">—</span></div>
     <div class="bar hot" id="arousalBar"><i></i></div>
     <div class="muted" id="bodyExtra">—</div>
   </div>
 
   <div class="card span4">
-    <h2>voice</h2>
+    <h2 data-i18n="voice">voice</h2>
     <div class="row">
-      <div><span class="big" id="spoken">—</span> <span class="muted">calls</span></div>
-      <div class="muted" id="lastCall">never</div>
+      <div><span class="big" id="spoken">—</span> <span class="muted" data-i18n="voice.calls">calls</span></div>
+      <div class="muted" id="lastCall">—</div>
     </div>
     <canvas id="callCanvas" width="420" height="72"></canvas>
-    <div class="muted" id="callNotes">no call yet</div>
+    <div class="muted" id="callNotes">—</div>
     <table id="callTable" style="margin-top:8px">
-      <tr><th>when</th><th>call</th><th>fatigue</th><th>boredom</th></tr>
+      <tr><th data-i18n="voice.when">when</th><th data-i18n="voice.call">call</th>
+          <th data-i18n="body.fatigue">fatigue</th><th data-i18n="body.boredom">boredom</th></tr>
     </table>
     <div class="muted" id="queueLine" style="margin-top:6px">—</div>
   </div>
 
   <div class="card span6">
-    <h2>memory</h2>
+    <h2 data-i18n="memory">memory</h2>
     <table>
-      <tr><th>memorised</th><td id="recorded">—</td>
-          <th>dropped (awake)</th><td id="dropped">—</td></tr>
-      <tr><th>dropped (asleep)</th><td id="droppedAsleep">—</td>
-          <th>recent / capacity</th><td id="recent">—</td></tr>
-      <tr><th>focus</th><td id="focus">—</td>
-          <th>episodes</th><td id="episodes">—</td></tr>
-      <tr><th>events since sleep</th><td id="events">—</td>
-          <th>sleeps so far</th><td id="sleepCount">—</td></tr>
+      <tr><th data-i18n="mem.recorded">memorised</th><td id="recorded">—</td>
+          <th data-i18n="mem.dropped">dropped (awake)</th><td id="dropped">—</td></tr>
+      <tr><th data-i18n="mem.asleep">dropped (asleep)</th><td id="droppedAsleep">—</td>
+          <th data-i18n="mem.recent">recent / capacity</th><td id="recent">—</td></tr>
+      <tr><th data-i18n="mem.focus">focus</th><td id="focus">—</td>
+          <th data-i18n="mem.episodes">episodes</th><td id="episodes">—</td></tr>
+      <tr><th data-i18n="mem.events">events since sleep</th><td id="events">—</td>
+          <th data-i18n="mem.sleeps">sleeps so far</th><td id="sleepCount">—</td></tr>
     </table>
   </div>
 
   <div class="card span6">
-    <h2>learning &amp; senses</h2>
+    <h2 data-i18n="learn">learning &amp; senses</h2>
     <table>
-      <tr><th>categories seen</th><td id="categories">—</td>
-          <th>patterns</th><td id="patterns">—</td></tr>
-      <tr><th>sound categories</th><td id="sounds">—</td>
-          <th>uplink received / rejected</th><td id="uplink">—</td></tr>
-      <tr><th>awareness</th><td id="awareness">—</td>
-          <th>sensory load</th><td id="load">—</td></tr>
+      <tr><th data-i18n="learn.cats">categories seen</th><td id="categories">—</td>
+          <th data-i18n="learn.patterns">patterns</th><td id="patterns">—</td></tr>
+      <tr><th data-i18n="learn.sounds">sound categories</th><td id="sounds">—</td>
+          <th data-i18n="learn.uplink">uplink received / rejected</th><td id="uplink">—</td></tr>
+      <tr><th data-i18n="learn.awareness">awareness</th><td id="awareness">—</td>
+          <th data-i18n="learn.load">sensory load</th><td id="load">—</td></tr>
     </table>
   </div>
 
   <div class="card span12">
-    <h2>sleep ledger</h2>
+    <h2 data-i18n="sleep">sleep ledger</h2>
     <table id="sleepTable">
-      <tr><th>started</th><th>reason</th><th>state</th><th>pressure</th>
-          <th>replayed</th><th>promoted</th><th>forgotten</th></tr>
+      <tr><th data-i18n="voice.when">started</th><th data-i18n="sleep.reason">reason</th>
+          <th data-i18n="sleep.state">state</th><th data-i18n="sleep.pressure">pressure</th>
+          <th data-i18n="sleep.replayed">replayed</th><th data-i18n="sleep.promoted">promoted</th>
+          <th data-i18n="sleep.forgotten">forgotten</th></tr>
     </table>
   </div>
 
   <div class="card span12">
-    <h2>knobs - live</h2>
+    <h2 data-i18n="knobs">knobs - live</h2>
     <div class="knobs">
-      <div class="knobrow"><span class="kname">capture interval</span>
+      <div class="knobrow"><span class="kname" data-i18n="knob.interval">capture interval</span>
         <input class="knob" data-name="capture_interval_ms" type="range"
                min="100" max="2000" step="50">
         <span class="kval" id="v_capture_interval_ms">—</span><span class="kunit">ms</span></div>
-      <div class="knobrow"><span class="kname">audio idle</span>
+      <div class="knobrow"><span class="kname" data-i18n="knob.audio">audio idle</span>
         <input class="knob" data-name="audio_idle_ms" type="range"
                min="0" max="10000" step="250">
         <span class="kval" id="v_audio_idle_ms">—</span><span class="kunit">ms</span></div>
-      <div class="knobrow"><span class="kname">min salience</span>
+      <div class="knobrow"><span class="kname" data-i18n="knob.salience">min salience</span>
         <input class="knob" data-name="min_salience" type="range"
                min="0.05" max="0.9" step="0.01">
         <span class="kval" id="v_min_salience">—</span><span class="kunit"></span></div>
-      <div class="knobrow"><span class="kname">fatigue gate</span>
+      <div class="knobrow"><span class="kname" data-i18n="knob.fatigue">fatigue gate</span>
         <input class="knob" data-name="fatigue_gate" type="range"
                min="0" max="0.6" step="0.01">
         <span class="kval" id="v_fatigue_gate">—</span><span class="kunit"></span></div>
-      <div class="knobrow"><span class="kname">tired at</span>
+      <div class="knobrow"><span class="kname" data-i18n="knob.tired">tired at</span>
         <input class="knob" data-name="voice_fatigue" type="range"
                min="0.1" max="0.9" step="0.01">
         <span class="kval" id="v_voice_fatigue">—</span><span class="kunit"></span></div>
-      <div class="knobrow"><span class="kname">recent capacity</span>
+      <div class="knobrow"><span class="kname" data-i18n="knob.recent">recent capacity</span>
         <input class="knob" data-name="recent_capacity" type="range"
                min="10" max="200" step="5">
         <span class="kval" id="v_recent_capacity">—</span><span class="kunit"></span></div>
     </div>
-    <div class="muted" style="margin-top:8px">
+    <div class="muted" style="margin-top:8px" data-i18n="knobs.hint">
       host knobs apply on the next observation; device knobs are forwarded
       to the phone and apply on its next poll (frame size needs a restart).
     </div>
@@ -331,15 +335,15 @@ PANEL_HTML = """<!doctype html>
   </div>
 
   <div class="card span12">
-    <h2>actions</h2>
-    <button onclick="act('/api/wake','wake')">Wake</button>
-    <button class="warn" onclick="shutdown()">Stop</button>
+    <h2 data-i18n="actions">actions</h2>
+    <button onclick="act('/api/wake','wake')" data-i18n="btn.wake">Wake</button>
+    <button class="warn" onclick="shutdown()" data-i18n="btn.stop">Stop</button>
     <span class="muted" id="actionNote"></span>
   </div>
 
   <div class="card span12">
     <details>
-      <summary class="muted">raw status</summary>
+      <summary class="muted" data-i18n="raw">raw status</summary>
       <pre id="raw">no reading yet</pre>
     </details>
   </div>
@@ -348,13 +352,119 @@ PANEL_HTML = """<!doctype html>
 
 <script>
 const KEY = "anicebot.control.token";
+const LANG_KEY = "anicebot.lang";
 const $ = id => document.getElementById(id);
 const history = [];
+
+const I18N = {
+  zh: {
+    "subtitle": "操作面板",
+    "rhythm": "节律", "rhythm.hint": "最近几分钟的睡压",
+    "body": "身体", "body.fatigue": "疲劳", "body.boredom": "无聊",
+    "body.arousal": "唤醒",
+    "voice": "声音", "voice.calls": "次", "voice.when": "时间",
+    "voice.call": "叫声", "voice.never": "还没说过话",
+    "voice.waiting": "等待手机取走的命令：",
+    "call.startle": "被吓到", "call.tired": "累了", "call.bored": "无聊",
+    "why.startle": "刚才那下太快了", "why.tired": "累了",
+    "why.bored": "没什么可看的",
+    "memory": "记忆", "mem.recorded": "已记住", "mem.dropped": "丢弃（醒着）",
+    "mem.asleep": "丢弃（睡着）", "mem.recent": "近期缓存 / 容量",
+    "mem.focus": "焦点", "mem.episodes": "长期情节",
+    "mem.events": "距上次整理的事件", "mem.sleeps": "整理次数",
+    "learn": "学习与感官", "learn.cats": "见过的类别", "learn.patterns": "模式",
+    "learn.sounds": "声音类别", "learn.uplink": "上行 收到 / 拒绝",
+    "learn.awareness": "警觉", "learn.load": "感官负荷",
+    "sleep": "睡眠账本", "sleep.reason": "原因", "sleep.state": "当时状态",
+    "sleep.pressure": "睡压", "sleep.replayed": "重放",
+    "sleep.promoted": "转存", "sleep.forgotten": "遗忘",
+    "knobs": "参数 - 实时", "knob.interval": "采样间隔",
+    "knob.audio": "音频间隔", "knob.salience": "显著度闸门",
+    "knob.fatigue": "疲劳影响", "knob.tired": "何时叫累",
+    "knob.recent": "近期容量",
+    "knobs.hint": "主机参数下一次观测即生效；设备参数会转发给手机，下次轮询生效（分辨率需重新 Start）。",
+    "actions": "操作", "btn.wake": "唤醒", "btn.stop": "停止",
+    "raw": "原始状态", "token.ph": "控制令牌",
+    "token.save": "记住",
+    "state.awake": "清醒", "state.asleep": "睡着",
+    "hint.awake": "清醒 —— 已持续 ", "hint.asleep": "睡眠中 —— 感官在跑，不记忆",
+    "body.work": "工作量 ", "body.engaged": "投入 ",
+    "up": "已运行 ", "live": "在线", "refused": "令牌被拒绝",
+    "needtoken": "先粘贴控制令牌并点“记住”",
+    "nohost": "主机没有响应：", "remembered": "令牌已记住",
+    "applied": "已生效 ", "forwarded": "已发给设备 ",
+    "refuse": "被拒绝：", "nochange": "无变化",
+    "confirm": "让它存盘并退出？"
+  },
+  en: {
+    "subtitle": "operator panel",
+    "rhythm": "rhythm", "rhythm.hint": "pressure over the last few minutes",
+    "body": "body", "body.fatigue": "fatigue", "body.boredom": "boredom",
+    "body.arousal": "arousal",
+    "voice": "voice", "voice.calls": "calls", "voice.when": "when",
+    "voice.call": "call", "voice.never": "never spoken",
+    "voice.waiting": "commands waiting for the phone: ",
+    "call.startle": "startle", "call.tired": "tired", "call.bored": "bored",
+    "why.startle": "something moved faster than expected",
+    "why.tired": "spent", "why.bored": "nothing worth looking at",
+    "memory": "memory", "mem.recorded": "memorised",
+    "mem.dropped": "dropped (awake)", "mem.asleep": "dropped (asleep)",
+    "mem.recent": "recent / capacity", "mem.focus": "focus",
+    "mem.episodes": "episodes", "mem.events": "events since sleep",
+    "mem.sleeps": "sleeps so far",
+    "learn": "learning & senses", "learn.cats": "categories seen",
+    "learn.patterns": "patterns", "learn.sounds": "sound categories",
+    "learn.uplink": "uplink received / rejected",
+    "learn.awareness": "awareness", "learn.load": "sensory load",
+    "sleep": "sleep ledger", "sleep.reason": "reason", "sleep.state": "state",
+    "sleep.pressure": "pressure", "sleep.replayed": "replayed",
+    "sleep.promoted": "promoted", "sleep.forgotten": "forgotten",
+    "knobs": "knobs - live", "knob.interval": "capture interval",
+    "knob.audio": "audio idle", "knob.salience": "min salience",
+    "knob.fatigue": "fatigue gate", "knob.tired": "tired at",
+    "knob.recent": "recent capacity",
+    "knobs.hint": "host knobs apply on the next observation; device knobs are forwarded to the phone and apply on its next poll (frame size needs a restart).",
+    "actions": "actions", "btn.wake": "Wake", "btn.stop": "Stop",
+    "raw": "raw status", "token.ph": "control token",
+    "token.save": "Remember",
+    "state.awake": "awake", "state.asleep": "asleep",
+    "hint.awake": "awake - ", "hint.asleep": "sleeping it off - senses on, nothing memorised",
+    "body.work": "work ", "body.engaged": "engaged ",
+    "up": "up ", "live": "live", "refused": "token refused",
+    "needtoken": "paste the control token and press Remember",
+    "nohost": "host not answering: ", "remembered": "token remembered",
+    "applied": "applied ", "forwarded": "sent to device ",
+    "refuse": "refused: ", "nochange": "no change",
+    "confirm": "Let the bot save and exit?"
+  }
+};
+
+let lang = localStorage.getItem(LANG_KEY) || "zh";
+function t(key) {
+  const table = I18N[lang] || I18N.en;
+  return table[key] !== undefined ? table[key] : key;
+}
+function applyLang() {
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => {
+    el.placeholder = t(el.dataset.i18nPh);
+  });
+  $("langBtn").textContent = lang === "zh" ? "EN" : "中文";
+  document.documentElement.lang = lang === "zh" ? "zh" : "en";
+}
+function toggleLang() {
+  lang = lang === "zh" ? "en" : "zh";
+  localStorage.setItem(LANG_KEY, lang);
+  applyLang();
+  tick();
+}
 
 function token() { return localStorage.getItem(KEY) || ""; }
 function saveToken() {
   localStorage.setItem(KEY, $("token").value.trim());
-  $("note").textContent = "token remembered";
+  $("note").textContent = t("remembered");
   tick();
 }
 function note(text) { $("note").textContent = text; }
@@ -408,19 +518,19 @@ function drawCall(notes) {
 }
 
 function fill(j) {
-  $("state").textContent = j.state;
+  $("state").textContent = t("state." + j.state);
   $("state").className = "pill " + j.state;
-  $("uptime").textContent = "up " + hum(j.uptime_s);
+  $("uptime").textContent = t("up") + hum(j.uptime_s);
   $("pressure").textContent = (j.pressure ?? 0).toFixed(3);
-  $("thresholds").textContent =
-    "wake ≤ " + j.thresholds[1].toFixed(3) + " · sleep ≥ " + j.thresholds[0].toFixed(3);
+  $("thresholds").textContent = "≥" + j.thresholds[0].toFixed(3) + " / ≤" +
+    j.thresholds[1].toFixed(3);
   setBar("pressureBar", j.pressure);
   const bar = $("pressureBar");
   bar.querySelector('[data-side="hi"]').style.left = pct(j.thresholds[0]) + "%";
   bar.querySelector('[data-side="lo"]').style.left = pct(j.thresholds[1]) + "%";
   $("pressureHint").textContent = j.state === "asleep"
-    ? "sleeping it off - senses on, nothing memorised"
-    : "awake - " + hum(j.awake_seconds) + " in this state";
+    ? t("hint.asleep")
+    : t("hint.awake") + hum(j.awake_seconds);
 
   const b = j.body || {};
   $("fatigueV").textContent = (b.fatigue ?? 0).toFixed(2);
@@ -429,28 +539,27 @@ function fill(j) {
   setBar("fatigueBar", b.fatigue ?? 0);
   setBar("boredomBar", b.boredom ?? 0);
   setBar("arousalBar", b.arousal ?? 0);
-  $("bodyExtra").textContent = "work " + (b.work_units ?? 0) +
-    " · engaged " + (b.engaged_count ?? 0);
+  $("bodyExtra").textContent = t("body.work") + (b.work_units ?? 0) +
+    " · " + t("body.engaged") + (b.engaged_count ?? 0);
 
   const v = j.voice || {};
   $("spoken").textContent = v.spoken ?? 0;
   $("lastCall").textContent = v.last
-    ? v.last + " · " + new Date(v.at * 1000).toLocaleTimeString()
-    : "never spoken";
-  $("queueLine").textContent = "commands waiting for the phone: " +
-    (j.commands_pending ?? 0);
+    ? t("call." + v.last) + " · " + new Date(v.at * 1000).toLocaleTimeString()
+    : t("voice.never");
+  $("queueLine").textContent = t("voice.waiting") + (j.commands_pending ?? 0);
 
   const calls = (v.log || []).slice().reverse();
   drawCall(calls.length ? calls[0].notes : null);
   $("callNotes").textContent = calls.length
-    ? calls[0].why + " · fatigue " + calls[0].fatigue +
-      " · boredom " + calls[0].boredom
-    : "no call yet";
+    ? t("why." + calls[0].call) + " · " + (calls[0].fatigue ?? 0) +
+      " · " + (calls[0].boredom ?? 0)
+    : t("voice.never");
   const ct = $("callTable");
   while (ct.rows.length > 1) ct.deleteRow(1);
   calls.slice(0, 5).forEach(c => {
     const row = ct.insertRow();
-    [new Date(c.t * 1000).toLocaleTimeString(), c.call,
+    [new Date(c.t * 1000).toLocaleTimeString(), t("call." + c.call),
      c.fatigue?.toFixed(2), c.boredom?.toFixed(2)].forEach(x => {
       row.insertCell().textContent = (x === undefined) ? "—" : x;
     });
@@ -478,11 +587,12 @@ function fill(j) {
   while (table.rows.length > 1) table.deleteRow(1);
   (j.sleep_recent || []).slice().reverse().forEach(r => {
     const row = table.insertRow();
-    [r.started?.replace("T", " "), r.reason, r.state,
+    [r.started?.replace("T", " "), r.reason,
+     r.state ? t("state." + r.state) : "—",
      r.pressure?.toFixed(3), r.replayed, r.promoted,
-     r.dropped_below_threshold].forEach(v => {
+     r.dropped_below_threshold].forEach(v2 => {
       const cell = row.insertCell();
-      cell.textContent = (v === undefined || v === null) ? "—" : v;
+      cell.textContent = (v2 === undefined || v2 === null) ? "—" : v2;
     });
   });
 
@@ -491,33 +601,19 @@ function fill(j) {
 }
 
 async function tick() {
-  if (!token()) { note("paste the control token and press Remember"); return; }
+  if (!token()) { note(t("needtoken")); return; }
   try {
     const r = await fetch("/api/status", { headers: { Authorization: "Bearer " + token() } });
-    if (r.status === 401) { note("token refused"); return; }
+    if (r.status === 401) { note(t("refused")); return; }
     const j = await r.json();
     fill(j);
     history.push(j.pressure);
     if (history.length > 180) history.shift();
     drawSpark();
-    note("live");
+    note(t("live"));
   } catch (e) {
-    note("host not answering: " + e);
+    note(t("nohost") + e);
   }
-}
-
-async function act(path, label) {
-  try {
-    const r = await fetch(path, { method: "POST",
-      headers: { Authorization: "Bearer " + token() } });
-    $("actionNote").textContent = label + ": " + JSON.stringify(await r.json());
-    setTimeout(tick, 400);
-  } catch (e) {
-    $("actionNote").textContent = label + " failed: " + e;
-  }
-}
-function shutdown() {
-  if (confirm("Let the bot save and exit?")) act("/api/stop", "stop");
 }
 
 async function setParam(name, value) {
@@ -533,15 +629,15 @@ async function setParam(name, value) {
     const answer = await r.json();
     const parts = [];
     if (answer.applied && answer.applied[name] !== undefined)
-      parts.push("applied " + answer.applied[name]);
+      parts.push(t("applied") + answer.applied[name]);
     if (answer.forwarded && answer.forwarded[name] !== undefined)
-      parts.push("sent to device " + answer.forwarded[name]);
+      parts.push(t("forwarded") + answer.forwarded[name]);
     if (answer.rejected && answer.rejected[name])
-      parts.push("refused: " + answer.rejected[name]);
-    $("knobNote").textContent = name + ": " + (parts.join(", ") || "no change");
+      parts.push(t("refuse") + answer.rejected[name]);
+    $("knobNote").textContent = name + ": " + (parts.join(", ") || t("nochange"));
     localStorage.setItem("knob." + name, value);
   } catch (e) {
-    $("knobNote").textContent = name + " failed: " + e;
+    $("knobNote").textContent = name + " ✗ " + e;
   }
 }
 
@@ -549,7 +645,7 @@ function syncKnobs(params) {
   if (!params) return;
   document.querySelectorAll(".knob").forEach(el => {
     const name = el.dataset.name;
-    if (document.activeElement === el) return;   // never fight the hand
+    if (document.activeElement === el) return;
     const value = params[name];
     if (value === undefined || value === null) return;
     el.value = value;
@@ -567,6 +663,22 @@ document.querySelectorAll(".knob").forEach(el => {
   el.addEventListener("input", () => { if (out) out.textContent = el.value; });
   el.addEventListener("change", () => setParam(name, el.value));
 });
+
+async function act(path, label) {
+  try {
+    const r = await fetch(path, { method: "POST",
+      headers: { Authorization: "Bearer " + token() } });
+    $("actionNote").textContent = label + ": " + JSON.stringify(await r.json());
+    setTimeout(tick, 400);
+  } catch (e) {
+    $("actionNote").textContent = label + " ✗ " + e;
+  }
+}
+function shutdown() {
+  if (confirm(t("confirm"))) act("/api/stop", "stop");
+}
+
+applyLang();
 $("token").value = token();
 tick();
 setInterval(tick, 2000);

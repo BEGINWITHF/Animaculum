@@ -1,17 +1,14 @@
 package org.anicebot.device
 
-import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.ImageFormat
 import android.os.PowerManager
-import android.os.SystemClock
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -65,7 +62,6 @@ class CollectorService : Service() {
     private var captureSession: CameraCaptureSession? = null
     private var audioRecord: AudioRecord? = null
     private var wakeLock: PowerManager.WakeLock? = null
-    private var restartAlarm: PendingIntent? = null
 
     private lateinit var captureHandler: android.os.HandlerThread
     private lateinit var captureLooper: android.os.Handler
@@ -85,7 +81,6 @@ class CollectorService : Service() {
 
         startForegroundNotification()
         holdWakeLock()
-        scheduleRestartCheck()
 
         startUploader()
         startMicrophone()
@@ -103,10 +98,6 @@ class CollectorService : Service() {
         captureHandler.quitSafely()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        restartAlarm?.let { pending ->
-            (getSystemService(AlarmManager::class.java))?.cancel(pending)
-        }
-        restartAlarm = null
         super.onDestroy()
     }
 
@@ -133,32 +124,22 @@ class CollectorService : Service() {
     }
 
     /**
-     * Come back and check on ourselves.
+     * What to do about being killed: nothing, from in here.
      *
-     * START_STICKY asks the system to restart us and on stock Android it
-     * mostly does.  On the skins that kill hardest - MIUI, EMUI, ColorOS -
-     * a backgrounded app is killed outright and nothing brings it back,
-     * which is the other half of the same report.  A quiet alarm re-posting
-     * the start intent is the one thing an app can do about that: if we are
-     * still running, onStartCommand sees `running` and does nothing; if we
-     * are not, this is the restart.
+     * There used to be an alarm here that re-posted the start intent every
+     * quarter hour so a killed service would come back.  That was wrong and
+     * it crashed the app: Android 12 forbids starting a camera or microphone
+     * foreground service from the background, so the alarm woke into
+     * ForegroundServiceStartNotAllowedException, every time, in a loop - the
+     * "keeps stopping" dialog.  The restart also could never have worked for
+     * this kind of service, however well behaved.
+     *
+     * What survives being killed is the phone's own setting, and only that:
+     * the app has to be on the battery-unrestricted list and on the OEM's
+     * autostart list (MIUI, EMUI, ColorOS, One UI), which is a thing a
+     * person does once and an app cannot do at all.  START_STICKY stays as
+     * the request; what it is worth is the system's to decide.
      */
-    private fun scheduleRestartCheck() {
-        val intent = Intent(this, CollectorService::class.java)
-        val pending = PendingIntent.getService(
-            this, RESTART_REQUEST, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        restartAlarm = pending
-        val alarm = getSystemService(AlarmManager::class.java) ?: return
-        // Inexact on purpose: an exact alarm needs SCHEDULE_EXACT_ALARM and
-        // would be the first thing the battery manager took off us.
-        alarm.setAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
-            SystemClock.elapsedRealtime() + RESTART_CHECK_MS,
-            pending,
-        )
-    }
 
     // -- what crosses back ------------------------------------------------
 
@@ -365,14 +346,25 @@ class CollectorService : Service() {
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .build()
 
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(
-                NOTIFICATION_ID, notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        // A refused foreground start has two ways to end: stop, or crash in
+        // a loop until the system gives up and shows "keeps stopping".
+        // Android 12+ refuses a camera or microphone service started from
+        // the background, and a not-yet-granted permission reads the same
+        // way, so the reason is printed and the service stops - an honest
+        // failure rather than a crash loop.
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(
+                    NOTIFICATION_ID, notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (exc: Exception) {
+            System.err.println("collector cannot go foreground: $exc")
+            stopSelf()
         }
     }
 
@@ -390,8 +382,6 @@ class CollectorService : Service() {
         private const val AUDIO_RATE = 44_100
         private const val RETRY_MS = 2_000L
         private const val WAKE_LOCK_MS = 30_000L
-        private const val RESTART_REQUEST = 2
-        private const val RESTART_CHECK_MS = 15 * 60 * 1000L
         private const val FRAME_WIDTH = 1280
         private const val FRAME_HEIGHT = 960
     }

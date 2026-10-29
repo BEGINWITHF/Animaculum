@@ -190,6 +190,24 @@ PANEL_HTML = """<!doctype html>
          background: var(--line); margin-right: 6px; vertical-align: 1px; }
   .dot.live { background: var(--accent); }
   .dot.dead { background: var(--bad); }
+  .knobs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; }
+  @media (max-width: 900px) { .knobs { grid-template-columns: 1fr; } }
+  .knobrow { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
+  .kname { width: 130px; color: var(--dim); font-size: 12px; }
+  .knobrow input[type=range] {
+    flex: 1; height: 4px; -webkit-appearance: none; appearance: none;
+    background: #23262d; border-radius: 3px; outline: none;
+  }
+  .knobrow input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+    background: var(--accent); cursor: pointer; border: none;
+  }
+  .knobrow input[type=range]::-moz-range-thumb {
+    width: 14px; height: 14px; border-radius: 50%; background: var(--accent);
+    cursor: pointer; border: none;
+  }
+  .kval { width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+  .kunit { width: 22px; color: var(--dim); font-size: 11px; }
 </style>
 </head>
 <body>
@@ -278,26 +296,32 @@ PANEL_HTML = """<!doctype html>
   </div>
 
   <div class="card span12">
-    <h2>knobs — live</h2>
-    <div class="row" style="flex-wrap:wrap;gap:16px">
-      <label>capture interval (ms)
-        <input class="knob" data-name="capture_interval_ms" type="number"
-               min="100" max="10000" step="50"></label>
-      <label>audio idle (ms)
-        <input class="knob" data-name="audio_idle_ms" type="number"
-               min="0" max="20000" step="250"></label>
-      <label>min salience
-        <input class="knob" data-name="min_salience" type="number"
-               min="0.05" max="0.9" step="0.01"></label>
-      <label>fatigue gate
-        <input class="knob" data-name="fatigue_gate" type="number"
-               min="0" max="0.6" step="0.01"></label>
-      <label>tired at
-        <input class="knob" data-name="voice_fatigue" type="number"
-               min="0.1" max="0.9" step="0.01"></label>
-      <label>recent capacity
-        <input class="knob" data-name="recent_capacity" type="number"
-               min="10" max="200" step="5"></label>
+    <h2>knobs - live</h2>
+    <div class="knobs">
+      <div class="knobrow"><span class="kname">capture interval</span>
+        <input class="knob" data-name="capture_interval_ms" type="range"
+               min="100" max="2000" step="50">
+        <span class="kval" id="v_capture_interval_ms">—</span><span class="kunit">ms</span></div>
+      <div class="knobrow"><span class="kname">audio idle</span>
+        <input class="knob" data-name="audio_idle_ms" type="range"
+               min="0" max="10000" step="250">
+        <span class="kval" id="v_audio_idle_ms">—</span><span class="kunit">ms</span></div>
+      <div class="knobrow"><span class="kname">min salience</span>
+        <input class="knob" data-name="min_salience" type="range"
+               min="0.05" max="0.9" step="0.01">
+        <span class="kval" id="v_min_salience">—</span><span class="kunit"></span></div>
+      <div class="knobrow"><span class="kname">fatigue gate</span>
+        <input class="knob" data-name="fatigue_gate" type="range"
+               min="0" max="0.6" step="0.01">
+        <span class="kval" id="v_fatigue_gate">—</span><span class="kunit"></span></div>
+      <div class="knobrow"><span class="kname">tired at</span>
+        <input class="knob" data-name="voice_fatigue" type="range"
+               min="0.1" max="0.9" step="0.01">
+        <span class="kval" id="v_voice_fatigue">—</span><span class="kunit"></span></div>
+      <div class="knobrow"><span class="kname">recent capacity</span>
+        <input class="knob" data-name="recent_capacity" type="range"
+               min="10" max="200" step="5">
+        <span class="kval" id="v_recent_capacity">—</span><span class="kunit"></span></div>
     </div>
     <div class="muted" style="margin-top:8px">
       host knobs apply on the next observation; device knobs are forwarded
@@ -463,6 +487,7 @@ function fill(j) {
   });
 
   $("raw").textContent = JSON.stringify(j, null, 2);
+  syncKnobs(j.params);
 }
 
 async function tick() {
@@ -506,14 +531,41 @@ async function setParam(name, value) {
       body: JSON.stringify(body),
     });
     const answer = await r.json();
-    $("knobNote").textContent = name + ": " + JSON.stringify(answer);
-    setTimeout(tick, 400);
+    const parts = [];
+    if (answer.applied && answer.applied[name] !== undefined)
+      parts.push("applied " + answer.applied[name]);
+    if (answer.forwarded && answer.forwarded[name] !== undefined)
+      parts.push("sent to device " + answer.forwarded[name]);
+    if (answer.rejected && answer.rejected[name])
+      parts.push("refused: " + answer.rejected[name]);
+    $("knobNote").textContent = name + ": " + (parts.join(", ") || "no change");
+    localStorage.setItem("knob." + name, value);
   } catch (e) {
     $("knobNote").textContent = name + " failed: " + e;
   }
 }
-document.querySelectorAll(".knob").forEach(input => {
-  input.addEventListener("change", () => setParam(input.dataset.name, input.value));
+
+function syncKnobs(params) {
+  if (!params) return;
+  document.querySelectorAll(".knob").forEach(el => {
+    const name = el.dataset.name;
+    if (document.activeElement === el) return;   // never fight the hand
+    const value = params[name];
+    if (value === undefined || value === null) return;
+    el.value = value;
+    const out = $("v_" + name);
+    if (out) out.textContent = el.value;
+  });
+}
+
+document.querySelectorAll(".knob").forEach(el => {
+  const name = el.dataset.name;
+  const stored = localStorage.getItem("knob." + name);
+  if (stored !== null) el.value = stored;
+  const out = $("v_" + name);
+  if (out) out.textContent = el.value;
+  el.addEventListener("input", () => { if (out) out.textContent = el.value; });
+  el.addEventListener("change", () => setParam(name, el.value));
 });
 $("token").value = token();
 tick();

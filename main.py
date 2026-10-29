@@ -360,6 +360,18 @@ class Operator:
             "body": body,
             "voice": voice,
             "sleep_recent": recent_sleeps,
+            # CAP-10: what the knobs are currently set to, so the panel's
+            # sliders show the truth rather than the last thing typed.
+            "params": {
+                "min_salience": pipeline.policy["min_salience"],
+                "replay_salience": pipeline.policy["replay_salience"],
+                "startle_salience": pipeline.policy["startle_salience"],
+                "recent_capacity": pipeline.policy["recent_capacity"],
+                "fatigue_gate": P.FATIGUE_GATE,
+                "boredom_gate": P.BOREDOM_GATE,
+                "voice_fatigue": P.VOICE_FATIGUE_AT,
+                "voice_boredom": P.VOICE_BOREDOM_AT,
+            },
         })
         return payload
 

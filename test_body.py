@@ -31,6 +31,16 @@ def new_pipeline(tmp_path, **policy):
     return MemoryPipeline(data_dir=str(tmp_path / "mem"), policy=policy or None)
 
 
+def tire(body, seconds=600.0, step=1.0, amount=2.0, start=0.0):
+    """Work the body for a while.  Fatigue is per second now, not per call."""
+    t = start
+    end = start + seconds
+    while t < end:
+        t += step
+        body.work(t, amount=amount)
+    return body
+
+
 # ---------------------------------------------------------------------------
 # Fatigue
 # ---------------------------------------------------------------------------
@@ -39,36 +49,58 @@ def test_work_makes_it_tired():
     body = Body(now=0.0)
     assert body.fatigue(0.0) == 0.0
 
-    body.work(0.0, amount=10.0)
+    for step in range(1, 61):
+        body.work(float(step), amount=2.0)
 
-    assert body.fatigue(0.0) == pytest.approx(10 * P.FATIGUE_PER_WORK)
+    assert body.fatigue(60.0) > 0.03
+    assert body.fatigue(60.0) < 0.12
+
+
+def test_tiredness_does_not_depend_on_the_frame_rate():
+    """
+    The same minute of watching must cost the same whether it arrives at
+    5 fps or at the phone's 0.1 fps.  Found the hard way: the first version
+    charged per observation, so a video feed tired the bot fifty times faster
+    than a phone did for the same wall-clock time (2026-10-30).
+    """
+    fast = Body(now=0.0)
+    slow = Body(now=0.0)
+    for i in range(1, 301):          # 5 fps for a minute
+        fast.work(i * 0.2, amount=2.0)
+    for i in range(1, 7):            # one every ten seconds
+        slow.work(i * 10.0, amount=2.0)
+
+    assert fast.fatigue(60.0) == pytest.approx(slow.fatigue(60.0), rel=0.35)
+
+
+def test_a_long_gap_is_rest_not_work():
+    body = tire(Body(now=0.0), seconds=300.0)
+    before = body.fatigue(300.0)
+    assert before > 0.0
+    body.work(3600.0, amount=2.0)     # an hour later
+    assert body.fatigue(3600.0) <= before
 
 
 def test_rest_gives_capacity_back():
     """Helton & Russell 2015: a break restores sensitivity."""
-    body = Body(now=0.0)
-    body.work(0.0, amount=100.0)
-    tired = body.fatigue(0.0)
+    body = tire(Body(now=0.0), seconds=300.0)
+    tired = body.fatigue(300.0)
     assert tired > 0.1
 
-    later = body.fatigue(0.0 + P.TAU_FATIGUE_REST_S)
+    later = body.fatigue(300.0 + P.TAU_FATIGUE_REST_S)
 
     assert later == pytest.approx(tired / 2.718281828, rel=1e-6)
 
 
 def test_fatigue_never_exceeds_one():
-    body = Body(now=0.0)
-    for _ in range(1000):
-        body.work(0.0, amount=10.0)
-    assert body.fatigue(0.0) <= 1.0
+    body = tire(Body(now=0.0), seconds=20000.0, step=5.0, amount=50.0)
+    assert body.fatigue(20000.0) <= 1.0
 
 
 def test_more_work_is_more_fatigue():
-    light = Body(now=0.0)
-    heavy = Body(now=0.0)
-    light.work(0.0, amount=1.0)
-    heavy.work(0.0, amount=4.0)
-    assert heavy.fatigue(0.0) > light.fatigue(0.0)
+    light = tire(Body(now=0.0), seconds=120.0, amount=1.0)
+    heavy = tire(Body(now=0.0), seconds=120.0, amount=4.0)
+    assert heavy.fatigue(120.0) > light.fatigue(120.0)
 
 
 # ---------------------------------------------------------------------------
@@ -97,8 +129,9 @@ def test_engaging_ends_boredom():
 def test_a_tired_bot_is_pickier():
     body = Body(now=0.0)
     rested = body.gate(0.25, 0.0)
-    body.work(0.0, amount=1000.0)
-    tired = body.gate(0.25, 0.0)
+    tire(body, seconds=300.0)
+    body.engaged(300.0)          # isolate fatigue: boredom would pull the other way
+    tired = body.gate(0.25, 300.0)
     assert tired > rested
 
 
@@ -207,8 +240,7 @@ def test_a_tired_bot_rejects_what_a_rested_one_accepts(tmp_path):
 
     tired = new_pipeline(tmp_path / "t")
     tired.body = Body(now=1000.0)
-    for _ in range(400):
-        tired.body.work(1000.0, amount=5.0)
+    tire(tired.body, seconds=600.0, step=2.0, amount=6.0, start=1000.0)
 
     frame = {"what": [[0.1, 0.2]]}
     assert rested.record("seeing", frame, salience=0.30, now=1000.0) is not None
@@ -273,12 +305,12 @@ def test_sleep_puts_the_body_back(tmp_path):
     pipeline = new_pipeline(tmp_path)
     body = Body(now=1000.0)
     pipeline.body = body
-    body.work(1000.0, amount=500.0)
-    assert body.fatigue(1000.0) > 0.1
+    tire(body, seconds=600.0, start=1000.0)
+    assert body.fatigue(1600.0) > 0.1
 
-    pipeline.sleep(now=1000.0, reason="test")
+    pipeline.sleep(now=1600.0, reason="test")
 
-    assert body.fatigue(1000.0) == 0.0
+    assert body.fatigue(1600.0) == 0.0
 
 
 def test_an_exciting_period_replays_more_at_sleep(tmp_path):

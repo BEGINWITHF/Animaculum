@@ -380,11 +380,18 @@ MAX_SLEEP_REPORTS = 20
 # SOURCE: Haubert et al. 2018 (Front Psychol 9:237) - sensitivity falls about
 #         19% over 30 min of watch (d' 3.88 -> 3.13 across three 10-min
 #         blocks); the decrement is measurable within 12 min.
-# # ASSUMPTION: the rate itself.  Calibrated so ~30 min of continuous looking
-#         at this bot's frame rate (about 180 observations of two regions)
-#         lands near fatigue 0.5, i.e. half the vigilance decrement.
+# # ASSUMPTION: the rate.  It is per *second of work*, not per observation -
+#         a video feed at 5 fps and a phone at 0.1 fps must tire the bot at
+#         the same wall-clock rate (found 2026-10-30: the per-observation
+#         version made it 45x faster on video).  Calibrated so 30 min of
+#         continuous watching reaches about 0.57, i.e. roughly half of full.
 # SWAP:   raise for a quick temper, lower for a marathon runner.
-FATIGUE_PER_WORK = 0.0015
+FATIGUE_PER_SECOND = 0.001
+
+# # ASSUMPTION: a gap longer than this is rest, not work.  Without a cap a
+#         bot left alone for an hour would be charged fatigue for the whole
+#         hour the next time it saw anything.
+FATIGUE_GAP_CAP_S = 10.0
 
 # SOURCE: Lim & Kwok 2016 (Human Factors 58:472-481) - breaks of 1, 5 and 10
 #         min after an hour of work, recovery scaling with break length; 10 min
@@ -398,16 +405,14 @@ TAU_FATIGUE_REST_S = 10 * 60
 
 # # ASSUMPTION: how much the bar rises at full fatigue.  Boksem & Tops 2008
 #         say the cost/benefit ratio drives abandonment, not by how much.
-# FITTED 2026-10-30 by fit_params.py, not chosen: 0.202 is the value that
-#         makes acceptance fall 19% over thirty minutes of continuous
-#         watching - the decrement Haubert et al. 2018 measured (d' 3.88 to
-#         3.13).  The shipped 0.25 gave 23%; the 90% bootstrap range for the
-#         fit was 0.187..0.223.
-# ⚠️ The input distribution behind that fit was synthetic (3000 decisions
-#         through the real gate in a sandbox, salience ~N(0.33, 0.09) and
-#         ~N(0.22, 0.05)).  Re-run fit_params.py on a day of real decisions
-#         before treating 0.202 as the world's answer.
-FATIGUE_GATE = 0.202
+# FITTED 2026-10-30 by fit_params.py on 4343 real decisions: 0.052 is the
+#         value that makes acceptance fall 19.4% over thirty minutes of
+#         continuous watching - the decrement Haubert et al. 2018 measured
+#         (d' 3.88 to 3.13).  90% bootstrap: 0.043..0.053.
+# ⚠️ The input was a synthetic video fed through the real pipeline (region
+#         proposal, habituation, curiosity), not a phone in a room.  Re-run
+#         fit_params.py on a day of phone decisions before trusting 0.052.
+FATIGUE_GATE = 0.052
 
 # SOURCE: Eastwood et al. 2012 (Perspect Psychol Sci 7:482-495) for the state,
 #         Bench & Lench 2013 (Behav Sci 3:459-472) for its output being the

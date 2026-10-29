@@ -238,6 +238,15 @@ def main(argv=None):
     band = bootstrap(saliences, gap, work, rounds=args.rounds)
     if band:
         print("  90%% bootstrap range: %.3f .. %.3f" % band)
+        if band[1] - band[0] < 0.001:
+            print("  ⚠ degenerate: every resample gives the same value.  The")
+            print("    salience this bot received is clustered, so the gate")
+            print("    moves acceptance in jumps and k cannot be placed more")
+            print("    finely than one jump.  Do not treat this as a fit.")
+    if abs(achieved - (1.0 - args.target)) > 0.02:
+        print("  ⚠ the closest achievable drop is %.1f%%, not the %.1f%% "
+              "target:" % (100.0 * (1.0 - achieved), 100.0 * args.target))
+        print("    the estimate sits on a jump between two groups of frames.")
     print()
     print("  current value in parameters.py: %.3f" % P.FATIGUE_GATE)
     print("  to adopt: FATIGUE_GATE = %.3f   # fitted, see fit_params.py" % k)

@@ -140,10 +140,23 @@ class Body:
         """
         One observation was processed.  `amount` is how much of it there was:
         a frame with six regions is more work than one with a single blob.
+
+        Fatigue accumulates with *time spent working*, not with the number of
+        observations.  That distinction was invisible until a video feed
+        arrived at 5 fps and made the bot tired fifty times faster than the
+        same wall-clock time through a phone at 0.1 fps - the same thirty
+        minutes, 8100 observations instead of 180.  A person tires with the
+        time, so the rate is per second and `amount` only scales the effort
+        within that second.
         """
         now = time.time() if now is None else now
+        # A long gap is not work: the decay has already been applied, and
+        # charging fatigue for it would punish the bot for being left alone.
+        dt = max(0.0, min(now - self._fatigue_ts, P.FATIGUE_GAP_CAP_S))
         base = self.fatigue(now)
-        self._fatigue = min(1.0, base + P.FATIGUE_PER_WORK * float(amount))
+        effort = max(0.0, float(amount)) / 2.0     # one region-pair = 1.0
+        self._fatigue = min(
+            1.0, base + P.FATIGUE_PER_SECOND * dt * effort)
         self._fatigue_ts = now
         self.work_units += float(amount)
 

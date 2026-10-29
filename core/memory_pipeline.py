@@ -169,6 +169,18 @@ def _is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+# Payload fields the vocabulary era put in, and DATA-7 took out: each was a
+# name for a category, and a name for a category is a category name.  New
+# payloads carry `what` and nothing else.  Entries written before that date
+# still hold these keys, so they are dropped on the way in - otherwise every
+# old observation carries a vocabulary dimension it cannot use and a clause
+# forbids, for as long as it lives.
+LEGACY_PAYLOAD_FIELDS = (
+    "concepts", "word_to_index", "index_to_word", "word_frequency",
+    "vocabulary_size", "meaning_network", "prediction_network",
+)
+
+
 def _payload_vector(payload):
     """
     The numeric situation of one observation: the input an event model is
@@ -822,12 +834,21 @@ class MemoryPipeline:
                 self.recent = self.recent + [e for e in legacy
                                              if isinstance(e, dict)]
 
-            # Entries written before OPEN-15 did not carry the two clocks.
+            # Entries written before OPEN-15 did not carry the two clocks,
+            # and entries written before DATA-7 carry a payload field per
+            # vocabulary dimension - the name is as forbidden as the word
+            # would have been (DATA-7 reading A).  Both are dropped on the
+            # way in, so the next save is clean and an old observation stops
+            # carrying something no clause allows.
             for entry in self.recent + self.consciousness:
                 ts = entry.setdefault("when_last_rehearsed",
                                       entry.get("ts", time.time()))
                 entry.setdefault("when_first", ts)
                 entry.setdefault("hits", 1)
+                payload = entry.get("payload")
+                if isinstance(payload, dict):
+                    for name in LEGACY_PAYLOAD_FIELDS:
+                        payload.pop(name, None)
 
             # Time passed while the bot was "unconscious": everything decays
             # on the curve (no more multiplying `strength` by a constant).

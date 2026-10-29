@@ -77,7 +77,11 @@ class SensorySystem:
             self.seeing.see_frame(frame, source=source))
 
     def _after_seeing(self, result):
-        self.sensory_load += 0.2
+        # Clamped, like the other two in this trio already were.  Left
+        # unclamped it had climbed past 77 within ten minutes of a real run:
+        # a number whose job is "how overloaded am I" had turned into a
+        # counter, and only a night's sleep would ever have brought it back.
+        self.sensory_load = min(1.0, self.sensory_load + 0.2)
         self.awareness_level = min(1.0, self.awareness_level + 0.1)
         self._save_state()
         return result
@@ -93,7 +97,7 @@ class SensorySystem:
         result = self.hearing.hear_samples(samples, sample_rate, now=now)
         if result is None:
             return None
-        self.sensory_load += 0.1
+        self.sensory_load = min(1.0, self.sensory_load + 0.1)
         self.awareness_level = min(1.0, self.awareness_level + 0.05)
         self._save_state()
         return result

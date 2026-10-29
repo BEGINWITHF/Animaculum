@@ -826,6 +826,37 @@ def test_sleep_resets_the_body(tmp_path):
     assert SensorySystem(str(tmp_path)).sensory_load == 0.0
 
 
+def test_an_old_payload_loses_its_vocabulary_on_the_way_in(tmp_path):
+    """
+    DATA-7: entries written before that clause came in carry a payload field
+    per vocabulary dimension - `concepts`, `word_to_index` and the rest.
+    The name is as forbidden as the word would have been, and nothing will
+    ever rewrite an old observation by itself, so it is dropped on the way
+    in and the next save comes out clean.
+
+    Found by pointing a real run at the state a 2026-09-30 brain left
+    behind: nine of its observations still held a `concepts` field.
+    """
+    data = str(tmp_path)
+    now = datetime.now().timestamp()
+    pipeline = MemoryPipeline(data_dir=data, policy={"min_salience": 0.0})
+    pipeline.consciousness = [{
+        "key": "legacy",
+        "kind": "seeing",
+        "payload": {"what": [[0.1, 0.2]], "concepts": 0,
+                    "word_to_index": 3, "vocabulary_size": 40},
+        "salience": 0.9,
+        "when_first": now,
+        "when_last_rehearsed": now,
+        "hits": 1,
+    }]
+    pipeline._save()
+
+    reloaded = MemoryPipeline(data_dir=data, policy={"min_salience": 0.0})
+
+    assert sorted(reloaded.consciousness[0]["payload"]) == ["what"]
+
+
 # ---------------------------------------------------------------------------
 # CAP-7: the host computes salience from raw observations
 # ---------------------------------------------------------------------------

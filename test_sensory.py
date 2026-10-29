@@ -134,5 +134,24 @@ def test_sensory_smoke(tmp_path, monkeypatch):
     assert brain.get_stats()["patterns_learned"] == 2
 
 
+def test_sensory_load_stays_a_ratio(tmp_path, monkeypatch):
+    """
+    Found by running the bot for real.  `sensory_load` is documented as
+    0..1 and the two numbers beside it are clamped, but this one was not:
+    ten minutes of a live camera took it past 77, which is a counter
+    rather than a state, and only a night's sleep would have brought it
+    back.
+    """
+    monkeypatch.setattr(SeeingSystem, "_check_camera", lambda self: None)
+    senses = SensorySystem(str(tmp_path))
+
+    for _ in range(40):
+        senses.hear_samples(_tone(440.0), 44100)
+
+    assert senses.sensory_load == pytest.approx(1.0)
+    assert senses.awareness_level <= 1.0
+    assert 0.0 <= senses.fatigue_level <= 1.0
+
+
 if __name__ == "__main__":
     run_demo()

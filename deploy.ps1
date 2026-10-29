@@ -4,7 +4,9 @@
 # the one that thinks.  So the two need a channel that carries code and only
 # code - and the important word is *only*.
 #
-#   ships      main.py, core\, uplink_config.py, configs\, requirements.txt
+#   ships      main.py, core\, uplink_config.py, configs\, requirements.txt,
+#              memory_report.py (the operator reads it on the server, and a
+#              report that lies about ages is the bug it just fixed)
 #   never      data\   - that is the live memory.  Copying this PC's copy
 #                        over it would replace an afternoon of the bot's life
 #                        with a frozen snapshot from before it moved, and the
@@ -41,7 +43,8 @@ if (-not (Test-Path $dest)) {
 }
 
 # Nothing here ships data\.  See the header.
-$files = @("main.py", "uplink_config.py", "requirements.txt")
+$files = @("main.py", "uplink_config.py", "requirements.txt",
+           "memory_report.py")
 $dirs = @("core", "configs")
 
 # /MIR would delete files the remote has and this PC does not - which is how

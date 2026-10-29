@@ -234,10 +234,12 @@ PANEL_HTML = """<!doctype html>
       <div><span class="big" id="spoken">—</span> <span class="muted">calls</span></div>
       <div class="muted" id="lastCall">never</div>
     </div>
-    <div class="muted" style="margin-top:8px">
-      startle: high and climbing · tired: low and falling · bored: low, repeated
-    </div>
-    <div class="muted" id="queueLine" style="margin-top:8px">—</div>
+    <canvas id="callCanvas" width="420" height="72"></canvas>
+    <div class="muted" id="callNotes">no call yet</div>
+    <table id="callTable" style="margin-top:8px">
+      <tr><th>when</th><th>call</th><th>fatigue</th><th>boredom</th></tr>
+    </table>
+    <div class="muted" id="queueLine" style="margin-top:6px">—</div>
   </div>
 
   <div class="card span6">
@@ -331,6 +333,26 @@ function drawSpark() {
   ctx.stroke();
 }
 
+function drawCall(notes) {
+  const c = $("callCanvas"), ctx = c.getContext("2d");
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+  if (!notes || !notes.length) return;
+  const total = notes.reduce((s, n) => s + n[1], 0) || 1;
+  let x = 0;
+  for (const [hz, ms] of notes) {
+    const width = (ms / total) * w;
+    if (hz > 0) {
+      const y = h - (Math.log(hz / 80) / Math.log(1200 / 80)) * (h - 8) - 4;
+      ctx.fillStyle = "#7fd1c1";
+      ctx.fillRect(x, y, Math.max(2, width - 1), 4);
+      ctx.fillStyle = "rgba(127,209,193,.25)";
+      ctx.fillRect(x, y, Math.max(2, width - 1), h - y);
+    }
+    x += width;
+  }
+}
+
 function fill(j) {
   $("state").textContent = j.state;
   $("state").className = "pill " + j.state;
@@ -363,6 +385,22 @@ function fill(j) {
     : "never spoken";
   $("queueLine").textContent = "commands waiting for the phone: " +
     (j.commands_pending ?? 0);
+
+  const calls = (v.log || []).slice().reverse();
+  drawCall(calls.length ? calls[0].notes : null);
+  $("callNotes").textContent = calls.length
+    ? calls[0].why + " · fatigue " + calls[0].fatigue +
+      " · boredom " + calls[0].boredom
+    : "no call yet";
+  const ct = $("callTable");
+  while (ct.rows.length > 1) ct.deleteRow(1);
+  calls.slice(0, 5).forEach(c => {
+    const row = ct.insertRow();
+    [new Date(c.t * 1000).toLocaleTimeString(), c.call,
+     c.fatigue?.toFixed(2), c.boredom?.toFixed(2)].forEach(x => {
+      row.insertCell().textContent = (x === undefined) ? "—" : x;
+    });
+  });
 
   $("recorded").textContent = j.total_recorded;
   $("dropped").textContent = j.total_dropped;

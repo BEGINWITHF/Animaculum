@@ -340,6 +340,7 @@ class Operator:
                     "spoken": self.voice.spoken_count,
                     "last": self.voice.last_call,
                     "at": self.voice.last_call_at,
+                    "log": list(self.voice.log)[-8:],
                 }
             recent_sleeps = [
                 {k: r.get(k) for k in

@@ -112,6 +112,10 @@ class Voice:
         self.spoken_count = 0
         self.last_call = None
         self.last_call_at = None
+        # The last few things it said, with the body state that made it say
+        # them.  Kept so the panel can show the voice without a phone in the
+        # room - the queue is for the device, this is for the person.
+        self.log = []
 
     def _quiet_long_enough(self, kind, now):
         # # ASSUMPTION: five seconds between different calls, five minutes
@@ -136,7 +140,7 @@ class Voice:
         self.last_startles = startles
 
         if fresh_startle and self._quiet_long_enough("startle", now):
-            return self._say("startle", now)
+            return self._record("startle", now, body, pipeline)
 
         # A sleeping creature does not chat.  It can still cry out - that is
         # what the startle branch above is - but fatigue and boredom are
@@ -146,13 +150,29 @@ class Voice:
 
         if body.fatigue(now) >= P.VOICE_FATIGUE_AT and \
                 self._quiet_long_enough("tired", now):
-            return self._say("tired", now)
+            return self._record("tired", now, body, pipeline)
 
         if body.boredom(now) >= P.VOICE_BOREDOM_AT and \
                 self._quiet_long_enough("bored", now):
-            return self._say("bored", now)
+            return self._record("bored", now, body, pipeline)
 
         return None
+
+    def _record(self, kind, now, body, pipeline):
+        """Say it, and keep the receipt: what was said, and from what state."""
+        command = self._say(kind, now)
+        self.log.append({
+            "t": round(now, 1),
+            "call": kind,
+            "why": command["why"],
+            "notes": command["notes"],
+            "fatigue": round(body.fatigue(now), 3),
+            "boredom": round(body.boredom(now), 3),
+            "arousal": round(body.arousal(now), 3),
+            "asleep": bool(pipeline.asleep),
+        })
+        del self.log[:-20]
+        return command
 
     def _say(self, kind, now):
         self.last_spoken[kind] = now

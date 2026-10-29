@@ -121,6 +121,30 @@ def test_a_sleeping_bot_does_not_chat(tmp_path):
     assert Voice().consider(pipeline, body, now) is None
 
 
+def test_every_call_is_logged_with_the_state_that_caused_it(tmp_path):
+    """The panel shows the voice without a phone: the log is the receipt."""
+    pipeline = pipeline_in(tmp_path)
+    body, now = tired()
+    voice = Voice()
+
+    voice.consider(pipeline, body, now)
+
+    assert len(voice.log) == 1
+    entry = voice.log[0]
+    assert entry["call"] == "tired"
+    assert entry["fatigue"] >= P.VOICE_FATIGUE_AT
+    assert entry["notes"]
+    assert entry["asleep"] is False
+
+
+def test_the_log_is_bounded(tmp_path):
+    pipeline = pipeline_in(tmp_path)
+    voice = Voice()
+    for i in range(40):
+        voice._record("bored", 1000.0 + i, Body(now=0.0), pipeline)
+    assert len(voice.log) == 20
+
+
 def test_every_call_has_notes_and_a_reason():
     for name, call in CALLS.items():
         assert call["notes"], name

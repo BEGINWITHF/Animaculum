@@ -18,6 +18,7 @@ import os
 import socket
 import struct
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -416,6 +417,51 @@ def test_a_loud_remote_sample_is_memorised(host):
         for value in descriptor:
             assert 0.0 <= value <= 1.0
     assert host.spy[0][2] == pytest.approx(1.0)
+
+
+@needs_numpy
+def test_a_late_observation_is_stamped_by_when_it_was_seen(tmp_path):
+    """
+    CAP-1 is half a feature without this.  A phone that was offline all day
+    keeps what it saw and ships it when the host is back, so the backlog
+    must be stamped by when it was seen: arriving at 6pm, a frame captured
+    at 8am belongs to the eight-o-clock event, and OPEN-15's "a day old"
+    has to mean a day since it happened rather than a day since it landed.
+    """
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    stamps = []
+    real = pipeline.record
+
+    def spy(kind, payload, salience=0.5, now=None, attention=1.0):
+        stamps.append(now)
+        return real(kind, payload, salience=salience, now=now,
+                    attention=attention)
+
+    pipeline.record = spy
+    ingest = HostIngest(senses, pipeline)
+
+    an_hour_ago = time.time() - 3600.0
+    ingest("vision", jpeg(), {"device": "cam", "captured_at": an_hour_ago})
+    assert stamps[0] == pytest.approx(an_hour_ago, abs=2.0)
+
+    # A clock claiming the future is wrong, not prophetic.
+    ingest("vision", jpeg(), {"device": "cam",
+                              "captured_at": time.time() + 999999.0})
+    assert stamps[1] == pytest.approx(time.time(), abs=5.0)
+
+    # A week-old observation comes in at the edge rather than from whenever:
+    # by then it is already past what the working layers call recent.
+    ingest("vision", jpeg(), {"device": "cam",
+                              "captured_at": time.time() - 7 * 86400.0})
+    assert stamps[2] == pytest.approx(time.time() - 86400.0, abs=5.0)
+
+    # And a device that claims nothing is stamped by the pipeline itself:
+    # `record(now=None)` falls back to the wall clock, which is the local
+    # eye's case too.  Nothing here passes a made-up moment for it.
+    ingest("vision", jpeg(), {"device": "cam"})
+    assert stamps[3] is None
 
 
 @needs_cv2

@@ -23,10 +23,44 @@ interpreter with nothing but pytest installed.
 """
 
 import threading
+import time
 
 from core.memory_pipeline import audio_salience, visual_salience
-from core.parameters import SILENCE_FLOOR
+from core.parameters import PROMOTE_MIN_AGE_S, SILENCE_FLOOR
 from core.uplink import UplinkError
+
+
+def _capture_time(meta):
+    """
+    When the observation actually happened, for a device that ships late.
+
+    A phone that has been offline all day keeps what it saw and sends it
+    when the host comes back.  That backlog is the point of having devices
+    at all (CAP-1), and the protocol already carries `X-Captured-At` for
+    it.  So an entry is stamped with when it was *seen*, not when it
+    *arrived*: OPEN-15 transfers an entry to long term once it is a day
+    old, and this morning's frame is not that no matter when it reached us.
+
+    Two guards, both about clocks rather than about taste.  A device
+    claiming the future has a wrong clock, so it is taken as now.  A
+    device claiming longer ago than a day is clamped to that edge - by
+    then the observation is already past what the working layers call
+    "recent", and letting it in from whenever would mean those layers
+    hold things from a week ago under a name that says they do not.  The
+    bound is not a new number: PROMOTE_MIN_AGE is the same one that says
+    how old an entry must be before it may leave the working layers.
+    """
+    value = meta.get("captured_at")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = float(value)
+    if value != value or value in (float("inf"), float("-inf")):
+        return None
+
+    now = time.time()
+    if value > now:
+        return now
+    return max(value, now - float(PROMOTE_MIN_AGE_S))
 
 
 def _vision_libs():
@@ -99,6 +133,11 @@ class HostIngest:
                 self.senses.seeing.last_induction,
                 self.senses.seeing.known_objects,
             ),
+            # Stamped by when it was seen, not when it arrived - see
+            # _capture_time.  A device that was offline all day ships a
+            # backlog, and that backlog has to remain a day of events
+            # rather than one crowded moment.
+            now=_capture_time(meta),
         )
         # STEP-2 input half (OPEN-10): learn from what was memorised, and
         # from nothing else - the same gate decides both.  A device frame
@@ -143,6 +182,9 @@ class HostIngest:
             # event it sits in (Sussman 2017 L43/L46).  Same value, same
             # rule as the local ear - one pipeline, one notion of attention.
             attention=self.senses.hearing.focus_level,
+            # Stamped by when it was heard, not when it arrived - the same
+            # backlog rule the eye above follows, and the same bound.
+            now=_capture_time(meta),
         )
         if self.learn is not None:
             self.learn(entry, self.senses.hearing.last_induction)

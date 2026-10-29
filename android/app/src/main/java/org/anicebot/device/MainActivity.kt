@@ -2,23 +2,30 @@ package org.anicebot.device
 
 import android.Manifest
 import android.app.Activity
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Where the phone is told where the host lives, and where the collecting is
+ * Where the phone is told where the host lives, and where collecting is
  * started and stopped.
  *
- * Nothing else happens here.  There is no preview, no thumbnail, no level
- * meter and no log of what was seen - all of those would be the device
- * interpreting what it saw, which is CAP-7's to forbid and this app's to
- * not do.  The one number on screen is how much is waiting for the host.
+ * Collecting happens *here*, in the open, and not in a background service.
+ * That is the author's decision of 2026-10-29 - "软件不一定要切后台，它一直
+ * 在前台也是可以的" - and it is the one that works: every restriction and
+ * every kill we ran into belonged to running a camera out of sight.  The
+ * cost is stated plainly on the screen: the app has to stay in front.
+ *
+ * Nothing else happens here.  No preview, no thumbnail, no level meter, no
+ * log of what was seen - all of those would be the device interpreting, and
+ * CAP-7 gives that job to the host.  What the screen shows is what the app
+ * *did*, which is the only thing anybody needs to debug it.
  */
 class MainActivity : Activity() {
 
@@ -26,6 +33,9 @@ class MainActivity : Activity() {
     private lateinit var port: EditText
     private lateinit var token: EditText
     private lateinit var status: TextView
+
+    private var collector: Collector? = null
+    private val ticker = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,58 +57,94 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
         }
 
-        findViewById<Button>(R.id.start).setOnClickListener {
-            val entered = readForm()
-            if (entered.host.isBlank() || entered.token.isBlank()) {
-                // The host refuses to run on a placeholder (OPEN-7); a
-                // device collecting into the void is the same mistake.
-                Toast.makeText(
-                    this, "Host and token are needed before collecting",
-                    Toast.LENGTH_LONG
-                ).show()
-                return@setOnClickListener
-            }
-            Settings.write(this, entered)
-            startService(Intent(this, CollectorService::class.java))
-        }
-
-        findViewById<Button>(R.id.stop).setOnClickListener {
-            stopService(Intent(this, CollectorService::class.java))
-        }
+        findViewById<Button>(R.id.start).setOnClickListener { startCollecting() }
+        findViewById<Button>(R.id.stop).setOnClickListener { stopCollecting() }
 
         requestPermissions()
     }
 
     override fun onResume() {
         super.onResume()
+        ticker.post(::refresh)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        ticker.removeCallbacksAndMessages(null)
+    }
+
+    override fun onDestroy() {
+        stopCollecting()
+        super.onDestroy()
+    }
+
+    private fun refresh() {
         status.text = statusText()
+        ticker.postDelayed(::refresh, 2_000)
+    }
+
+    private fun startCollecting() {
+        val entered = readForm()
+        if (entered.host.isBlank() || entered.token.isBlank()) {
+            // The host refuses to run on a placeholder (OPEN-7); a device
+            // collecting into the void is the same mistake.
+            Toast.makeText(
+                this, "Host and token are needed before collecting",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        if (!hasPermissions()) {
+            requestPermissions()
+            Toast.makeText(this, "Camera and microphone first", Toast.LENGTH_LONG).show()
+            return
+        }
+        Settings.write(this, entered)
+        if (collector != null) return
+
+        // The screen stays on while collecting.  This is a foreground job
+        // now, and a sleeping screen takes the CPU and the camera with it.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        collector = Collector(applicationContext).also { it.start() }
+        refresh()
+    }
+
+    private fun stopCollecting() {
+        collector?.stop()
+        collector = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun readForm() = UplinkConfig(
         host = host.text.toString().trim(),
-        port = port.text.toString().trim().toIntOrNull()
-            ?: Settings.DEFAULT_PORT,
+        port = port.text.toString().trim().toIntOrNull() ?: Settings.DEFAULT_PORT,
         token = token.text.toString().trim(),
         deviceId = Settings.read(this).deviceId,
     )
 
     private fun statusText(): String {
         val cfg = Settings.read(this)
+        val running = if (collector != null) "collecting" else "stopped"
         val head = if (cfg.host.isBlank()) {
             "Not configured. Set the host and the token, then press Start."
         } else {
-            "Target ${cfg.host}:${cfg.port} as ${cfg.deviceId}."
+            "$running for ${cfg.host}:${cfg.port} as ${cfg.deviceId}."
         }
-        return head + "\n\n" + lastTrace()
+        val queue = collector?.status()
+        return buildString {
+            append(head)
+            if (queue != null) append("\n").append(queue)
+            append("\n\n")
+            append(lastTrace())
+        }
     }
 
     /**
      * What the app actually did, on screen.
      *
      * The awkward question is always "why did it stop", and the answer is in
-     * a file the author cannot reach without a cable.  Showing the tail of
-     * that file on the way in means a photograph of this screen carries the
-     * whole diagnosis.
+     * a file nobody can reach without a cable.  Showing the tail of it on the
+     * way in means a photograph of this screen carries the whole diagnosis.
      */
     private fun lastTrace(): String {
         val lines = Trace.dump().lines().filter { it.isNotBlank() }
@@ -106,23 +152,22 @@ class MainActivity : Activity() {
         return lines.takeLast(14).joinToString("\n")
     }
 
+    private fun hasPermissions(): Boolean = WANTED.all {
+        checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+    }
+
     private fun requestPermissions() {
-        val wanted = mutableListOf(
-            Manifest.permission.CAMERA,
-            Manifest.permission.RECORD_AUDIO,
-        )
-        if (Build.VERSION.SDK_INT >= 33) {
-            wanted += Manifest.permission.POST_NOTIFICATIONS
-        }
-        val missing = wanted.filter {
+        val missing = WANTED.filter {
             checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
         }
-        if (missing.isNotEmpty()) {
-            requestPermissions(missing.toTypedArray(), PERMISSIONS)
-        }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), PERMISSIONS)
     }
 
     companion object {
         private const val PERMISSIONS = 1
+        private val WANTED = arrayOf(
+            Manifest.permission.CAMERA,
+            Manifest.permission.RECORD_AUDIO,
+        )
     }
 }

@@ -1,0 +1,306 @@
+package org.anicebot.device
+
+import android.content.Context
+import android.graphics.ImageFormat
+import android.hardware.camera2.CameraAccessException
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.ImageReader
+import android.os.Handler
+import android.os.HandlerThread
+import java.nio.ByteBuffer
+
+/**
+ * The sense organ, running in the foreground.
+ *
+ * It used to be a foreground Service, and every part of that was wrong for
+ * this app on this phone: Android 12 forbids starting a camera foreground
+ * service from the background, so the restart after a kill crashed in a
+ * loop; the OEM battery managers kill it anyway; and a camera opened and
+ * closed by the system's restarts is exactly the cycle that gets flagged as
+ * abnormal.  The author settled it on 2026-10-29: "软件不一定要切后台，
+ * 它一直在前台也是可以的" - so it runs where it was always allowed to run,
+ * in a visible Activity, and stops when that Activity is gone.
+ *
+ * What that buys, and what it costs:
+ *
+ *   buys   no foreground service, no service notification, no wake lock,
+ *          no restart alarm, no background-camera restrictions - every one
+ *          of the crashes and every flag went with them
+ *   costs  the screen stays on and the app stays in front; switched away,
+ *          it stops.  That is the whole trade, and it is the author's.
+ *
+ * Nothing here analyses anything (CAP-7).  It captures raw bytes and hands
+ * them to the queue; no preview, no score, no log of what was in frame.
+ */
+class Collector(private val context: Context) {
+
+    private val queue = ObservationQueue()
+    private val uplink = Uplink(Settings.read(context))
+
+    @Volatile private var running = false
+
+    private var camera: CameraDevice? = null
+    private var imageReader: ImageReader? = null
+    private var captureSession: CameraCaptureSession? = null
+    private var audioRecord: AudioRecord? = null
+
+    private var captureThread: HandlerThread? = null
+    private var captureLooper: Handler? = null
+
+    fun start() {
+        if (running) return
+        running = true
+        Trace.note("collector start")
+
+        captureThread = HandlerThread("capture").also { it.start() }
+        captureLooper = Handler(captureThread!!.looper)
+
+        startUploader()
+        startMicrophone()
+        startCamera()
+    }
+
+    fun stop() {
+        if (!running) return
+        running = false
+        Trace.note("collector stop")
+
+        closeCamera()
+        audioRecord?.let {
+            runCatching { it.stop() }
+            it.release()
+        }
+        audioRecord = null
+        captureThread?.quitSafely()
+        captureThread = null
+        captureLooper = null
+    }
+
+    fun status(): String {
+        val s = queue.status()
+        return "queued ${s.queued} (${s.bytes / 1024} kB), dropped ${s.dropped}"
+    }
+
+    // -- what crosses back ------------------------------------------------
+
+    private fun startUploader() = Thread {
+        var held: Observation? = null
+        var failures = 0
+        while (running) {
+            val item = held ?: queue.take()
+            if (item == null) {
+                Thread.sleep(200)
+                continue
+            }
+            if (uplink.tryPush(item)) {
+                Trace.note("sent ${item.contentType} ${item.body.size}B")
+                failures = 0
+                held = null
+            } else {
+                failures++
+                if (failures == 1 || failures % 30 == 0) {
+                    Trace.note("send failed x$failures (host unreachable?)")
+                }
+                held = item
+                Thread.sleep(RETRY_MS)
+            }
+        }
+    }.start()
+
+    // -- hearing -----------------------------------------------------------
+
+    private fun startMicrophone() = Thread {
+        val rate = AUDIO_RATE
+        val minBuffer = AudioRecord.getMinBufferSize(
+            rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (minBuffer <= 0) {
+            Trace.note("microphone unavailable (no buffer size)")
+            return@Thread
+        }
+
+        val record = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.MIC, rate,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBuffer, AUDIO_SAMPLE_MS * rate / 1000 * 2),
+            )
+        } catch (exc: SecurityException) {
+            Trace.note("microphone refused: $exc")
+            return@Thread
+        }
+        audioRecord = record
+
+        val wanted = AUDIO_SAMPLE_MS * rate / 1000 * 2   // bytes: 16 bit mono
+        val buffer = ByteArray(wanted)
+        try {
+            record.startRecording()
+            Trace.note("microphone recording")
+            while (running) {
+                var read = 0
+                while (read < wanted && running) {
+                    val got = record.read(buffer, read, wanted - read)
+                    if (got <= 0) break
+                    read += got
+                }
+                if (read < wanted) break
+                queue.add(
+                    Observation(
+                        contentType = "audio/pcm",
+                        body = buffer.copyOf(read),
+                        capturedAtMs = System.currentTimeMillis(),
+                        sampleRate = rate,
+                        channels = 1,
+                    )
+                )
+                Thread.sleep(AUDIO_IDLE_MS)
+            }
+        } catch (exc: Exception) {
+            Trace.note("microphone stopped: $exc")
+        } finally {
+            runCatching { record.stop() }
+        }
+    }.start()
+
+    // -- seeing ------------------------------------------------------------
+
+    private fun startCamera() {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val id = runCatching {
+            manager.cameraIdList.firstOrNull { id ->
+                manager.getCameraCharacteristics(id)
+                    .get(CameraCharacteristics.LENS_FACING) ==
+                    CameraCharacteristics.LENS_FACING_BACK
+            } ?: manager.cameraIdList.firstOrNull()
+        }.getOrNull() ?: run {
+            Trace.note("no camera on this device")
+            return
+        }
+
+        imageReader = ImageReader.newInstance(
+            FRAME_WIDTH, FRAME_HEIGHT, ImageFormat.JPEG, 2
+        ).also { reader ->
+            reader.setOnImageAvailableListener({ r ->
+                val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+                try {
+                    queue.add(
+                        Observation(
+                            contentType = "image/jpeg",
+                            body = image.planes[0].buffer.toByteArray(),
+                            capturedAtMs = System.currentTimeMillis(),
+                        )
+                    )
+                } finally {
+                    image.close()
+                }
+            }, captureLooper)
+        }
+
+        try {
+            manager.openCamera(id, object : CameraDevice.StateCallback() {
+                override fun onOpened(device: CameraDevice) {
+                    Trace.note("camera opened (id=$id)")
+                    camera = device
+                    val surface = imageReader?.surface ?: return
+                    try {
+                        device.createCaptureSession(
+                            listOf(surface),
+                            object : CameraCaptureSession.StateCallback() {
+                                override fun onConfigured(session: CameraCaptureSession) {
+                                    Trace.note("capture session ready")
+                                    captureSession = session
+                                    scheduleFrames()
+                                }
+                                override fun onConfigureFailed(s: CameraCaptureSession) {
+                                    Trace.note(
+                                        "capture session FAILED (size " +
+                                            "$FRAME_WIDTH x $FRAME_HEIGHT unsupported?)"
+                                    )
+                                }
+                            },
+                            captureLooper,
+                        )
+                    } catch (exc: Exception) {
+                        Trace.note("createCaptureSession threw: $exc")
+                    }
+                }
+
+                override fun onDisconnected(device: CameraDevice) {
+                    Trace.note("camera DISCONNECTED")
+                    device.close(); camera = null
+                }
+
+                override fun onError(device: CameraDevice, error: Int) {
+                    Trace.note("camera ERROR $error")
+                    device.close(); camera = null
+                }
+            }, captureLooper)
+        } catch (exc: Exception) {
+            Trace.note("openCamera refused: $exc")
+        }
+    }
+
+    private fun scheduleFrames() {
+        if (!running) return
+        val device = camera ?: return
+        val session = captureSession ?: return
+        val surface = imageReader?.surface ?: return
+
+        try {
+            // Preview template, not still capture: the still template reaches
+            // for the flash in a dim room and hunts focus every time, which
+            // is what made the phone blink at the world.
+            val request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                .apply {
+                    addTarget(surface)
+                    runCatching {
+                        set(CaptureRequest.CONTROL_AF_MODE,
+                            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    }
+                    runCatching {
+                        set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_OFF)
+                    }
+                }.build()
+            session.capture(request, null, captureLooper)
+        } catch (exc: CameraAccessException) {
+            Trace.note("capture failed: $exc")
+            return
+        }
+        captureLooper?.postDelayed({ if (running) scheduleFrames() },
+            CAPTURE_INTERVAL_MS)
+    }
+
+    private fun closeCamera() {
+        runCatching { captureSession?.close() }
+        runCatching { camera?.close() }
+        captureSession = null
+        camera = null
+        imageReader?.close()
+        imageReader = null
+    }
+
+    companion object {
+        // ASSUMPTION (engineering): one frame every ten seconds keeps a day
+        // inside the cache - see android/README.md for the arithmetic.
+        private const val CAPTURE_INTERVAL_MS = 10_000L
+        private const val AUDIO_SAMPLE_MS = 1_000
+        private const val AUDIO_IDLE_MS = 9_000L
+        private const val AUDIO_RATE = 44_100
+        private const val RETRY_MS = 2_000L
+        private const val FRAME_WIDTH = 1280
+        private const val FRAME_HEIGHT = 960
+    }
+}
+
+private fun ByteBuffer.toByteArray(): ByteArray {
+    rewind()
+    val out = ByteArray(remaining())
+    get(out)
+    return out
+}

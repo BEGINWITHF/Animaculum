@@ -21,6 +21,7 @@ these are the rules about memories, not memories.
 """
 
 import math
+import time
 
 # ---------------------------------------------------------------------------
 # Forgetting curve - OPEN-14 / OPEN-15  (parameter-values section 3)
@@ -261,17 +262,40 @@ CIRCADIAN_FREE_RUN_S = 24.18 * 3600
 CIRCADIAN_MIN_PHASE_S = 6 * 3600
 
 
+def utc_offset_seconds(epoch_s):
+    """
+    Seconds this machine's wall clock is ahead of UTC at that instant.
+
+    The chronotype is a statement about *local* time - "the trough is at
+    06:00" means six in the morning where the bot lives, not six o'clock
+    UTC.  Until 2026-10-29 the phase was computed straight off the epoch,
+    which is UTC, so on a UTC+8 machine the trough landed at 14:00 local
+    and the bot slept through the afternoon and stayed up all night.  It
+    was a one-line mistake with an eight-hour shadow.
+    """
+    try:
+        is_dst = time.localtime(epoch_s).tm_isdst > 0
+    except (OverflowError, OSError, ValueError):
+        is_dst = False
+    west_of_utc = time.altzone if (is_dst and time.daylight) else time.timezone
+    return -west_of_utc
+
+
 def circadian_signal(epoch_s):
     """
     C(t) in [-1, +1]: Skeldon eq. 7/8 use H(t) = H0 + a*C(t) with C(t) = cos(wt).
 
-    +1 at the circadian maximum (MIN_PHASE + 12 h = 18:00), -1 at the
-    circadian minimum (06:00).  C is the circadian drive for wakefulness, so
-    both thresholds are highest when the bot is most alert and lowest in the
-    biological night.
+    +1 at the circadian maximum (MIN_PHASE + 12 h = 18:00 local), -1 at the
+    circadian minimum (06:00 local).  C is the circadian drive for
+    wakefulness, so both thresholds are highest when the bot is most alert
+    and lowest in the biological night.
+
+    The phase is taken on the wall clock, not on the epoch: a chronotype is
+    a local-time statement (see `utc_offset_seconds`).
     """
     period = CIRCADIAN_PERIOD_S
-    phase = (epoch_s - CIRCADIAN_MIN_PHASE_S) % period
+    local = epoch_s + utc_offset_seconds(epoch_s)
+    phase = (local - CIRCADIAN_MIN_PHASE_S) % period
     return math.cos(2.0 * math.pi * (phase - period / 2.0) / period)
 
 

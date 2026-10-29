@@ -11,6 +11,7 @@ Run:
 import json
 import os
 import sys
+import time
 from datetime import datetime
 
 import pytest
@@ -31,6 +32,18 @@ from core.seeing import SeeingSystem
 from core.human_like import HumanLikeSystem
 from core.pure_learning import PureLearningSystem
 from core.sensory import SensorySystem
+
+
+def local_epoch(hour, minute=0):
+    """
+    An epoch whose *local* wall clock reads hour:minute.
+
+    `mktime` takes a local-time tuple, which is what a chronotype is stated
+    in; `hour * 3600` would be UTC and would quietly test a different hour
+    on every machine east or west of Greenwich.
+    """
+    stamp = time.mktime((2026, 6, 1, hour, minute, 0, 0, 0, -1))
+    return stamp
 
 
 def new_pipeline(tmp_path, **policy):
@@ -253,14 +266,31 @@ def test_pressure_accumulates_slowly_and_recovers_fast(tmp_path):
 
 def test_thresholds_follow_the_circadian_rhythm(tmp_path):
     """H+(t) = H0+ + a*C(t), H-(t) = H0- + a*C(t) - Skeldon 2025 eq. 7/8."""
-    trough = P.thresholds(P.CIRCADIAN_MIN_PHASE_S)
-    peak = P.thresholds(P.CIRCADIAN_MIN_PHASE_S + 12 * 3600)
-    assert P.circadian_signal(P.CIRCADIAN_MIN_PHASE_S) == -1.0
-    assert P.circadian_signal(P.CIRCADIAN_MIN_PHASE_S + 12 * 3600) == 1.0
+    # The trough is at 06:00 *local*, so the epoch is built from the wall
+    # clock, not written as 6*3600 (which is 06:00 UTC - 14:00 in UTC+8).
+    trough_at = local_epoch(6)
+    peak_at = local_epoch(18)
+    trough = P.thresholds(trough_at)
+    peak = P.thresholds(peak_at)
+    assert P.circadian_signal(trough_at) == pytest.approx(-1.0, abs=1e-9)
+    assert P.circadian_signal(peak_at) == pytest.approx(1.0, abs=1e-9)
     assert trough[0] == pytest.approx(P.H_WAKE - P.CIRCADIAN_AMPLITUDE)
     assert peak[0] == pytest.approx(P.H_WAKE + P.CIRCADIAN_AMPLITUDE)
     # the gap never closes: that is what makes "startled awake" possible
     assert all(up > lo for up, lo in (trough, peak))
+
+
+def test_the_trough_is_at_six_in_the_morning_here_not_in_utc():
+    """
+    The chronotype is a local-time statement (2026-10-29).
+
+    Reading the phase straight off the epoch made the trough 06:00 UTC; on
+    this machine that is 14:00, so the bot's biological night landed in the
+    working day and it stayed up until breakfast.  Nothing measured it until
+    somebody looked at the clock and asked why it was awake at midnight.
+    """
+    assert P.circadian_signal(local_epoch(6)) == pytest.approx(-1.0, abs=1e-9)
+    assert P.circadian_signal(local_epoch(14)) != pytest.approx(-1.0, abs=0.1)
 
 
 def test_it_falls_asleep_when_pressure_passes_the_upper_threshold(tmp_path):
@@ -454,33 +484,35 @@ def test_a_severe_observation_startles_the_bot_awake(tmp_path):
     p = new_pipeline(tmp_path)          # shipped AROUSAL_S, not a test value
     p.asleep = True
     p.pressure = 0.6
-    p.pressure_ts = 21600.0
-    p.last_sleep_ts = 21500.0
+    at = local_epoch(6)                 # 06:00 local, not 06:00 UTC
+    p.pressure_ts = at
+    p.last_sleep_ts = at - 100
 
     entry = p.record("seeing", {"objects": ["intruder"]},
-                     salience=0.95, now=21600.0)
+                     salience=0.95, now=at)
 
     assert entry is not None
     assert p.asleep is False
     assert p.startle_count == 1
-    assert p.aroused_until == 21600.0 + P.AROUSAL_S      # 10 min, author's call
+    assert p.aroused_until == at + P.AROUSAL_S      # 10 min, author's call
 
     # Skeldon's "wake effort": pressure still says sleep, the arousal holds it
-    assert p.due(21630.0) is False
+    assert p.due(at + 30) is False
     # ...and once that expires the model decides again
-    assert p.due(21600.0 + P.AROUSAL_S + 1.0) is True
+    assert p.due(at + P.AROUSAL_S + 1.0) is True
 
 
 def test_startle_wake_effort_can_expire(tmp_path):
+    at = local_epoch(6)
     p = new_pipeline(tmp_path, arousal_s=0.0)
     p.asleep = True
     p.pressure = 1.0
-    p.pressure_ts = 21600.0
+    p.pressure_ts = at
 
-    p.record("seeing", {"objects": ["fire"]}, salience=0.95, now=21600.0)
+    p.record("seeing", {"objects": ["fire"]}, salience=0.95, now=at)
     assert p.asleep is False
     # no wake effort -> the two-process model puts it back to sleep at once
-    assert p.due(21601.0) is True
+    assert p.due(at + 1.0) is True
 
 
 # ---------------------------------------------------------------------------

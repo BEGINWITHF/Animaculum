@@ -112,8 +112,12 @@ class Collector(private val context: Context) {
                 held = null
             } else {
                 failures++
+                // Once, then sparsely: a host that is off is the normal
+                // case, not an incident, and a line a second would bury
+                // whatever the camera said.  The reason goes in the line,
+                // because "unreachable" was a guess that cost an afternoon.
                 if (failures == 1 || failures % 30 == 0) {
-                    Trace.note("send failed x$failures (host unreachable?)")
+                    Trace.note("send failed x$failures (${uplink.lastFailure ?: "unknown"})")
                 }
                 held = item
                 Thread.sleep(RETRY_MS)

@@ -9,6 +9,15 @@
   stops when it is not.  That is the author's call of 2026-10-29 - 软件不一定
   要切后台，它一直在前台也是可以的 - and it is what removed every
   restriction and every kill the background version kept running into.
+
+  `usesCleartextTraffic` is not sloppiness - it is CAP-5.  The uplink is
+  plain HTTP by decision (OPEN-7 keeps HTTPS out of v1, because a
+  self-signed certificate on a hand-typed address makes CAP-8 worse), and
+  since Android 9 the platform refuses cleartext unless an app says so.
+  Without this line every send died in `openConnection` with "Cleartext
+  HTTP traffic not permitted" and the app reported it as "host
+  unreachable" - which is what sent us looking at firewalls for an
+  afternoon on 2026-10-29.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -22,6 +31,7 @@
     <application
         android:label="@string/app_name"
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.Light">
 
         <activity

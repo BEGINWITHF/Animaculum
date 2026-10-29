@@ -24,6 +24,20 @@ import java.net.URL
 class Uplink(private val cfg: UplinkConfig) {
 
     /**
+     * Why the last send did not work, in the host's own words.
+     *
+     * `false` alone was a mistake we paid for: a cleartext connection that
+     * Android refused, a wrong token (401) and a host that is off all looked
+     * identical on screen, and "host unreachable" sent us to the firewall for
+     * an afternoon when the truth was one line inside `openConnection`.
+     * Nothing here is perception - an exception message or a status code
+     * says what the wire did, never what the camera saw (CAP-7).
+     */
+    @Volatile
+    var lastFailure: String? = null
+        private set
+
+    /**
      * Ship one observation.  True when it reached the host, false when it
      * did not - and false is what the queue retries on.
      */
@@ -52,13 +66,16 @@ class Uplink(private val cfg: UplinkConfig) {
             connection.outputStream.use { it.write(body) }
 
             // The status only.  Whatever else the host said stays unread.
-            return connection.responseCode == 200
+            val code = connection.responseCode
+            lastFailure = if (code == 200) null else "http $code"
+            return code == 200
         } catch (exc: java.io.IOException) {
             // A host that is off is the normal case for this app, not an
             // error.  This used to escape the uploader thread and take the
             // whole process with it - pressing Start with the computer off
             // closed the app instantly, which is the bug the author hit on
             // 2026-10-29.  A failed send is a false, and the queue retries.
+            lastFailure = "io ${exc.javaClass.simpleName}: ${exc.message}"
             return false
         } finally {
             connection.disconnect()

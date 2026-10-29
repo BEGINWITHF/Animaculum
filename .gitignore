@@ -22,3 +22,12 @@ configs/uplink.json
 # the bot's own now - but a copy downloaded before then is still 3.8MB of
 # ONNX sitting on somebody's disk, and it should never reach the repository.
 models/
+
+# Android build products.  android/ is source only: the APK is something a
+# build makes, not something the repository carries, and local.properties
+# points at one machine's SDK path.
+android/**/build/
+android/.gradle/
+local.properties
+*.apk
+*.aab

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">A_Nice_Bot device</string>
+    <string name="host_label">Host address</string>
+    <string name="host_hint">e.g. 192.168.1.20</string>
+    <string name="port_label">Port</string>
+    <string name="port_hint">8765</string>
+    <string name="token_label">Shared token</string>
+    <string name="token_hint">the string in configs/uplink.json on the host</string>
+    <string name="save">Save</string>
+    <string name="start">Start</string>
+    <string name="stop">Stop</string>
+    <string name="status_placeholder">Not configured.</string>
+</resources>

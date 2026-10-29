@@ -101,7 +101,60 @@ class CollectorService : Service() {
             it.release()
         }
         captureHandler.quitSafely()
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        restartAlarm?.let { pending ->
+            (getSystemService(AlarmManager::class.java))?.cancel(pending)
+        }
+        restartAlarm = null
         super.onDestroy()
+    }
+
+    /**
+     * The screen going off must not park the CPU.
+     *
+     * AudioRecord and the capture handler both need the processor awake, and
+     * a foreground service is only a promise of a scheduled thread rather
+     * than a running one.  This answers the author's report on 2026-10-29
+     * that the app was collected and killed once the screen went off.
+     */
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val manager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = manager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK, "a-nice-bot:collector"
+        ).apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    /**
+     * Come back and check on ourselves.
+     *
+     * START_STICKY asks the system to restart us and on stock Android it
+     * mostly does.  On the skins that kill hardest - MIUI, EMUI, ColorOS -
+     * a backgrounded app is killed outright and nothing brings it back,
+     * which is the other half of the same report.  A quiet alarm re-posting
+     * the start intent is the one thing an app can do about that: if we are
+     * still running, onStartCommand sees `running` and does nothing; if we
+     * are not, this is the restart.
+     */
+    private fun scheduleRestartCheck() {
+        val intent = Intent(this, CollectorService::class.java)
+        val pending = PendingIntent.getService(
+            this, RESTART_REQUEST, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        restartAlarm = pending
+        val alarm = getSystemService(AlarmManager::class.java) ?: return
+        // Inexact on purpose: an exact alarm needs SCHEDULE_EXACT_ALARM and
+        // would be the first thing the battery manager took off us.
+        alarm.setAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            SystemClock.elapsedRealtime() + RESTART_CHECK_MS,
+            pending,
+        )
     }
 
     // -- what crosses back ------------------------------------------------
@@ -307,6 +360,8 @@ class CollectorService : Service() {
         private const val AUDIO_IDLE_MS = 9_000L
         private const val AUDIO_RATE = 44_100
         private const val RETRY_MS = 2_000L
+        private const val RESTART_REQUEST = 2
+        private const val RESTART_CHECK_MS = 15 * 60 * 1000L
         private const val FRAME_WIDTH = 1280
         private const val FRAME_HEIGHT = 960
     }

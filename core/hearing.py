@@ -235,7 +235,7 @@ class HearingSystem:
             "focus_level": self.focus_level,
         }
     
-    def forget_pass(self, max_auditory=400):
+    def forget_pass(self, max_auditory=1000):
         """
         Sleep-time pruning, called by MemoryPipeline.sleep().
 

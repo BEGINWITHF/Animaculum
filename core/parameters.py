@@ -98,10 +98,14 @@ CONSCIOUS_CAPACITY = 6
 # SWAP:     change this one number here; nothing else hard-codes it.
 RECENT_CAPACITY = 65
 
-# Budget for the long-term episode store, chosen to match the other long
-# term stores (they all cap at 500).
-# # ASSUMPTION: engineering budget, not a psychological quantity.
-LONG_TERM_BUDGET = 500
+# Budget for the long-term episode store.  It used to be 500, matching the
+# other stores; that was a disk budget pretending to be a psychological one.
+# A person has no slot limit - what limits long-term memory is encoding and
+# the forgetting curve, not a shelf.  So the number is now large enough that
+# the curve, not the cap, decides what survives.
+# # ASSUMPTION: the cap is still engineering (disk); 20k episodes is a few
+#         megabytes, so it can be large without being unbounded.
+LONG_TERM_BUDGET = 20000
 
 
 # ---------------------------------------------------------------------------

@@ -310,15 +310,25 @@ class Collector(private val context: Context) {
     }
 
     companion object {
-        // ASSUMPTION (engineering): one frame every ten seconds keeps a day
-        // inside the cache - see android/README.md for the arithmetic.
-        private const val CAPTURE_INTERVAL_MS = 10_000L
+        // Sampling, aligned to the human fixation rate rather than to a
+        // security camera: a person takes three or four fixations a second
+        // (Rayner 1998), not one frame every ten seconds.  Four a second is
+        // that rate.  The cost is bandwidth, and it is stated in
+        // android/README.md rather than hidden here.
+        private const val CAPTURE_INTERVAL_MS = 250L
+
+        // One second of sound every three, because continuous PCM is the
+        // expensive half: 44.1 kHz mono is 88 kB/s, and a phone uploads it.
         private const val AUDIO_SAMPLE_MS = 1_000
-        private const val AUDIO_IDLE_MS = 9_000L
+        private const val AUDIO_IDLE_MS = 2_000L
         private const val AUDIO_RATE = 44_100
         private const val RETRY_MS = 2_000L
-        private const val FRAME_WIDTH = 1280
-        private const val FRAME_HEIGHT = 960
+
+        // 960x720 rather than 1280x960: at four frames a second the frame
+        // size is what decides the bill, and the bot's descriptor is 19
+        // numbers whether the picture is a megapixel or a third of one.
+        private const val FRAME_WIDTH = 960
+        private const val FRAME_HEIGHT = 720
     }
 }
 

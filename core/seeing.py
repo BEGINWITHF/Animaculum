@@ -890,7 +890,7 @@ class SeeingSystem:
             "visual_memory_size": len(self.visual_memory)
         }
     
-    def forget_pass(self, max_objects=500, max_things=600):
+    def forget_pass(self, max_objects=2000, max_things=600):
         """
         Sleep-time pruning, called by MemoryPipeline.sleep().
 

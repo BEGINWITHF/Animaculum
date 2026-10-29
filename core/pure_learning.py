@@ -207,7 +207,7 @@ class PureLearningSystem:
     # ------------------------------------------------------------------
     # Forgetting during sleep (called by MemoryPipeline.sleep)
     # ------------------------------------------------------------------
-    def forget_pass(self, max_patterns=2000):
+    def forget_pass(self, max_patterns=10000):
         """
         Sleep-time pruning, called by MemoryPipeline.sleep().
 

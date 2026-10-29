@@ -138,6 +138,12 @@ class Voice:
         if fresh_startle and self._quiet_long_enough("startle", now):
             return self._say("startle", now)
 
+        # A sleeping creature does not chat.  It can still cry out - that is
+        # what the startle branch above is - but fatigue and boredom are
+        # waking states and must not produce a voice from a sleeping bot.
+        if pipeline.asleep:
+            return None
+
         if body.fatigue(now) >= P.VOICE_FATIGUE_AT and \
                 self._quiet_long_enough("tired", now):
             return self._say("tired", now)

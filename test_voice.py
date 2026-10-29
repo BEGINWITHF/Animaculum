@@ -110,6 +110,17 @@ def test_boredom_has_its_own_call(tmp_path):
     assert call["call"] == "bored"
 
 
+def test_a_sleeping_bot_does_not_chat(tmp_path):
+    """It may cry out from a startle, but boredom and fatigue are waking states."""
+    pipeline = pipeline_in(tmp_path)
+    pipeline.asleep = True
+    body = Body(now=0.0)
+    now = 10 * P.BOREDOM_RISE_S
+    assert body.boredom(now) >= P.VOICE_BOREDOM_AT
+
+    assert Voice().consider(pipeline, body, now) is None
+
+
 def test_every_call_has_notes_and_a_reason():
     for name, call in CALLS.items():
         assert call["notes"], name

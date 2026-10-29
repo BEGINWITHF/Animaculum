@@ -1,0 +1,63 @@
+# Ship the code to the machine that runs it.
+#
+# The author's split, 2026-10-29: this PC is for development, the Server is
+# the one that thinks.  So the two need a channel that carries code and only
+# code - and the important word is *only*.
+#
+#   ships      main.py, core\, uplink_config.py, configs\, requirements.txt
+#   never      data\   - that is the live memory.  Copying this PC's copy
+#                        over it would replace an afternoon of the bot's life
+#                        with a frozen snapshot from before it moved, and the
+#                        bot would have no way to tell.  It is not a merge
+#                        problem, it is a "there is exactly one brain"
+#                        problem (IO-6).
+#   never      host.log, __pycache__
+#
+# It does not restart anything.  A running Python process has already
+# imported what it imported; new files on disk take effect at the next start,
+# and starting it is the author's call, not a deploy script's.
+#
+# Usage:
+#   .\deploy.ps1                 ship to the address below
+#   .\deploy.ps1 -Target 1.2.3.4 another machine, same layout
+#   .\deploy.ps1 -WhatIf         say what would move, touch nothing
+
+param(
+    [string]$Target = "100.116.52.73",
+    [string]$User = "Server",
+    [string]$RemoteRoot = "A_Nice_Bot",
+    [switch]$WhatIf
+)
+
+$ErrorActionPreference = "Stop"
+$here = $PSScriptRoot
+$dest = "\\$Target\Users\$User\$RemoteRoot"
+
+if (-not (Test-Path $dest)) {
+    throw "No such place: $dest - is the machine up, and is the share reachable?"
+}
+
+# Nothing here ships data\.  See the header.
+$files = @("main.py", "uplink_config.py", "requirements.txt")
+$dirs = @("core", "configs")
+
+# /MIR would delete files the remote has and this PC does not - which is how
+# a deploy script eats somebody's work.  /E copies and adds, never removes.
+$roboArgs = @("/E", "/XD", "__pycache__", "/NFL", "/NDL", "/NJH", "/NJS", "/R:2", "/W:2")
+if ($WhatIf) { $roboArgs += "/L" }
+
+Write-Host "Shipping to $dest" -ForegroundColor Cyan
+if ($WhatIf) { Write-Host "(what-if: nothing will be written)" -ForegroundColor Yellow }
+
+foreach ($d in $dirs) {
+    robocopy (Join-Path $here $d) (Join-Path $dest $d) @roboArgs | Out-Null
+}
+
+foreach ($f in $files) {
+    Copy-Item (Join-Path $here $f) (Join-Path $dest $f) -Force -WhatIf:$WhatIf
+}
+
+if (-not $WhatIf) {
+    Write-Host "Done.  Running process unchanged until it is restarted." -ForegroundColor Green
+    Write-Host "data\ was not touched - the live memory stays where it is." -ForegroundColor Green
+}

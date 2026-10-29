@@ -18,6 +18,10 @@ data/
 # configs/uplink.example.json is the committed template.
 configs/uplink.json
 
+# Operator panel token.  Deliberately a second secret: the uplink token lives
+# on the phone, and a phone must not be able to stop the bot.
+configs/control.json
+
 # Vision weights (OPEN-10).  The detector went with OPEN-10 a - perception is
 # the bot's own now - but a copy downloaded before then is still 3.8MB of
 # ONNX sitting on somebody's disk, and it should never reach the repository.

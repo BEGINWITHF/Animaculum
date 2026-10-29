@@ -17,12 +17,18 @@ from core.memory_pipeline import MemoryPipeline, visual_salience, audio_salience
 from core.parameters import SILENCE_FLOOR
 from core.host_ingest import HostIngest
 from core.uplink import ObservationServer, API_VERSION
+from core import control as control_panel
 import uplink_config
 
 # Initialize systems
 senses = SensorySystem()
 brain = PureLearningSystem()
 pipeline = MemoryPipeline()
+
+# The operator's stop button, and the only thing that ends the main loop
+# cleanly.  A `while True` meant the only exits were Ctrl+C and a kill, and a
+# kill skips the save in `finally` - which is how a day of sensing can vanish.
+STOP_EVENT = threading.Event()
 
 # STEP-2 / CAP-6: the uplink server runs on its own thread and shares this
 # brain with the sensing loop.  Everything that touches the three memory
@@ -264,6 +270,95 @@ def start_uplink():
     return server
 
 
+class Operator:
+    """
+    What the control panel is allowed to ask, and nothing more.
+
+    Three verbs, because each one has to be defensible:
+
+        status  reading the body - state, pressure, counters, what is held.
+                No perception is exposed: `stats()` is the pipeline's own
+                ledger, not what the camera saw (CAP-7, DATA-5).
+        wake    `pipeline.manual_wake()` - a person, counted separately from
+                a startle.  It cannot fabricate a memory; it only lifts the
+                sleep gate, the same gate OPEN-18b lifts for a loud noise.
+        stop    set STOP_EVENT.  The loop leaves, `finally` saves, the
+                process exits.  This is exactly what Ctrl+C does, without
+                needing to be at the keyboard.
+
+    Everything runs under INGEST_LOCK, because the uplink thread is writing
+    to the same structures at the same time (STEP-2 / CAP-6).
+    """
+
+    def __init__(self, senses, pipeline, brain):
+        self.senses = senses
+        self.pipeline = pipeline
+        self.brain = brain
+        self.started = time.time()
+        self.uplink = None
+
+    def status(self):
+        with INGEST_LOCK:
+            stats = pipeline.stats()
+            overall = senses.get_overall_state()
+            learning = brain.get_stats()
+            uplink_stats = self.uplink.stats if self.uplink is not None else None
+        payload = dict(stats)
+        payload.update({
+            "now": datetime.now().isoformat(timespec="seconds"),
+            "uptime_s": round(time.time() - self.started, 1),
+            "senses": overall,
+            "learning": learning,
+            "uplink": uplink_stats,
+        })
+        return payload
+
+    def wake(self):
+        with INGEST_LOCK:
+            woke = pipeline.manual_wake()
+            state = pipeline.state()
+        if woke:
+            print("\n[control] woken by the operator - %s" % state)
+        return {"ok": True, "woke": woke, "state": state}
+
+    def stop(self):
+        print("\n[control] stop requested - saving and leaving")
+        STOP_EVENT.set()
+        return {"ok": True, "stopping": True}
+
+
+def start_control(operator):
+    """
+    Bring up the operator panel, or say why not and carry on.
+
+    A panel that cannot bind must never take the bot down: the bot is the
+    point, the panel is a convenience (GOAL-2).
+    """
+    try:
+        cfg = control_panel.load_config()
+    except (OSError, ValueError) as exc:
+        print("Control: DISABLED - cannot read configs/control.json (%s)" % exc)
+        return None
+
+    if cfg["token"] in control_panel.PLACEHOLDER_TOKENS:
+        print("Control: DISABLED - %r is a placeholder token" % cfg["token"])
+        print("         delete configs/control.json so a real one gets made")
+        return None
+
+    server = control_panel.ControlServer(
+        operator.status, operator.wake, operator.stop,
+        bind=cfg["bind"], port=cfg["port"], token=cfg["token"],
+    )
+    try:
+        host, port = server.start()
+    except (OSError, ValueError) as exc:
+        print("Control: DISABLED - %s" % exc)
+        return None
+
+    print("Control: %s:%s  GET /  (operator panel, its own token)" % (host, port))
+    return server
+
+
 def main(host_only=False):
     """
     Main loop - AI experiences world through senses only
@@ -295,12 +390,15 @@ def main(host_only=False):
     print()
 
     uplink = start_uplink()
+    operator = Operator(senses, pipeline, brain)
+    operator.uplink = uplink
+    control = start_control(operator)
     print()
 
     # Main sensory loop
     try:
         cycle = 0
-        while True:
+        while not STOP_EVENT.is_set():
             cycle += 1
             
             sense_once(camera, mic)
@@ -330,6 +428,8 @@ def main(host_only=False):
         # into a pipeline that is being torn down.  Then save under the same
         # lock the sensing loop used, and do it on any exit, not just Ctrl+C -
         # a stray exception used to skip the save entirely.
+        if control is not None:
+            control.stop()
         if uplink is not None:
             uplink.stop()
         with INGEST_LOCK:

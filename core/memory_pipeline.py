@@ -376,6 +376,7 @@ class MemoryPipeline:
         self.total_dropped = 0
         self.total_dropped_asleep = 0      # OPEN-18b: sensed but not memorised
         self.startle_count = 0             # OPEN-18b: severe events that woke it
+        self.operator_wakes = 0            # 2026-10-29: times a person woke it
 
         # Registered long term subsystems: name -> {"consolidate", "forget"}
         # (OPEN-17: no `promote` hook any more - the pipeline owns `episodes`.)
@@ -585,6 +586,24 @@ class MemoryPipeline:
             self.pressure, now - self.pressure_ts, self.asleep)
         self.pressure_ts = now
 
+    def _wake_up(self, now):
+        """The mechanics of any wake, whoever asked for it.
+
+        Skeldon 2025 names what keeps you awake in exactly this situation
+        **wake effort**: the pressure is still above the lower threshold, so
+        without `aroused_until` the very next check would decide "sleep" and
+        put the bot straight back down.  Shared by the startle path and the
+        operator's, because the physiology is the same - only the count
+        differs.
+        """
+        if not self.asleep:
+            return False
+        self._advance(now)      # the decay up to here belongs to that sleep
+        self.asleep = False
+        self.state_since = now
+        self.aroused_until = now + float(self.policy["arousal_s"])
+        return True
+
     def _startle(self, now):
         """OPEN-18b: a severe observation wakes the bot ("剧烈情况惊醒").
 
@@ -593,13 +612,28 @@ class MemoryPipeline:
         without `aroused_until` the very next check would decide "sleep" and
         put the bot straight back down.
         """
-        if not self.asleep:
-            return
-        self._advance(now)      # the decay up to here belongs to that sleep
-        self.asleep = False
-        self.state_since = now
-        self.aroused_until = now + float(self.policy["arousal_s"])
-        self.startle_count += 1
+        if self._wake_up(now):
+            self.startle_count += 1
+
+    def manual_wake(self, now=None):
+        """Wake on request - a person, not the world.
+
+        OPEN-18b gives the world one way to wake the bot: an observation
+        salient enough to clear `startle_salience`.  This is the operator's
+        way, added 2026-10-29 because the author wanted to start a session
+        without waiting out an eight-hour night.  It is counted separately
+        (`operator_wakes`, never `startle_count`) so the ledger can still
+        tell a person from a thunderclap - they are not the same event and
+        must not be averaged into one number.
+
+        Returns True when it was asleep and is now awake; False when it was
+        already awake (pressing the button twice is not an event).
+        """
+        now = time.time() if now is None else now
+        if self._wake_up(now):
+            self.operator_wakes += 1
+            return True
+        return False
 
     def transition(self, now=None):
         """
@@ -787,6 +821,7 @@ class MemoryPipeline:
             "total_dropped": self.total_dropped,
             "total_dropped_asleep": self.total_dropped_asleep,
             "startle_count": self.startle_count,
+            "operator_wakes": self.operator_wakes,
             "sleep_count": len(self.sleep_reports),
             "registered_stores": sorted(self.stores),
             "last_sleep": self.sleep_reports[-1]["started"] if self.sleep_reports else None,
@@ -814,6 +849,7 @@ class MemoryPipeline:
             self.total_dropped = state.get("total_dropped", 0)
             self.total_dropped_asleep = state.get("total_dropped_asleep", 0)
             self.startle_count = state.get("startle_count", 0)
+            self.operator_wakes = state.get("operator_wakes", 0)
             self.events_since_sleep = state.get("events_since_sleep", 0)
             self.sleep_reports = state.get("sleep_reports", [])
             self.consciousness = state.get("consciousness", [])
@@ -898,6 +934,7 @@ class MemoryPipeline:
             "total_dropped": self.total_dropped,
             "total_dropped_asleep": self.total_dropped_asleep,
             "startle_count": self.startle_count,
+            "operator_wakes": self.operator_wakes,
             "events_since_sleep": self.events_since_sleep,
             "consciousness": self.consciousness,
             "recent": self.recent,

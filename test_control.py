@@ -1,0 +1,205 @@
+"""
+Tests for the operator panel (core/control.py).
+
+What is being protected here, in the order it matters:
+
+    CAP-6  the device channel stays one way; nothing on this panel can reach
+           a device or pretend to be one
+    CAP-7  the panel reads the bot's body, never what it saw
+    OPEN-7 the token is a bearer token, and it is a *second* token - the
+           uplink one on the phone must not open this door
+    2026-10-29  the author asked for a way to send commands from the
+           development machine, because stopping a console process from
+           across the network is otherwise impossible without SSH
+
+Run:
+    python -m pytest test_control.py -v
+"""
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from core.control import (     # noqa: E402
+    STOP_PATH,
+    STATUS_PATH,
+    WAKE_PATH,
+    ControlServer,
+)
+from core.memory_pipeline import MemoryPipeline     # noqa: E402
+
+TOKEN = "a-control-token-nobody-could-guess"
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def request(url, method="GET", token=None):
+    headers = {}
+    if token is not None:
+        headers["Authorization"] = "Bearer %s" % token
+    req = urllib.request.Request(url, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+
+
+@pytest.fixture
+def panel():
+    """A panel wired to three counters instead of a brain."""
+    calls = {"status": 0, "wake": 0, "stop": 0}
+
+    def status():
+        calls["status"] += 1
+        return {"state": "asleep", "pressure": 0.31, "thresholds": [0.55, 0.05]}
+
+    def wake():
+        calls["wake"] += 1
+        return {"ok": True, "woke": True, "state": "awake"}
+
+    def stop():
+        calls["stop"] += 1
+        return {"ok": True, "stopping": True}
+
+    server = ControlServer(status, wake, stop,
+                           bind="127.0.0.1", port=0, token=TOKEN)
+    host, port = server.start()
+    base = "http://127.0.0.1:%d" % port
+    try:
+        yield base, calls
+    finally:
+        server.stop()
+
+
+# ---------------------------------------------------------------------------
+# The door
+# ---------------------------------------------------------------------------
+
+def test_the_page_needs_no_token(panel):
+    """The shell is public; every fact on it is behind the token."""
+    base, _ = panel
+    code, body = request(base + "/")
+    assert code == 200
+    assert b"operator panel" in body.lower()
+
+
+def test_status_without_a_token_is_refused(panel):
+    base, _ = panel
+    code, _ = request(base + STATUS_PATH)
+    assert code == 401
+
+
+def test_a_wrong_token_is_refused(panel):
+    base, calls = panel
+    code, _ = request(base + STATUS_PATH, token="not-the-token")
+    assert code == 401
+    assert calls["status"] == 0
+
+
+def test_an_empty_token_would_open_the_panel():
+    with pytest.raises(ValueError):
+        ControlServer(lambda: {}, lambda: {}, lambda: {}, token="")
+
+
+def test_the_uplink_token_is_not_the_control_token(panel):
+    """Two secrets, on purpose: a phone must not be a kill switch."""
+    base, _ = panel
+    code, _ = request(base + STOP_PATH, method="POST", token="uplink-token")
+    assert code == 401
+
+
+# ---------------------------------------------------------------------------
+# The three verbs
+# ---------------------------------------------------------------------------
+
+def test_status_is_the_hosts_reading(panel):
+    base, calls = panel
+    code, body = request(base + STATUS_PATH, token=TOKEN)
+    assert code == 200
+    payload = json.loads(body)
+    assert payload["state"] == "asleep"
+    assert payload["thresholds"] == [0.55, 0.05]
+    assert calls["status"] == 1
+
+
+def test_wake_asks_the_host_once(panel):
+    base, calls = panel
+    code, body = request(base + WAKE_PATH, method="POST", token=TOKEN)
+    assert code == 200
+    assert json.loads(body)["state"] == "awake"
+    assert calls["wake"] == 1
+
+
+def test_stop_answers_before_it_stops(panel):
+    """
+    The operator must see `{"stopping": true}`, not a dead connection.
+
+    A shutdown that happens while the response is half-written looks like a
+    network fault from the other side, and the natural next move is to press
+    the button again - on a process that has already saved and gone.
+    """
+    base, calls = panel
+    code, body = request(base + STOP_PATH, method="POST", token=TOKEN)
+    assert code == 200
+    assert json.loads(body)["stopping"] is True
+
+    deadline = time.time() + 3
+    while calls["stop"] == 0 and time.time() < deadline:
+        time.sleep(0.02)
+    assert calls["stop"] == 1
+
+
+def test_an_unknown_path_is_not_a_gateway(panel):
+    base, _ = panel
+    code, _ = request(base + "/api/reboot", method="POST", token=TOKEN)
+    assert code == 404
+
+
+# ---------------------------------------------------------------------------
+# The wake it triggers
+# ---------------------------------------------------------------------------
+
+def test_a_person_waking_it_is_counted_apart_from_a_startle(tmp_path):
+    """
+    OPEN-18b counts what the world did.  A person pressing a button is a
+    different event and gets its own counter, so a later reading of the
+    ledger can tell them apart instead of averaging them into one number.
+    """
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    pipeline.asleep = True
+    before = pipeline.startle_count
+
+    assert pipeline.manual_wake() is True
+    assert pipeline.asleep is False
+    assert pipeline.operator_wakes == 1
+    assert pipeline.startle_count == before
+
+
+def test_waking_an_awake_bot_is_not_an_event(tmp_path):
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    assert pipeline.asleep is False
+    assert pipeline.manual_wake() is False
+    assert pipeline.operator_wakes == 0
+
+
+def test_the_operator_count_survives_a_restart(tmp_path):
+    data = str(tmp_path / "mem")
+    pipeline = MemoryPipeline(data_dir=data, policy={"min_salience": 0.0})
+    pipeline.asleep = True
+    pipeline.manual_wake()
+    pipeline.sleep(reason="test")
+
+    reloaded = MemoryPipeline(data_dir=data, policy={"min_salience": 0.0})
+    assert reloaded.operator_wakes == 1

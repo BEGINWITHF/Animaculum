@@ -11,6 +11,9 @@
 #                        bot would have no way to tell.  It is not a merge
 #                        problem, it is a "there is exactly one brain"
 #                        problem (IO-6).
+#   never      configs\control.json - the operator's secret.  Each machine
+#                        makes its own on first start, so a token that can
+#                        stop the bot does not travel between machines.
 #   never      host.log, __pycache__
 #
 # It does not restart anything.  A running Python process has already
@@ -43,7 +46,9 @@ $dirs = @("core", "configs")
 
 # /MIR would delete files the remote has and this PC does not - which is how
 # a deploy script eats somebody's work.  /E copies and adds, never removes.
-$roboArgs = @("/E", "/XD", "__pycache__", "/NFL", "/NDL", "/NJH", "/NJS", "/R:2", "/W:2")
+# /XF control.json keeps the operator's secret where it was made.
+$roboArgs = @("/E", "/XD", "__pycache__", "/XF", "control.json",
+              "/NFL", "/NDL", "/NJH", "/NJS", "/R:2", "/W:2")
 if ($WhatIf) { $roboArgs += "/L" }
 
 Write-Host "Shipping to $dest" -ForegroundColor Cyan

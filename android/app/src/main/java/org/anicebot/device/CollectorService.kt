@@ -84,7 +84,7 @@ class CollectorService : Service() {
         running = true
 
         startForegroundNotification()
-        acquireWakeLock()
+        holdWakeLock()
         scheduleRestartCheck()
 
         startUploader()
@@ -111,22 +111,25 @@ class CollectorService : Service() {
     }
 
     /**
-     * The screen going off must not park the CPU.
+     * Hold the CPU for a moment, not for the life of the process.
      *
-     * AudioRecord and the capture handler both need the processor awake, and
-     * a foreground service is only a promise of a scheduled thread rather
-     * than a running one.  This answers the author's report on 2026-10-29
-     * that the app was collected and killed once the screen went off.
+     * A wake lock taken with no timeout and never released is the one thing
+     * a battery manager watches for, and One UI calls that out as an
+     * abnormal app - correctly: a process that never lets the CPU sleep is
+     * a process that never lets the phone sleep.  So the lock is taken with
+     * a timeout and re-taken around each piece of work: long enough to
+     * capture and to send, short enough that a killed service leaves
+     * nothing held behind.
      */
-    private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
+    private fun holdWakeLock() {
         val manager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = manager.newWakeLock(
+        val lock = wakeLock ?: manager.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK, "a-nice-bot:collector"
         ).apply {
             setReferenceCounted(false)
-            acquire()
+            wakeLock = this
         }
+        if (!lock.isHeld) lock.acquire(WAKE_LOCK_MS)
     }
 
     /**
@@ -171,6 +174,9 @@ class CollectorService : Service() {
                 Thread.sleep(200)
                 continue
             }
+            // A network call is the other place the CPU wants to be awake,
+            // and the other place the lock is re-taken for a moment.
+            holdWakeLock()
             if (uplink.tryPush(item)) {
                 held = null
             } else {
@@ -301,9 +307,32 @@ class CollectorService : Service() {
         val session = captureSession ?: return
         val surface = imageReader?.surface ?: return
 
+        // Re-taken each round: the lock covers the work, not the process.
+        holdWakeLock()
+
         try {
-            val request = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
-                .apply { addTarget(surface) }.build()
+            // TEMPLATE_PREVIEW, and not TEMPLATE_STILL_CAPTURE.  The still
+            // template is what flashed: it asks auto-exposure for a still,
+            // which reaches for the flash in a dim room and hunts focus
+            // every time - the camera blinked at the world ten times a
+            // minute and lit up the room while it did.  A preview request
+            // with continuous picture focus leaves the flash off and keeps
+            // the focus settled; the JPEG surface receives it just the same.
+            val request = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                .apply {
+                    addTarget(surface)
+                    // Not every device exposes these on a preview template,
+                    // and a camera that refuses to build the request loses
+                    // the frame rather than the whole stream.
+                    runCatching {
+                        set(CaptureRequest.CONTROL_AF_MODE,
+                            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    }
+                    runCatching {
+                        set(CaptureRequest.FLASH_MODE,
+                            CaptureRequest.FLASH_MODE_OFF)
+                    }
+                }.build()
             session.capture(request, null, captureLooper)
         } catch (_: CameraAccessException) {
             return
@@ -360,6 +389,7 @@ class CollectorService : Service() {
         private const val AUDIO_IDLE_MS = 9_000L
         private const val AUDIO_RATE = 44_100
         private const val RETRY_MS = 2_000L
+        private const val WAKE_LOCK_MS = 30_000L
         private const val RESTART_REQUEST = 2
         private const val RESTART_CHECK_MS = 15 * 60 * 1000L
         private const val FRAME_WIDTH = 1280

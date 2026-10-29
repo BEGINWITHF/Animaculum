@@ -386,10 +386,15 @@ MAX_SLEEP_REPORTS = 20
 # SWAP:   raise for a quick temper, lower for a marathon runner.
 FATIGUE_PER_WORK = 0.0015
 
-# # ASSUMPTION: how fast rest gives capacity back.  Helton & Russell 2015
-#         (Cognition 134:165-173) show a break restores sensitivity - the
-#         direction - and publish no time constant.  30 min is a guess.
-TAU_FATIGUE_REST_S = 30 * 60
+# SOURCE: Lim & Kwok 2016 (Human Factors 58:472-481) - breaks of 1, 5 and 10
+#         min after an hour of work, recovery scaling with break length; 10 min
+#         was the longest break tested and the largest recovery observed.
+#         Helton & Russell 2015 (Cognition 134:165-173) for the direction:
+#         rest restores sensitivity rather than merely halting the decline.
+# # ASSUMPTION: reading a break *length* as a decay constant.  The studies
+#         measure recovery after a break, not the half-life of fatigue, and no
+#         published tau exists for either.
+TAU_FATIGUE_REST_S = 10 * 60
 
 # # ASSUMPTION: how much the bar rises at full fatigue.  Boksem & Tops 2008
 #         say the cost/benefit ratio drives abandonment, not by how much.
@@ -420,8 +425,16 @@ CURIOSITY_HISTORY = 8
 # SOURCE: Tyng et al. 2017 (Front Psychol 8:1454) - arousal modulates
 #         consolidation; Walker 2009 (Ann NY Acad Sci 1156:168-197) - the
 #         prioritisation happens during sleep.  Tyng does not discuss sleep.
+# ⚠️ CONTESTED: Lipinska et al. 2019 (Front Psychol 10:1014) meta-analysed 31
+#         studies and found NO overall effect for preferential sleep-dependent
+#         consolidation of emotional over neutral material - it appeared only
+#         under particular conditions (free recall, initial learning
+#         controlled).  The mechanism is kept because the direction is
+#         supported by Walker and McGaugh, the size is kept deliberately
+#         small, and this note is part of the record rather than a footnote.
 # # ASSUMPTION: decay, reference error and replay drop.  No effect size is
-#         published in either review.
+#         published in any of the reviews, and the one meta-analysis that
+#         quantified it found nothing overall.
 TAU_AROUSAL_S = 10 * 60
 AROUSAL_ERROR_REF = 0.15
 AROUSAL_REPLAY_DROP = 0.10
@@ -429,11 +442,18 @@ AROUSAL_REPLAY_DROP = 0.10
 # SOURCE: Rankin et al. 2009 (Neurobiol Learn Mem 92:135-138) - a response
 #         decrement from repeated stimulation, with spontaneous recovery, and
 #         explicitly not sensory adaptation.
-# # ASSUMPTION: strength, saturation point and recovery time.  Rankin gives
-#         ten characteristics and no numbers.
+# # ASSUMPTION: strength and saturation point.  Rankin gives ten
+#         characteristics and no numbers.
 HABITUATION_STRENGTH = 0.6
 HABITUATION_SATURATION = 6.0
-TAU_HABITUATION_RECOVERY_S = 5 * 60
+
+# SOURCE: Thompson 2009 (Neurobiol Learn Mem 92:133-134) for one concrete
+#         recovery time - the habituated acoustic startle in the intact rat
+#         "may recover in 10 minutes".
+# # ASSUMPTION: a rat startle is not a human sight.  It is the only recovery
+#         time either paper puts a number on, so it is borrowed with the
+#         species and modality caveat attached.
+TAU_HABITUATION_RECOVERY_S = 10 * 60
 
 # SOURCE: the direction is the synaptic homeostasis account (Tononi & Cirelli):
 #         sleep need tracks waking plasticity, not only wall time.

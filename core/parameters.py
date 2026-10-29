@@ -478,3 +478,29 @@ PRESSURE_PER_EVENT = 0.0008
 #         nothing (delta = 0).
 # # ASSUMPTION: what counts as "fully predicted" for a 19-number descriptor.
 RPE_FLOOR = 0.02
+
+# ---------------------------------------------------------------------------
+# The voice - CAP-9 (2026-10-30).  Implemented in core/voice.py.
+# ---------------------------------------------------------------------------
+# There is no literature for a robot's prosody: what a tired machine should
+# sound like is not a measured quantity.  Every number below is therefore an
+# ASSUMPTION, marked once here rather than pretended into a citation.
+#
+# The shape is not invented, though - it comes from what speech production
+# does: DIVA names feedforward, auditory and somatosensory feedback control
+# (Rowe & Guenther 2026), and active inference frames the whole loop as
+# minimising sensory prediction error (Bradshaw, Press & Davis 2026).  This
+# bot implements the articulatory end only.
+
+# # ASSUMPTION: how long before the same call may repeat.  A creature that
+#         says the same thing every second is a smoke alarm, not a voice.
+VOICE_REPEAT_S = 5 * 60
+VOICE_GAP_S = 5
+
+# # ASSUMPTION: when it becomes worth saying anything at all.
+VOICE_FATIGUE_AT = 0.45
+VOICE_BOREDOM_AT = 0.8
+
+# # ASSUMPTION: a command that the device did not collect in time is dropped.
+#         A cry from a minute ago is no longer about anything.
+VOICE_TTL_S = 60.0

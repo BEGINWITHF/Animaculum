@@ -31,10 +31,12 @@ import hmac
 import json
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 API_VERSION = "v1"
 OBSERVATION_PATH = "/%s/observations" % API_VERSION
+COMMANDS_PATH = "/%s/commands" % API_VERSION
 HEALTH_PATH = "/healthz"
 
 # The channel is the Content-Type, so a client needs no schema beyond the
@@ -165,6 +167,18 @@ class _Handler(BaseHTTPRequestHandler):
             # command: CAP-8 addresses are configured by hand, and being able
             # to ask "is this the right port?" is what makes that bearable.
             return self._send_json(200, {"ok": True})
+        if path == COMMANDS_PATH:
+            # CAP-9 (2026-10-30): the one thing that travels host -> device.
+            # The device pulls, so the host never needs a route back into a
+            # phone's network - the same connection direction as before, with
+            # a new kind of answer.
+            if not self._bearer_ok():
+                return self._send_json(
+                    401, {"ok": False, "error": "unauthorised"},
+                    headers={"WWW-Authenticate": 'Bearer realm="%s"'
+                             % API_VERSION}, close=True)
+            return self._send_json(200, {"ok": True,
+                                         "commands": self.server.control_take()})
         return self._send_json(404, {"ok": False, "error": "not found"})
 
     # -- POST --------------------------------------------------------------
@@ -258,7 +272,7 @@ class ObservationServer:
     """
 
     def __init__(self, deliver, bind="0.0.0.0", port=8765, token="",
-                 max_body=DEFAULT_MAX_BODY):
+                 max_body=DEFAULT_MAX_BODY, ttl_s=60.0):
         if not callable(deliver):
             raise TypeError("deliver must be callable")
         if not token:
@@ -270,6 +284,10 @@ class ObservationServer:
         self.port = int(port)
         self.token = str(token)
         self.max_body = int(max_body)
+        # CAP-9: a command the device did not collect in time is dropped.
+        # The default mirrors VOICE_TTL_S; main passes the parameter through
+        # so this module stays free of an import from the brain.
+        self.ttl_s = float(ttl_s)
         self._httpd = None
         self._thread = None
 
@@ -301,6 +319,11 @@ class ObservationServer:
         httpd.uplink_max_body = self.max_body
         httpd.uplink_stats = {"received": 0, "rejected": 0}
         httpd.uplink_stats_lock = threading.Lock()
+        # CAP-9: what the host wants the device to do.  A list plus its lock,
+        # because the sensing loop queues and the HTTP thread takes.
+        httpd.uplink_commands = []
+        httpd.uplink_commands_lock = threading.Lock()
+        httpd.control_take = self.take_commands
         self._httpd = httpd
         self._thread = threading.Thread(
             # A tight poll interval keeps stop() snappy: shutdown() only
@@ -321,6 +344,50 @@ class ObservationServer:
         httpd.server_close()
         if thread is not None:
             thread.join(timeout=5)
+
+    # -- CAP-9: host -> device ------------------------------------------
+
+    def queue_command(self, command):
+        """
+        Put one command where the device will find it, and nowhere else.
+
+        A command is a *request to act*, not an observation, so it is never
+        stored, never learned from and never written to disk: if the device
+        was not listening when it was said, the sentence is simply gone.
+        """
+        httpd = self._httpd
+        if httpd is None:
+            return False
+        entry = dict(command)
+        entry["queued_at"] = time.time()
+        with httpd.uplink_commands_lock:
+            httpd.uplink_commands.append(entry)
+            # Bound the queue: a device that is gone must not let the host
+            # accumulate a day of messages.
+            del httpd.uplink_commands[:-32]
+        return True
+
+    def take_commands(self):
+        """Hand over every live command and clear the queue."""
+        httpd = self._httpd
+        if httpd is None:
+            return []
+        now = time.time()
+        with httpd.uplink_commands_lock:
+            live = [c for c in httpd.uplink_commands
+                    if now - float(c.get("queued_at", now)) <= self.ttl_s]
+            httpd.uplink_commands = []
+        for command in live:
+            command.pop("queued_at", None)
+        return live
+
+    @property
+    def pending(self):
+        httpd = self._httpd
+        if httpd is None:
+            return 0
+        with httpd.uplink_commands_lock:
+            return len(httpd.uplink_commands)
 
     def __enter__(self):
         self.start()

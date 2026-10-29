@@ -44,6 +44,10 @@ class Collector(private val context: Context) {
     private val queue = ObservationQueue()
     private val uplink = Uplink(Settings.read(context))
 
+    // CAP-9: the phone is also the bot's mouth.  It polls the host for a tone
+    // while it is collecting; stop the collector and the voice stops too.
+    private var voice: Voice? = null
+
     @Volatile private var running = false
 
     private var camera: CameraDevice? = null
@@ -65,12 +69,17 @@ class Collector(private val context: Context) {
         startUploader()
         startMicrophone()
         startCamera()
+
+        voice = Voice(Settings.read(context)).also { it.start() }
     }
 
     fun stop() {
         if (!running) return
         running = false
         Trace.note("collector stop")
+
+        voice?.stop()
+        voice = null
 
         closeCamera()
         audioRecord?.let {

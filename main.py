@@ -14,11 +14,12 @@ from datetime import datetime
 from core.sensory import SensorySystem
 from core.pure_learning import PureLearningSystem
 from core.memory_pipeline import MemoryPipeline, visual_salience, audio_salience
-from core.parameters import SILENCE_FLOOR
+from core.parameters import SILENCE_FLOOR, VOICE_TTL_S
 from core.host_ingest import HostIngest
 from core.uplink import ObservationServer, API_VERSION
 from core import control as control_panel
 from core.body import Body
+from core.voice import Voice
 import uplink_config
 
 # Initialize systems
@@ -274,6 +275,7 @@ def start_uplink():
         bind=cfg["bind"],
         port=cfg["port"],
         token=cfg["token"],
+        ttl_s=VOICE_TTL_S,
     )
     try:
         host, port = server.start()
@@ -412,6 +414,9 @@ def main(host_only=False):
     # of what is stored (DATA-5).
     body = Body()
     pipeline.body = body
+
+    # CAP-9: the voice.  Decides whether to say anything, and what.
+    voice = Voice()
     
     print("PURE AI - Sensory Experience")
     print("=" * 40)
@@ -437,6 +442,14 @@ def main(host_only=False):
             cycle += 1
             
             sense_once(camera, mic)
+
+            # CAP-9: does it have anything to say?  One decision per cycle,
+            # made here rather than inside the pipeline, because speaking is
+            # output and the pipeline is memory.
+            call = voice.consider(pipeline, body, time.time())
+            if call is not None and uplink is not None:
+                uplink.queue_command(call)
+                print("\n[voice] %s - %s" % (call["call"], call["why"]))
 
             # The ledger goes to disk on its own schedule, not only when
             # sleep happens to run.  A hard kill used to lose everything

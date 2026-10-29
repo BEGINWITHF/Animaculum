@@ -1,0 +1,158 @@
+"""
+The first output: a voice made of pitch and duration, not words.
+
+WHY THIS IS THE SHAPE IT IS
+---------------------------
+The author asked how a person's speech command leaves the body, so that the
+same path could be built here.  The answer, from the speech-motor literature,
+is that it is not a lookup of a word: it is a hierarchy with a loop.
+
+    concept  ->  formulation  ->  articulation  ->  sound
+                      ^                              |
+                      +---- auditory feedback -------+
+
+* DIVA (Rowe & Guenther 2026, Clin Linguist Phon) names three control
+  processes: "feedforward control, auditory feedback control, and
+  somatosensory feedback control."
+* Active inference (Bradshaw, Press & Davis 2026, Psychon Bull Rev) puts it
+  as "a common process of minimization of sensory prediction errors", and
+  says compensation and adaptation to perturbed auditory feedback fall out
+  of that loop.
+
+The bot has the last two boxes only.  It has no concept layer (IO-6: no
+stored language, no names) and no formulation layer (no phonology, no
+lexicon).  What it *does* have is a body state - fatigue, boredom, arousal,
+prediction error - and an articulator, which here is a sine wave.
+
+So this file implements the articulatory end of that hierarchy and nothing
+above it.  What comes out is **prosody, not speech**: pitch height, pitch
+direction, duration, rhythm.  That is deliberately the infant's first
+channel - before words, a baby communicates distress and contentment by
+prosody alone - and it is honest: a category index cannot be pronounced.
+
+WHY IT IS NOT A VOICE PACK
+--------------------------
+Nothing here is a recording of a person.  Every sound is generated from the
+body state, so the mapping can be read, tested and argued with:
+
+    arousal high      -> higher pitch, sharper onset, shorter notes
+    fatigue high      -> lower pitch, longer notes, falling contour
+    boredom high      -> low, sparse, repeated
+    calm              -> nothing at all
+
+WHAT IS STILL MISSING
+---------------------
+The feedback half.  A person hears their own voice and corrects within about
+a hundred milliseconds; that is what makes the loop a loop rather than a
+loudspeaker.  The phone could do it - its microphone is already open - but
+that is the next clause, not this one, and pretending to have it would be
+the kind of claim this repository is written against.
+"""
+
+import math
+
+from core import parameters as P
+
+# Note = (frequency_hz, duration_ms).  Frequency 0 is silence.
+SILENCE = (0, 90)
+
+
+def _notes(base_hz, count, note_ms, gap_ms, rise_hz=0.0):
+    """
+    A short contour: `count` notes starting at `base_hz`, stepping by
+    `rise_hz` (negative falls), with a small silence between them.
+    """
+    out = []
+    for i in range(count):
+        hz = max(60, int(base_hz + rise_hz * i))
+        out.append((hz, int(note_ms)))
+        if i < count - 1:
+            out.append(SILENCE[:1] + (int(gap_ms),))
+    return out
+
+
+# The three things it has to say, and how they sound.  All numbers are
+# # ASSUMPTION: there is no literature for a robot's prosody, and inventing a
+# citation for one would be worse than labelling the guess.
+CALLS = {
+    # A gasp: high, sharp, three quick notes that climb - arousal is high and
+    # something is wrong.
+    "startle": {
+        "notes": [(700, 90), (0, 45), (780, 90), (0, 45), (860, 110)],
+        "why": "something moved faster than expected",
+    },
+    # A sigh: low, long, falling - tired, and it wants to stop.
+    "tired": {
+        "notes": [(240, 320), (0, 60), (200, 380), (0, 40), (170, 520)],
+        "why": "spent",
+    },
+    # A hum: low, short, repeated - nothing has happened for a while.
+    "bored": {
+        "notes": [(190, 140), (0, 120), (190, 140), (0, 380), (170, 160)],
+        "why": "nothing worth looking at",
+    },
+}
+
+
+class Voice:
+    """
+    Decides when the bot speaks, and what it says.
+
+    `consider()` is called from the main loop on every cycle.  It returns a
+    command only when one of the three conditions is met and enough time has
+    passed since the last call - the same habituation principle that governs
+    what it looks at (Rankin 2009), applied to what it emits.  A creature
+    that repeats the same call every second is not communicating; it is a
+    smoke alarm.
+    """
+
+    def __init__(self):
+        self.last_spoken = {}          # kind -> timestamp
+        self.last_startles = None
+        self.spoken_count = 0
+
+    def _quiet_long_enough(self, kind, now):
+        # # ASSUMPTION: five seconds between different calls, five minutes
+        # before the same call can repeat.  No source; chosen so that a
+        # person in the room can tell calls apart.
+        gap = P.VOICE_REPEAT_S if kind in ("tired", "bored") else P.VOICE_GAP_S
+        return now - self.last_spoken.get(kind, -1e9) >= gap
+
+    def consider(self, pipeline, body, now):
+        """
+        The one decision this file makes: speak, or stay quiet.
+
+        Returns a command dict, or None.
+        """
+        if body is None or pipeline is None:
+            return None
+
+        startles = pipeline.startle_count
+        if self.last_startles is None:
+            self.last_startles = startles
+        fresh_startle = startles > self.last_startles
+        self.last_startles = startles
+
+        if fresh_startle and self._quiet_long_enough("startle", now):
+            return self._say("startle", now)
+
+        if body.fatigue(now) >= P.VOICE_FATIGUE_AT and \
+                self._quiet_long_enough("tired", now):
+            return self._say("tired", now)
+
+        if body.boredom(now) >= P.VOICE_BOREDOM_AT and \
+                self._quiet_long_enough("bored", now):
+            return self._say("bored", now)
+
+        return None
+
+    def _say(self, kind, now):
+        self.last_spoken[kind] = now
+        self.spoken_count += 1
+        call = CALLS[kind]
+        return {
+            "cmd": "tone",
+            "call": kind,
+            "why": call["why"],
+            "notes": [list(note) for note in call["notes"]],
+        }

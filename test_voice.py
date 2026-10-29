@@ -1,0 +1,187 @@
+"""
+The first output: prosody, and the one route that carries it back.
+
+Design clause CAP-9 (2026-10-30).  What is being tested:
+
+    a voice exists, and it is driven by the body, not by a script
+    it does not repeat itself into a smoke alarm
+    a command that nobody collects expires instead of arriving late
+
+Run:
+    python -m pytest test_voice.py -v
+"""
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from core import parameters as P
+from core.body import Body
+from core.memory_pipeline import MemoryPipeline
+from core.uplink import COMMANDS_PATH, ObservationServer
+from core.voice import CALLS, Voice
+
+TOKEN = "a-token-nobody-could-guess"
+
+
+def pipeline_in(tmp_path):
+    """A pipeline with no history - the local data/ has startles in it."""
+    return MemoryPipeline(data_dir=str(tmp_path / "mem"))
+
+
+def calm():
+    body = Body(now=0.0)
+    body.engaged(0.0)              # not bored
+    return body
+
+
+def tired(seconds=900.0):
+    body = Body(now=0.0)
+    t = 0.0
+    while t < seconds:
+        t += 1.0
+        body.work(t, amount=2.0)
+    body.engaged(t)                # isolate fatigue from boredom
+    return body, t
+
+
+def test_a_calm_bot_says_nothing(tmp_path):
+    voice = Voice()
+    assert voice.consider(pipeline_in(tmp_path), calm(), 0.0) is None
+
+
+def test_a_startle_makes_it_cry_out(tmp_path):
+    pipeline = pipeline_in(tmp_path)
+    voice = Voice()
+    voice.consider(pipeline, calm(), 0.0)      # first cycle sets the baseline
+
+    pipeline.startle_count = 1
+    call = voice.consider(pipeline, calm(), 100.0)
+
+    assert call is not None
+    assert call["cmd"] == "tone"
+    assert call["call"] == "startle"
+    assert call["notes"]
+
+
+def test_it_does_not_repeat_the_same_call_immediately(tmp_path):
+    """A creature that says the same thing every second is a smoke alarm."""
+    pipeline = pipeline_in(tmp_path)
+    voice = Voice()
+    voice.consider(pipeline, calm(), 0.0)
+
+    pipeline.startle_count = 1
+    assert voice.consider(pipeline, calm(), 100.0) is not None
+
+    pipeline.startle_count = 2
+    assert voice.consider(pipeline, calm(), 101.0) is None
+
+
+def test_fatigue_has_its_own_call(tmp_path):
+    pipeline = pipeline_in(tmp_path)
+    body, now = tired()
+    assert body.fatigue(now) >= P.VOICE_FATIGUE_AT
+
+    call = Voice().consider(pipeline, body, now)
+
+    assert call is not None
+    assert call["call"] == "tired"
+    # Lower than the startle: tired is a sigh, not a gasp.
+    assert max(n[0] for n in call["notes"]) < min(
+        n[0] for n in CALLS["startle"]["notes"] if n[0] > 0)
+
+
+def test_boredom_has_its_own_call(tmp_path):
+    pipeline = pipeline_in(tmp_path)
+    body = Body(now=0.0)
+    now = 10 * P.BOREDOM_RISE_S
+    assert body.boredom(now) >= P.VOICE_BOREDOM_AT
+
+    call = Voice().consider(pipeline, body, now)
+
+    assert call is not None
+    assert call["call"] == "bored"
+
+
+def test_every_call_has_notes_and_a_reason():
+    for name, call in CALLS.items():
+        assert call["notes"], name
+        assert call["why"], name
+        for hz, ms in call["notes"]:
+            assert 0 <= hz <= 4000
+            assert 0 < ms <= 2000
+
+
+# ---------------------------------------------------------------------------
+# The route back
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def server():
+    up = ObservationServer(lambda *a: None, bind="127.0.0.1", port=0,
+                           token=TOKEN, ttl_s=0.5)
+    host, port = up.start()
+    try:
+        yield up, "http://127.0.0.1:%d%s" % (port, COMMANDS_PATH)
+    finally:
+        up.stop()
+
+
+def get(url, token=TOKEN):
+    request = urllib.request.Request(url, method="GET")
+    if token:
+        request.add_header("Authorization", "Bearer %s" % token)
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+
+def test_a_command_reaches_the_device_once(server):
+    up, url = server
+    up.queue_command({"cmd": "tone", "call": "startle", "notes": [[700, 90]]})
+
+    code, body = get(url)
+
+    assert code == 200
+    assert len(body["commands"]) == 1
+    assert body["commands"][0]["call"] == "startle"
+    assert "queued_at" not in body["commands"][0]
+
+    code, body = get(url)
+    assert body["commands"] == []
+
+
+def test_the_route_needs_the_uplink_token(server):
+    up, url = server
+    up.queue_command({"cmd": "tone", "call": "bored", "notes": [[190, 140]]})
+
+    code, _ = get(url, token=None)
+    assert code == 401
+    assert up.pending == 1        # still there for the real device
+
+
+def test_an_uncollected_command_expires(server):
+    up, url = server
+    up.queue_command({"cmd": "tone", "call": "tired", "notes": [[240, 320]]})
+    time.sleep(0.6)
+
+    code, body = get(url)
+
+    assert code == 200
+    assert body["commands"] == []
+
+
+def test_the_queue_is_bounded(server):
+    up, _ = server
+    for i in range(100):
+        up.queue_command({"cmd": "tone", "call": "bored", "notes": [[190, 140]]})
+    assert up.pending <= 32

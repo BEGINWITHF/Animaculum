@@ -50,6 +50,11 @@ class Collector(private val context: Context) {
 
     @Volatile private var running = false
 
+    // CAP-10: live settings, changeable from the operator panel.  The voice
+    // poller writes these; the capture and audio loops read them each cycle.
+    @Volatile private var captureIntervalMs = CAPTURE_INTERVAL_MS
+    @Volatile private var audioIdleMs = AUDIO_IDLE_MS
+
     private var camera: CameraDevice? = null
     private var imageReader: ImageReader? = null
     private var captureSession: CameraCaptureSession? = null
@@ -70,7 +75,22 @@ class Collector(private val context: Context) {
         startMicrophone()
         startCamera()
 
-        voice = Voice(Settings.read(context)).also { it.start() }
+        voice = Voice(Settings.read(context)).also { mouth ->
+            mouth.start { changes ->
+                // CAP-10: the panel can turn these while the bot runs.
+                changes?.let {
+                    if (it.has("capture_interval_ms")) {
+                        captureIntervalMs = it.getInt("capture_interval_ms").toLong()
+                    }
+                    if (it.has("audio_idle_ms")) {
+                        audioIdleMs = it.getInt("audio_idle_ms").toLong()
+                    }
+                    // Frame size is fixed when the reader opens, so a new
+                    // height takes effect at the next Start, not now.
+                    Trace.note("config: interval=$captureIntervalMs audio_idle=$audioIdleMs")
+                }
+            }
+        }
     }
 
     fun stop() {
@@ -183,7 +203,7 @@ class Collector(private val context: Context) {
                         channels = 1,
                     )
                 )
-                Thread.sleep(AUDIO_IDLE_MS)
+                Thread.sleep(audioIdleMs)
             }
         } catch (exc: Exception) {
             Trace.note("microphone stopped: $exc")
@@ -297,7 +317,7 @@ class Collector(private val context: Context) {
             return
         }
         captureLooper?.postDelayed({ if (running) scheduleFrames() },
-            CAPTURE_INTERVAL_MS)
+            captureIntervalMs)
     }
 
     private fun closeCamera() {

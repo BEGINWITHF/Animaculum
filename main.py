@@ -15,6 +15,7 @@ from core.sensory import SensorySystem
 from core.pure_learning import PureLearningSystem
 from core.memory_pipeline import MemoryPipeline, visual_salience, audio_salience
 from core.parameters import SILENCE_FLOOR, VOICE_TTL_S
+from core import parameters as P
 from core.host_ingest import HostIngest
 from core.uplink import ObservationServer, API_VERSION
 from core import control as control_panel
@@ -370,6 +371,91 @@ class Operator:
             print("\n[control] woken by the operator - %s" % state)
         return {"ok": True, "woke": woke, "state": state}
 
+    # CAP-10: the knobs that may be turned while the bot is running.  A
+    # whitelist, not a config editor: anything not named here is refused, so
+    # a typo cannot quietly replace the token or the data directory.
+    LIVE_PARAMS = {
+        "min_salience": (0.05, 0.90),
+        "replay_salience": (0.30, 0.95),
+        "startle_salience": (0.50, 1.00),
+        "recent_capacity": (10, 200),
+        "fatigue_gate": (0.0, 0.60),
+        "boredom_gate": (0.0, 0.40),
+        "voice_fatigue": (0.10, 0.90),
+        "voice_boredom": (0.10, 0.99),
+    }
+    DEVICE_PARAMS = {
+        "capture_interval_ms": (100, 10000),
+        "frame_height": (240, 1080),
+        "audio_idle_ms": (0, 20000),
+    }
+
+    def set_params(self, changes):
+        """
+        Change a parameter now, without a restart, and say what was refused.
+
+        Two kinds live here.  The host's own policy is a dict and module
+        constants - changing them takes effect on the next observation
+        because nothing caches them.  The device's capture settings are not
+        ours to change: they go out as a CAP-9 command and the phone applies
+        them on its next poll, which is why the answer says "forwarded"
+        rather than "applied".
+        """
+        applied, forwarded, rejected = {}, {}, {}
+        device = {}
+
+        for name, value in changes.items():
+            # Membership first: an unknown name is refused for being unknown,
+            # not for whatever its value happened to parse to.
+            if name not in self.DEVICE_PARAMS and name not in self.LIVE_PARAMS:
+                rejected[name] = "not a live parameter"
+                continue
+
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                rejected[name] = "not a number"
+                continue
+
+            if name in self.DEVICE_PARAMS:
+                low, high = self.DEVICE_PARAMS[name]
+                if not (low <= number <= high):
+                    rejected[name] = "outside %s..%s" % (low, high)
+                    continue
+                device[name] = int(round(number))
+                forwarded[name] = int(round(number))
+                continue
+
+            low, high = self.LIVE_PARAMS[name]
+            if not (low <= number <= high):
+                rejected[name] = "outside %s..%s" % (low, high)
+                continue
+
+            with INGEST_LOCK:
+                if name == "recent_capacity":
+                    self.pipeline.policy["recent_capacity"] = int(round(number))
+                elif name in ("fatigue_gate",):
+                    P.FATIGUE_GATE = number
+                elif name in ("boredom_gate",):
+                    P.BOREDOM_GATE = number
+                elif name == "voice_fatigue":
+                    P.VOICE_FATIGUE_AT = number
+                elif name == "voice_boredom":
+                    P.VOICE_BOREDOM_AT = number
+                else:
+                    self.pipeline.policy[name] = number
+            applied[name] = number
+
+        if device and self.uplink is not None:
+            self.uplink.queue_command({"cmd": "config", "set": device})
+
+        if applied or forwarded:
+            print("\n[control] params %s %s"
+                  % (applied, ("forwarded " + str(forwarded)) if forwarded else ""))
+
+        return {"ok": True, "applied": applied, "forwarded": forwarded,
+                "rejected": rejected}
+
     def stop(self):
         print("\n[control] stop requested - saving and leaving")
         STOP_EVENT.set()
@@ -396,6 +482,7 @@ def start_control(operator):
 
     server = control_panel.ControlServer(
         operator.status, operator.wake, operator.stop,
+        params=operator.set_params,
         bind=cfg["bind"], port=cfg["port"], token=cfg["token"],
     )
     try:

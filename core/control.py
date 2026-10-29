@@ -59,6 +59,7 @@ PANEL_PATH = "/"
 STATUS_PATH = "/api/status"
 WAKE_PATH = "/api/wake"
 STOP_PATH = "/api/stop"
+PARAMS_PATH = "/api/params"
 
 DEFAULTS = {
     "bind": "0.0.0.0",
@@ -277,6 +278,35 @@ PANEL_HTML = """<!doctype html>
   </div>
 
   <div class="card span12">
+    <h2>knobs — live</h2>
+    <div class="row" style="flex-wrap:wrap;gap:16px">
+      <label>capture interval (ms)
+        <input class="knob" data-name="capture_interval_ms" type="number"
+               min="100" max="10000" step="50"></label>
+      <label>audio idle (ms)
+        <input class="knob" data-name="audio_idle_ms" type="number"
+               min="0" max="20000" step="250"></label>
+      <label>min salience
+        <input class="knob" data-name="min_salience" type="number"
+               min="0.05" max="0.9" step="0.01"></label>
+      <label>fatigue gate
+        <input class="knob" data-name="fatigue_gate" type="number"
+               min="0" max="0.6" step="0.01"></label>
+      <label>tired at
+        <input class="knob" data-name="voice_fatigue" type="number"
+               min="0.1" max="0.9" step="0.01"></label>
+      <label>recent capacity
+        <input class="knob" data-name="recent_capacity" type="number"
+               min="10" max="200" step="5"></label>
+    </div>
+    <div class="muted" style="margin-top:8px">
+      host knobs apply on the next observation; device knobs are forwarded
+      to the phone and apply on its next poll (frame size needs a restart).
+    </div>
+    <div class="muted" id="knobNote">—</div>
+  </div>
+
+  <div class="card span12">
     <h2>actions</h2>
     <button onclick="act('/api/wake','wake')">Wake</button>
     <button class="warn" onclick="shutdown()">Stop</button>
@@ -465,6 +495,26 @@ function shutdown() {
   if (confirm("Let the bot save and exit?")) act("/api/stop", "stop");
 }
 
+async function setParam(name, value) {
+  try {
+    const body = {};
+    body[name] = Number(value);
+    const r = await fetch("/api/params", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token(),
+                 "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const answer = await r.json();
+    $("knobNote").textContent = name + ": " + JSON.stringify(answer);
+    setTimeout(tick, 400);
+  } catch (e) {
+    $("knobNote").textContent = name + " failed: " + e;
+  }
+}
+document.querySelectorAll(".knob").forEach(input => {
+  input.addEventListener("change", () => setParam(input.dataset.name, input.value));
+});
 $("token").value = token();
 tick();
 setInterval(tick, 2000);
@@ -538,21 +588,32 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
-        if path not in (WAKE_PATH, STOP_PATH):
+        if path not in (WAKE_PATH, STOP_PATH, PARAMS_PATH):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._bearer_ok():
             return self._send(401, {"ok": False, "error": "unauthorised"})
 
-        # A body is allowed but not required; drain it so the connection is
-        # not left in a half-read state.
         length = int(self.headers.get("Content-Length") or 0)
+        body = b""
         if length:
-            self.rfile.read(min(length, 65536))
+            body = self.rfile.read(min(length, 65536))
 
         try:
             if path == WAKE_PATH:
                 return self._send(200, self.server.control_wake())
-            return self._send(200, self.server.control_stop())
+            if path == STOP_PATH:
+                return self._send(200, self.server.control_stop())
+
+            # CAP-10: the operator changes a parameter while it runs.
+            if self.server.control_params is None:
+                return self._send(404, {"ok": False, "error": "no parameters"})
+            try:
+                changes = json.loads(body.decode("utf-8")) if body else {}
+            except (ValueError, UnicodeDecodeError):
+                return self._send(400, {"ok": False, "error": "bad json"})
+            if not isinstance(changes, dict):
+                return self._send(400, {"ok": False, "error": "wanted an object"})
+            return self._send(200, self.server.control_params(changes))
         except Exception as exc:            # noqa: BLE001
             return self._send(500, {"ok": False, "error": str(exc)})
 
@@ -574,7 +635,8 @@ class ControlServer:
     connection dying under them.
     """
 
-    def __init__(self, status, wake, stop, bind="0.0.0.0", port=8766, token=""):
+    def __init__(self, status, wake, stop, params=None, bind="0.0.0.0",
+                 port=8766, token=""):
         for name, fn in (("status", status), ("wake", wake), ("stop", stop)):
             if not callable(fn):
                 raise TypeError("%s must be callable" % name)
@@ -585,6 +647,9 @@ class ControlServer:
         self._status = status
         self._wake = wake
         self._stop = stop
+        # Optional so that a caller without live parameters (the tests) still
+        # works; without it, /api/params answers 404.
+        self._params = params
         self.bind = str(bind)
         self.port = int(port)
         self.token = str(token)
@@ -608,6 +673,7 @@ class ControlServer:
         httpd = ThreadingHTTPServer((self.bind, self.port), _Handler)
         httpd.daemon_threads = True
         httpd.control_status = self._status
+        httpd.control_params = self._params
         httpd.control_token = self.token
         httpd.control_wake = self._wake
         httpd.control_stop = self._stop_after_response

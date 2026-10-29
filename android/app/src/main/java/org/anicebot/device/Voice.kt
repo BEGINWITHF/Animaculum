@@ -29,9 +29,11 @@ class Voice(private val cfg: UplinkConfig) {
 
     @Volatile private var running = false
     private var thread: Thread? = null
+    private var onConfig: ((JSONObject?) -> Unit)? = null
 
-    fun start() {
+    fun start(onConfig: ((JSONObject?) -> Unit)? = null) {
         if (running) return
+        this.onConfig = onConfig
         running = true
         thread = Thread({ poll() }, "voice").also { it.start() }
     }
@@ -77,7 +79,13 @@ class Voice(private val cfg: UplinkConfig) {
         val commands = JSONObject(json).optJSONArray("commands") ?: return
         for (i in 0 until commands.length()) {
             val command = commands.getJSONObject(i)
-            if (command.optString("cmd") != "tone") continue
+            val kind = command.optString("cmd")
+            if (kind == "config") {
+                // CAP-10: the operator turned a knob.  This is not a voice.
+                onConfig?.invoke(command.optJSONObject("set"))
+                continue
+            }
+            if (kind != "tone") continue
             val notes = command.optJSONArray("notes") ?: continue
             Trace.note("voice: ${command.optString("call")}")
             for (j in 0 until notes.length()) {

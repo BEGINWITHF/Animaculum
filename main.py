@@ -18,6 +18,7 @@ from core.parameters import SILENCE_FLOOR
 from core.host_ingest import HostIngest
 from core.uplink import ObservationServer, API_VERSION
 from core import control as control_panel
+from core.body import Body
 import uplink_config
 
 # Initialize systems
@@ -193,7 +194,8 @@ def sense_once(camera, mic):
                     # sleeping bot must not learn from what it refuses to
                     # remember (PIPE-4, IO-6).
                     senses.seeing.undo_last()
-                brain.learn_from(entry, senses.seeing.last_induction)
+                brain.learn_from(entry, senses.seeing.last_induction,
+                                 surprise=pipeline.last_error)
 
         # 2. HEAR - Microphone captures sounds
         if mic.available:
@@ -227,7 +229,8 @@ def sense_once(camera, mic):
                 if entry is None:
                     # Same rule as the eye above (PIPE-4, IO-6).
                     senses.hearing.undo_last()
-                brain.learn_from(entry, senses.hearing.last_induction)
+                brain.learn_from(entry, senses.hearing.last_induction,
+                                 surprise=pipeline.last_error)
 
         # 3. SLEEP WHEN DUE - one pass, never blocks the sensing loop.
         # OPEN-12: `due()` is Process S crossing a circadian-modulated
@@ -308,6 +311,7 @@ class Operator:
         self.senses = senses
         self.pipeline = pipeline
         self.brain = brain
+        self.body = pipeline.body
         self.started = time.time()
         self.uplink = None
 
@@ -317,6 +321,15 @@ class Operator:
             overall = senses.get_overall_state()
             learning = brain.get_stats()
             uplink_stats = self.uplink.stats if self.uplink is not None else None
+            body = None
+            if self.body is not None:
+                body = {
+                    "fatigue": round(self.body.fatigue(), 3),
+                    "boredom": round(self.body.boredom(), 3),
+                    "arousal": round(self.body.arousal(), 3),
+                    "work_units": round(self.body.work_units, 1),
+                    "engaged_count": self.body.engaged_count,
+                }
         payload = dict(stats)
         payload.update({
             "now": datetime.now().isoformat(timespec="seconds"),
@@ -324,6 +337,7 @@ class Operator:
             "senses": overall,
             "learning": learning,
             "uplink": uplink_stats,
+            "body": body,
         })
         return payload
 
@@ -392,6 +406,12 @@ def main(host_only=False):
         mic.available = False
         print("Host only: the phone is the sense organ (CAP-1).")
     register_stores(pipeline, senses, brain)
+
+    # OPEN-23 (2026-10-30): the body.  Fatigue, boredom and arousal live
+    # outside the memory on purpose - they are the cost of using it, not part
+    # of what is stored (DATA-5).
+    body = Body()
+    pipeline.body = body
     
     print("PURE AI - Sensory Experience")
     print("=" * 40)

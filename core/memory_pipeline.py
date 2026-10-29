@@ -387,6 +387,20 @@ class MemoryPipeline:
         self.startle_count = 0             # OPEN-18b: severe events that woke it
         self.operator_wakes = 0            # 2026-10-29: times a person woke it
 
+        # OPEN-23 (2026-10-30): the body, if one is attached.  Optional on
+        # purpose - a pipeline with no body behaves exactly as it did before,
+        # which is what lets the old tests keep asserting the old policy.
+        self.body = None
+
+        # Response decrement (Rankin 2009): content key -> (decayed count,
+        # last seen).  Not persisted and not stored on the entry, because
+        # this is a property of the *response*, not of the memory (DATA-5).
+        self._recent_hits = {}
+
+        # The prediction error of the last observation, for curiosity and for
+        # gating learning (Schultz 1997: no error, no update).
+        self.last_error = 0.0
+
         # Registered long term subsystems: name -> {"consolidate", "forget"}
         # (OPEN-17: no `promote` hook any more - the pipeline owns `episodes`.)
         self.stores = {}
@@ -437,12 +451,33 @@ class MemoryPipeline:
                 return None
             self._startle(now)
 
+        # Perception first, memory second (2026-10-30).  The event key is what
+        # a repeat is measured against, and the prediction error is what
+        # curiosity is made of - both are needed before the gate can judge.
+        # A frame the gate then rejects still updates the running event model,
+        # which is correct: that is perception, not memory.
+        key = self._segment(kind, payload, now, attention)
+        error = self.last_error
+
+        # Habituation: the same content, met again and again and again.
+        # Only for a bot with a body: without one there is no response to
+        # decrement, and every older test keeps asserting the old policy.
+        if self.body is not None:
+            salience *= 1.0 - P.HABITUATION_STRENGTH * self._habituation(
+                kind, payload, now)
+
+        amount = 1.0 + 0.5 * len(payload.get("what") or [])
+        gate = self.policy["min_salience"]
+        if self.body is not None and not self.asleep:
+            salience = min(1.0, salience
+                           + P.CURIOSITY_GAIN * self.body.surprise(error, now))
+            self.body.work(now, amount)
+            gate = self.body.gate(gate, now)
+
         # Gate 1: unimportant things are not memorized
-        if salience < self.policy["min_salience"]:
+        if salience < gate:
             self.total_dropped += 1
             return None
-
-        key = self._segment(kind, payload, now, attention)
 
         # Gate 2: still inside the same event -> reinforce, never duplicate
         entry = self._find(key)
@@ -452,6 +487,7 @@ class MemoryPipeline:
             entry["payload"] = _merge_payload(entry["payload"], payload)
             self._rehearse(entry, now)      # a repeat is a rehearsal
             self.events_since_sleep += 1
+            self._after_encoding(now, amount)
             return entry
 
         entry = {
@@ -466,7 +502,53 @@ class MemoryPipeline:
         self._to_focus(entry)
         self.total_recorded += 1
         self.events_since_sleep += 1
+        self._after_encoding(now, amount)
         return entry
+
+    def _after_encoding(self, now, amount):
+        """
+        What a memorised observation costs the body.
+
+        Being engaged ends boredom.  It also adds to sleep pressure, because
+        sleep need tracks waking plasticity and not only wall time (Tononi &
+        Cirelli's synaptic homeostasis; PRESSURE_PER_EVENT is the ASSUMPTION
+        that turns that direction into a number).  This is the coupling the
+        author asked about on 2026-10-29 - whether a full memory should make
+        the night come sooner - except that nothing here is a choice.
+        """
+        if self.body is None:
+            return
+        self.body.engaged(now)
+        if not self.asleep:
+            self.pressure = min(1.0, self.pressure
+                                + P.PRESSURE_PER_EVENT * amount)
+
+    def _habituation(self, kind, payload, now):
+        """
+        How tired of this particular sight the bot is, 0..1.
+
+        Rankin et al. 2009: a response decrement from repeated stimulation,
+        with spontaneous recovery, and explicitly not sensory adaptation.
+        The trace is keyed by content, not by event, so crossing an event
+        boundary does not wipe it - the same cup is the same cup before and
+        after the window rolls over.
+
+        Kept beside the entry rather than on it: this is a property of the
+        response, and putting it on the memory would be the kind of stored
+        score DATA-5 removed.
+        """
+        key = _fingerprint(kind, payload)
+        count, last = self._recent_hits.get(key, (0.0, now))
+        decayed = count * math.exp(
+            -max(0.0, now - last) / P.TAU_HABITUATION_RECOVERY_S)
+        self._recent_hits[key] = (decayed + 1.0, now)
+
+        if len(self._recent_hits) > 512:
+            oldest = min(self._recent_hits,
+                         key=lambda k: self._recent_hits[k][1])
+            self._recent_hits.pop(oldest, None)
+
+        return min(1.0, decayed / P.HABITUATION_SATURATION)
 
     # -- segmentation (OPEN-16 G, OPEN-21 point B) --------------------
     def _segment(self, kind, payload, now, attention=1.0):
@@ -501,6 +583,7 @@ class MemoryPipeline:
         slot = int(now // window) if window > 0 else 0
 
         if state is None:
+            self.last_error = 0.0
             return self._open_segment(kind, payload, now, slot)
 
         expired = (now - state["started"]) >= window
@@ -511,6 +594,7 @@ class MemoryPipeline:
         # noise never gets here, because it sits in the baseline as much as
         # it sits in the error.  What does get here is an abrupt jump.
         error = _prediction_error(state.get("model"), situation)
+        self.last_error = error
         judged = error * max(0.0, min(1.0, float(attention)))
         raised = (
             judged >= float(self.policy["shock_floor"])
@@ -739,9 +823,15 @@ class MemoryPipeline:
         # --- phase 2: replay refreshes the clock of salient entries --------
         # (this is what buys them time on the curve; it replaces the old
         #  `replay_boost` strength patch, which stored a parameter instead)
+        #
+        # Arousal lowers the bar (OPEN-23): Tyng 2017 for the effect of
+        # arousal on consolidation, Walker 2009 for it happening in sleep.
+        floor = float(p["replay_salience"])
+        if self.body is not None:
+            floor = self.body.replay_floor(floor, now)
         replayed = []
         for entry in self.recent:
-            if entry["salience"] >= p["replay_salience"]:
+            if entry["salience"] >= floor:
                 entry["when_last_rehearsed"] = now
                 replayed.append(entry)
                 report["replayed"] += 1
@@ -797,6 +887,13 @@ class MemoryPipeline:
         self.events_since_sleep = 0
         self.sleep_reports.append(report)
         self.sleep_reports = self.sleep_reports[-int(p["max_sleep_reports"]):]
+
+        # A pass is rest: capacity back, arousal gone (OPEN-23).  Repeating
+        # this on the 90-minute mid-sleep passes is harmless - it is already
+        # at rest by then.
+        if self.body is not None:
+            self.body.rest_fully(now)
+
         self._save()
 
         return report

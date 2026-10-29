@@ -7,6 +7,7 @@ import json
 import os
 from datetime import datetime
 from core.human_like import HumanLikeSystem
+from core import parameters as P
 from core.parameters import FORGET_THRESHOLD, accessibility
 
 
@@ -158,7 +159,7 @@ class PureLearningSystem:
 
         self._save_state()
 
-    def learn_from(self, entry, induction):
+    def learn_from(self, entry, induction, surprise=None):
         """
         The input half of STEP-2 (OPEN-10): learn from an observation that
         was memorised, and from no other.
@@ -176,8 +177,20 @@ class PureLearningSystem:
         regions joined, in the order they caught the eye: internal indices
         that hold no content (OPEN-21 C), which is why they can stand for
         "the same thing met again" without ever naming it.
+
+        `surprise` is the observation's prediction error, when the caller has
+        one (OPEN-23, 2026-10-30).  Schultz, Dayan & Montague 1997: learning
+        is driven by *changes* in expectation, so an outcome that was fully
+        predicted updates nothing (delta = 0).  The floor decides what
+        "fully predicted" means for a 19-number descriptor and is an
+        ASSUMPTION.  Passing None keeps the old behaviour - learn from
+        everything that was memorised - which is what the tests that predate
+        this clause assert.
         """
         if entry is None:
+            return
+        if surprise is not None and float(surprise) < P.RPE_FLOOR:
+            # Nothing was unexpected, so there is nothing to learn here.
             return
         # The sense goes into the key.  Without it the eye's "0 -> 1" and
         # the ear's "0 -> 1" became the same row, and a table that cannot

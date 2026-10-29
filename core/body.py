@@ -1,0 +1,224 @@
+"""
+The parts of a person that are not memory: tiredness, boredom, being startled.
+
+OPEN-23 (2026-10-30).  The author's framing, and it is the reason this module
+exists at all:
+
+    "人会注意力涣散，会累。干活久了不能保持一开始的记忆水平。"
+
+Until now the bot had three body numbers that nothing read (fatigue_level was
+only ever decremented, so it sat at 0.0 forever) and one clock - sleep
+pressure - that rose with wall time and with nothing else.  Working had no
+cost.  This module is that cost.
+
+What is modelled, and what the literature actually supports
+-----------------------------------------------------------
+
+FATIGUE - the capacity side.  Hockey's "latent decrement": capacity falls with
+time on task while performance is protected for a while by extra effort, and
+the cost surfaces as accepting less, not as failing more.  Boksem & Tops
+(2008, Brain Res Rev 59:125-139) frame fatigue as a cost/benefit signal: "a
+drive to abandon behaviour when energetical costs exceed perceived benefits".
+For us the observable is what gets through the gate, so fatigue raises the bar
+and the bot becomes pickier - it stops taking everything, which is also the
+only honest way this system has to protect its own memory.
+
+Direction: [SOURCE] Boksem & Tops 2008; Hockey 1997, 2013; Warm, Parasuraman
+& Matthews 2008 (Human Factors 50:433-441).
+Magnitude: [ASSUMPTION] no published rate for a non-human agent.  The scale is
+anchored to the one firm number in the vigilance literature - sensitivity
+falls about 19% over 30 min of watch (Haubert et al. 2018, Front Psychol
+9:237: d' 3.88 -> 3.13 in three 10-min blocks) - so the shipped rate is set so
+that roughly half an hour of continuous looking reaches fatigue ~= 0.5.
+
+BOREDOM - the engagement side.  Eastwood et al. (2012, Perspect Psychol Sci
+7:482-495) define it as the aversive state of being unable to engage attention
+with what is there, attributed to the environment; Bench & Lench (2013, Behav
+Sci 3:459-472) add that its output is seeking a new goal.  Here it is dead
+simple: time since anything was worth remembering.  Boredom lowers the gate a
+little - an unengaged mind takes what it can get - which is the shape Bench &
+Lench describe, not a claim about feeling.
+
+Direction: [SOURCE] Eastwood et al. 2012; Bench & Lench 2013.
+Magnitude: [ASSUMPTION] no published onset time constant exists.  Wilson et
+al. (2014, Science 345:75-77) got aversive boredom out of 6-15 min of
+undemanding solitude, which is the only window the literature offers; the
+shipped 10 min sits inside it and is a guess, not a measurement.
+
+AROUSAL - the consolidation side.  Tyng et al. (2017, Front Psychol 8:1454):
+"the amygdala's involvement in emotional processing strengthens the memory
+network by modulating memory consolidation; thus, emotional content is
+remembered better than neutral content".  Here arousal is not an emotion: it
+is a transient value raised by prediction error, and it lowers the replay
+floor at the next sleep, so a startling period gets sorted more generously.
+
+Direction: [SOURCE] Tyng et al. 2017; McGaugh & Roozendaal 2002.
+Sleep prioritisation: [SOURCE] Walker 2009 (Ann NY Acad Sci 1156:168-197), not
+Tyng - Tyng does not discuss sleep.
+Magnitude: [ASSUMPTION] no usable effect size in the review.
+
+CURIOSITY - the sampling side.  Not a U-shaped bonus written by hand: the
+literature is explicit that the inverted-U is *emergent* from maximising
+learning progress (Gottlieb & Oudeyer 2018, Nat Rev Neurosci 19:758-770;
+Oudeyer, Gottlieb & Lopes 2016: an intrinsic reward "proportional to the
+decrease of prediction errors").  So what is computed here is the decrease in
+prediction error itself.  Predictable input gives no progress; unlearnable
+input gives none either; only the learnable middle pays - which reproduces
+Kidd, Piantadosi & Aslin (2012, PLoS ONE 7:e36399) without hard-coding their
+1.25-bit optimum.
+
+Direction: [SOURCE] as above.
+Magnitude: [ASSUMPTION] the gain is a guess.
+
+What is NOT modelled, and why
+-----------------------------
+* Hunger, thirst, pain, temperature: no metabolism, no tissue, no
+  nociceptors.  The author's call, 2026-10-30 - these are human problems.
+* Recovery with diminishing returns (a second break restores less than the
+  first - Ross, Russell & Helton 2014, Exp Brain Res 232:2061-2071): there is
+  no discrete "break" event in this system to hang it on.  Fatigue simply
+  decays with time, which is the coarser version of the same thing.
+* Working-memory precision (Bays, Catalao & Husain 2009, J Vis 9:10) has no
+  honest place here: it is a limit on what can be *retained and reported*, and
+  this bot never reports anything.  Applying it to the induction threshold
+  would be a different mechanism wearing the citation.
+"""
+
+import collections
+import math
+import time
+
+from core import parameters as P
+
+
+class Body:
+    """
+    Three scalars that change what the bot does, computed from the clock.
+
+    None of them is stored: each is derived from the last event and the time
+    since it, the same way sleep pressure is.  A restart is a night's sleep as
+    far as this module is concerned, which is wrong in detail and harmless in
+    practice - and it means no new field can drift out of date on disk.
+    """
+
+    def __init__(self, now=None):
+        now = time.time() if now is None else now
+        self._fatigue = 0.0
+        self._fatigue_ts = now
+        self._engaged_ts = now
+        self._arousal = 0.0
+        self._arousal_ts = now
+        self._errors = collections.deque(maxlen=P.CURIOSITY_HISTORY)
+        self.work_units = 0.0
+        self.engaged_count = 0
+
+    # -- state ----------------------------------------------------------
+
+    def fatigue(self, now=None):
+        """0 = rested, 1 = done.  Decays while nothing is being processed."""
+        now = time.time() if now is None else now
+        dt = max(0.0, now - self._fatigue_ts)
+        return max(0.0, min(1.0, self._fatigue
+                            * math.exp(-dt / P.TAU_FATIGUE_REST_S)))
+
+    def boredom(self, now=None):
+        """0 = engaged, 1 = nothing worth looking at for a long time."""
+        now = time.time() if now is None else now
+        idle = max(0.0, now - self._engaged_ts)
+        return max(0.0, min(1.0, 1.0 - math.exp(-idle / P.BOREDOM_RISE_S)))
+
+    def arousal(self, now=None):
+        """Transient, raised by prediction error, gone within minutes."""
+        now = time.time() if now is None else now
+        dt = max(0.0, now - self._arousal_ts)
+        return max(0.0, min(1.0, self._arousal
+                            * math.exp(-dt / P.TAU_AROUSAL_S)))
+
+    # -- events ---------------------------------------------------------
+
+    def work(self, now=None, amount=1.0):
+        """
+        One observation was processed.  `amount` is how much of it there was:
+        a frame with six regions is more work than one with a single blob.
+        """
+        now = time.time() if now is None else now
+        base = self.fatigue(now)
+        self._fatigue = min(1.0, base + P.FATIGUE_PER_WORK * float(amount))
+        self._fatigue_ts = now
+        self.work_units += float(amount)
+
+    def engaged(self, now=None):
+        """Something was worth remembering - the cure for boredom."""
+        now = time.time() if now is None else now
+        self._engaged_ts = now
+        self.engaged_count += 1
+
+    def surprise(self, error, now=None):
+        """
+        Record this observation's prediction error and return the curiosity
+        bonus, 0..1.
+
+        The bonus is the *decrease* in error, not the error itself: a steady
+        high error means "unlearnable" and pays nothing, a steady zero means
+        "nothing to learn" and pays nothing, and only the middle where the
+        model is actually improving pays.  This is the learning-progress
+        account (Oudeyer, Gottlieb & Lopes 2016), and it is why the Goldilocks
+        curve falls out instead of being written in.
+        """
+        now = time.time() if now is None else now
+        error = max(0.0, float(error))
+
+        bonus = 0.0
+        if self._errors:
+            mean = sum(self._errors) / float(len(self._errors))
+            if mean > 0.0:
+                bonus = max(0.0, (mean - error) / mean)
+            bonus = min(1.0, bonus)
+
+        self._errors.append(error)
+        if error > 0.0:
+            self._arouse(error, now)
+        return bonus
+
+    def _arouse(self, error, now):
+        peak = min(1.0, error / P.AROUSAL_ERROR_REF)
+        if peak > self.arousal(now):
+            self._arousal = peak
+            self._arousal_ts = now
+
+    def rest_fully(self, now=None):
+        """A night's sleep.  Capacity back, arousal gone."""
+        now = time.time() if now is None else now
+        self._fatigue = 0.0
+        self._fatigue_ts = now
+        self._arousal = 0.0
+        self._arousal_ts = now
+
+    # -- policy ---------------------------------------------------------
+
+    def gate(self, base, now=None):
+        """
+        The salience bar, moved by how the body is doing.
+
+        Tired -> pickier (Hockey: the cost of continuing rises, so less is
+        taken).  Bored -> less picky (Eastwood/Bench: an unengaged mind takes
+        what it can get).  Clamped so no state can close the door entirely or
+        leave it wide open.
+        """
+        value = (float(base)
+                 + P.FATIGUE_GATE * self.fatigue(now)
+                 - P.BOREDOM_GATE * self.boredom(now))
+        return max(0.05, min(0.95, value))
+
+    def replay_floor(self, base, now=None):
+        """
+        The salience an entry needs for replay at the next sleep.
+
+        Arousal lowers it: Tyng 2017 for the consolidation effect, Walker 2009
+        for it being expressed during sleep.  Per-entry arousal would be more
+        faithful and is not done, because storing a number on a memory is
+        exactly what DATA-5 removed - so the boot is global and this comment
+        is the price of that.
+        """
+        value = float(base) - P.AROUSAL_REPLAY_DROP * self.arousal(now)
+        return max(0.3, min(0.95, value))

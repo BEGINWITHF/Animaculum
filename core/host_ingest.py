@@ -151,7 +151,8 @@ class HostIngest:
             # frames it is throwing away (PIPE-4, IO-6).
             self.senses.seeing.undo_last()
         if self.learn is not None:
-            self.learn(entry, self.senses.seeing.last_induction)
+            self.learn(entry, self.senses.seeing.last_induction,
+                       surprise=self.pipeline.last_error)
         # Only the count crosses back.  The perceptual representation is the
         # bot's own; the device is an eye, not a reader.
         return {"channel": "vision", "recorded": entry is not None,
@@ -197,5 +198,6 @@ class HostIngest:
             # Same rule as the eye above: no memory, no category.
             self.senses.hearing.undo_last()
         if self.learn is not None:
-            self.learn(entry, self.senses.hearing.last_induction)
+            self.learn(entry, self.senses.hearing.last_induction,
+                       surprise=self.pipeline.last_error)
         return {"channel": "sound", "recorded": entry is not None}

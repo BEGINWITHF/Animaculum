@@ -367,3 +367,82 @@ AROUSAL_S = 10 * 60
 
 # How many sleep reports the ledger keeps.
 MAX_SLEEP_REPORTS = 20
+
+
+# ---------------------------------------------------------------------------
+# The body - OPEN-23 (author's instruction 2026-10-30: "我们会累...干活久了不能
+# 保持一开始的记忆水平" / "无聊也是需要的").  Implemented in core/body.py.
+# ---------------------------------------------------------------------------
+# Every constant below is anchored to a published *direction*; none of the
+# rates is published for this kind of agent, so every one is marked for what
+# it is.  The article is Diary/articles/2026-10-30-fatigue-and-attention.md.
+
+# SOURCE: Haubert et al. 2018 (Front Psychol 9:237) - sensitivity falls about
+#         19% over 30 min of watch (d' 3.88 -> 3.13 across three 10-min
+#         blocks); the decrement is measurable within 12 min.
+# # ASSUMPTION: the rate itself.  Calibrated so ~30 min of continuous looking
+#         at this bot's frame rate (about 180 observations of two regions)
+#         lands near fatigue 0.5, i.e. half the vigilance decrement.
+# SWAP:   raise for a quick temper, lower for a marathon runner.
+FATIGUE_PER_WORK = 0.0015
+
+# # ASSUMPTION: how fast rest gives capacity back.  Helton & Russell 2015
+#         (Cognition 134:165-173) show a break restores sensitivity - the
+#         direction - and publish no time constant.  30 min is a guess.
+TAU_FATIGUE_REST_S = 30 * 60
+
+# # ASSUMPTION: how much the bar rises at full fatigue.  Boksem & Tops 2008
+#         say the cost/benefit ratio drives abandonment, not by how much.
+#         0.25 means a tired bot needs a quarter more salience for the same
+#         frame - enough to change what gets through, not enough to shut it.
+FATIGUE_GATE = 0.25
+
+# SOURCE: Eastwood et al. 2012 (Perspect Psychol Sci 7:482-495) for the state,
+#         Bench & Lench 2013 (Behav Sci 3:459-472) for its output being the
+#         search for a new goal.
+# # ASSUMPTION: the onset.  No published time constant exists; Wilson et al.
+#         2014 (Science 345:75-77) induced aversive boredom with 6-15 min of
+#         undemanding solitude, and 10 min sits inside that window.
+BOREDOM_RISE_S = 10 * 60
+
+# # ASSUMPTION: how much an unengaged mind lowers the bar.  Direction only.
+BOREDOM_GATE = 0.10
+
+# SOURCE: Oudeyer, Gottlieb & Lopes 2016 (Prog Brain Res 229:257-284) - the
+#         intrinsic reward is "proportional to the decrease of prediction
+#         errors"; Gottlieb & Oudeyer 2018 (Nat Rev Neurosci 19:758-770) -
+#         the inverted-U is emergent from that, not computed.
+# # ASSUMPTION: the gain and the history length.  Neither is published; the
+#         point of the mechanism is the shape, which the tests pin.
+CURIOSITY_GAIN = 0.20
+CURIOSITY_HISTORY = 8
+
+# SOURCE: Tyng et al. 2017 (Front Psychol 8:1454) - arousal modulates
+#         consolidation; Walker 2009 (Ann NY Acad Sci 1156:168-197) - the
+#         prioritisation happens during sleep.  Tyng does not discuss sleep.
+# # ASSUMPTION: decay, reference error and replay drop.  No effect size is
+#         published in either review.
+TAU_AROUSAL_S = 10 * 60
+AROUSAL_ERROR_REF = 0.15
+AROUSAL_REPLAY_DROP = 0.10
+
+# SOURCE: Rankin et al. 2009 (Neurobiol Learn Mem 92:135-138) - a response
+#         decrement from repeated stimulation, with spontaneous recovery, and
+#         explicitly not sensory adaptation.
+# # ASSUMPTION: strength, saturation point and recovery time.  Rankin gives
+#         ten characteristics and no numbers.
+HABITUATION_STRENGTH = 0.6
+HABITUATION_SATURATION = 6.0
+TAU_HABITUATION_RECOVERY_S = 5 * 60
+
+# SOURCE: the direction is the synaptic homeostasis account (Tononi & Cirelli):
+#         sleep need tracks waking plasticity, not only wall time.
+# # ASSUMPTION: the amount.  Small enough that experience nudges the rhythm
+#         and the circadian term still owns it.
+PRESSURE_PER_EVENT = 0.0008
+
+# SOURCE: Schultz, Dayan & Montague 1997 (Science 275:1593-1599) - learning is
+#         driven by changes in expectation; a fully predicted outcome updates
+#         nothing (delta = 0).
+# # ASSUMPTION: what counts as "fully predicted" for a 19-number descriptor.
+RPE_FLOOR = 0.02

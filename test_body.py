@@ -1,0 +1,316 @@
+"""
+The body: fatigue, boredom, arousal (OPEN-23, 2026-10-30).
+
+The author's reason for the clause, verbatim: "人会注意力涣散，会累。干活久了
+不能保持一开始的记忆水平。"  So the tests are about *work costing something*:
+
+    tired      -> the gate rises, so less is taken in
+    bored      -> the gate falls a little, so an unengaged mind takes more
+    surprised  -> arousal, which loosens the replay floor at the next sleep
+    improving  -> curiosity, which is the only thing that raises salience
+    repeated   -> habituation, which is the response decrement, not adaptation
+
+Run:
+    python -m pytest test_body.py -v
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import pytest
+
+from core import parameters as P
+from core.body import Body
+from core.memory_pipeline import MemoryPipeline
+from core.pure_learning import PureLearningSystem
+
+
+def new_pipeline(tmp_path, **policy):
+    return MemoryPipeline(data_dir=str(tmp_path / "mem"), policy=policy or None)
+
+
+# ---------------------------------------------------------------------------
+# Fatigue
+# ---------------------------------------------------------------------------
+
+def test_work_makes_it_tired():
+    body = Body(now=0.0)
+    assert body.fatigue(0.0) == 0.0
+
+    body.work(0.0, amount=10.0)
+
+    assert body.fatigue(0.0) == pytest.approx(10 * P.FATIGUE_PER_WORK)
+
+
+def test_rest_gives_capacity_back():
+    """Helton & Russell 2015: a break restores sensitivity."""
+    body = Body(now=0.0)
+    body.work(0.0, amount=100.0)
+    tired = body.fatigue(0.0)
+    assert tired > 0.1
+
+    later = body.fatigue(0.0 + P.TAU_FATIGUE_REST_S)
+
+    assert later == pytest.approx(tired / 2.718281828, rel=1e-6)
+
+
+def test_fatigue_never_exceeds_one():
+    body = Body(now=0.0)
+    for _ in range(1000):
+        body.work(0.0, amount=10.0)
+    assert body.fatigue(0.0) <= 1.0
+
+
+def test_more_work_is_more_fatigue():
+    light = Body(now=0.0)
+    heavy = Body(now=0.0)
+    light.work(0.0, amount=1.0)
+    heavy.work(0.0, amount=4.0)
+    assert heavy.fatigue(0.0) > light.fatigue(0.0)
+
+
+# ---------------------------------------------------------------------------
+# Boredom
+# ---------------------------------------------------------------------------
+
+def test_doing_nothing_gets_boring():
+    body = Body(now=0.0)
+    assert body.boredom(0.0) == 0.0
+    assert body.boredom(P.BOREDOM_RISE_S) == pytest.approx(0.632, abs=0.01)
+
+
+def test_engaging_ends_boredom():
+    body = Body(now=0.0)
+    assert body.boredom(3 * P.BOREDOM_RISE_S) > 0.9
+
+    body.engaged(3 * P.BOREDOM_RISE_S)
+
+    assert body.boredom(3 * P.BOREDOM_RISE_S) == 0.0
+
+
+# ---------------------------------------------------------------------------
+# The gate
+# ---------------------------------------------------------------------------
+
+def test_a_tired_bot_is_pickier():
+    body = Body(now=0.0)
+    rested = body.gate(0.25, 0.0)
+    body.work(0.0, amount=1000.0)
+    tired = body.gate(0.25, 0.0)
+    assert tired > rested
+
+
+def test_a_bored_bot_is_less_picky():
+    body = Body(now=0.0)
+    fresh = body.gate(0.25, 0.0)
+    bored = body.gate(0.25, 5 * P.BOREDOM_RISE_S)
+    assert bored < fresh
+
+
+def test_the_gate_never_closes_or_opens_wildly():
+    body = Body(now=0.0)
+    body.work(0.0, amount=100000.0)
+    assert 0.05 <= body.gate(0.25, 0.0) <= 0.95
+
+    other = Body(now=0.0)
+    assert 0.05 <= other.gate(1.0, 100000.0) <= 0.95
+
+
+# ---------------------------------------------------------------------------
+# Curiosity: learning progress, not a hand-drawn U
+# ---------------------------------------------------------------------------
+
+def test_the_first_error_earns_nothing():
+    body = Body(now=0.0)
+    assert body.surprise(0.2, 0.0) == 0.0
+
+
+def test_error_falling_pays():
+    body = Body(now=0.0)
+    for _ in range(4):
+        body.surprise(0.20, 0.0)
+    bonus = body.surprise(0.05, 0.0)
+    assert bonus > 0.5
+
+
+def test_error_staying_high_pays_nothing():
+    """Unlearnable input is not interesting (Gottlieb & Oudeyer 2018)."""
+    body = Body(now=0.0)
+    for _ in range(5):
+        body.surprise(0.30, 0.0)
+    assert body.surprise(0.30, 0.0) == pytest.approx(0.0)
+
+
+def test_nothing_happening_pays_nothing():
+    """Perfectly predicted input is not interesting either."""
+    body = Body(now=0.0)
+    for _ in range(5):
+        body.surprise(0.0, 0.0)
+    assert body.surprise(0.0, 0.0) == pytest.approx(0.0)
+
+
+# ---------------------------------------------------------------------------
+# Arousal
+# ---------------------------------------------------------------------------
+
+def test_a_big_error_arouses():
+    body = Body(now=0.0)
+    body.surprise(3 * P.AROUSAL_ERROR_REF, 0.0)
+    assert body.arousal(0.0) == pytest.approx(1.0)
+
+
+def test_arousal_fades():
+    body = Body(now=0.0)
+    body.surprise(3 * P.AROUSAL_ERROR_REF, 0.0)
+    assert body.arousal(P.TAU_AROUSAL_S) == pytest.approx(1 / 2.718281828,
+                                                          rel=1e-6)
+
+
+def test_arousal_loosens_the_replay_floor():
+    body = Body(now=0.0)
+    calm = body.replay_floor(0.6, 0.0)
+    body.surprise(3 * P.AROUSAL_ERROR_REF, 0.0)
+    excited = body.replay_floor(0.6, 0.0)
+    assert excited < calm
+
+
+# ---------------------------------------------------------------------------
+# Wired into the pipeline
+# ---------------------------------------------------------------------------
+
+def test_without_a_body_the_gate_is_what_it_was(tmp_path):
+    """Every test written before OPEN-23 keeps asserting the old policy."""
+    pipeline = new_pipeline(tmp_path)
+    assert pipeline.body is None
+    assert pipeline.record("seeing", {"what": [[0.1, 0.2]]},
+                           salience=0.24, now=1000.0) is None
+    assert pipeline.record("seeing", {"what": [[0.1, 0.2]]},
+                           salience=0.26, now=1001.0) is not None
+
+
+def test_a_tired_bot_rejects_what_a_rested_one_accepts(tmp_path):
+    rested = new_pipeline(tmp_path)
+    rested.body = Body(now=1000.0)
+
+    tired = new_pipeline(tmp_path / "t")
+    tired.body = Body(now=1000.0)
+    for _ in range(400):
+        tired.body.work(1000.0, amount=5.0)
+
+    frame = {"what": [[0.1, 0.2]]}
+    assert rested.record("seeing", frame, salience=0.30, now=1000.0) is not None
+    assert tired.record("seeing", frame, salience=0.30, now=1000.0) is None
+
+
+def test_being_engaged_ends_boredom_in_the_pipeline(tmp_path):
+    pipeline = new_pipeline(tmp_path)
+    pipeline.body = Body(now=0.0)
+    assert pipeline.body.boredom(5 * P.BOREDOM_RISE_S) > 0.9
+
+    pipeline.record("seeing", {"what": [[0.9, 0.9]]}, salience=0.9,
+                    now=5 * P.BOREDOM_RISE_S)
+
+    assert pipeline.body.boredom(5 * P.BOREDOM_RISE_S) == 0.0
+
+
+def test_encoding_adds_to_sleep_pressure(tmp_path):
+    """
+    Sleep need tracks waking plasticity, not only wall time (Tononi &
+    Cirelli).  The amount is an ASSUMPTION; the direction is the point.
+    """
+    with_body = new_pipeline(tmp_path / "with")
+    with_body.body = Body(now=1000.0)
+
+    without = new_pipeline(tmp_path / "without")
+
+    for i in range(5):
+        frame = {"what": [[i / 10.0, 0.5]]}
+        with_body.record("seeing", frame, salience=0.9, now=1000.0 + i)
+        without.record("seeing", frame, salience=0.9, now=1000.0 + i)
+
+    assert with_body.pressure > without.pressure
+
+
+def test_repetition_habituates(tmp_path):
+    """
+    Rankin 2009: repeated stimulation decrements the response.  Here the
+    response is salience, and the discriminating test is that the *same*
+    frame stops getting through while a *novel* one at the same salience
+    still does - even though the novel one arrives with more fatigue behind
+    it, which makes the gate higher, not lower.
+    """
+    pipeline = new_pipeline(tmp_path)
+    pipeline.body = Body(now=1000.0)
+    frame = {"what": [[0.5, 0.5]]}
+
+    assert pipeline.record("seeing", frame, salience=0.30, now=1000.0) is not None
+
+    for i in range(6):
+        pipeline.record("seeing", frame, salience=0.30, now=1000.0 + 40 * (i + 1))
+
+    dropped = pipeline.total_dropped
+    assert dropped >= 1
+
+    novel = pipeline.record("seeing", {"what": [[0.51, 0.5]]},
+                            salience=0.30, now=1000.0 + 400)
+    assert novel is not None
+
+
+def test_sleep_puts_the_body_back(tmp_path):
+    pipeline = new_pipeline(tmp_path)
+    body = Body(now=1000.0)
+    pipeline.body = body
+    body.work(1000.0, amount=500.0)
+    assert body.fatigue(1000.0) > 0.1
+
+    pipeline.sleep(now=1000.0, reason="test")
+
+    assert body.fatigue(1000.0) == 0.0
+
+
+def test_an_exciting_period_replays_more_at_sleep(tmp_path):
+    """
+    Arousal lowers the replay floor (Tyng 2017; Walker 2009).  Same entry,
+    same salience: calm nights replay less than excited ones.
+    """
+    def replayed_after(arouse):
+        pipeline = new_pipeline(tmp_path / ("a" if arouse else "b"))
+        pipeline.body = Body(now=1000.0)
+        if arouse:
+            pipeline.body.surprise(3 * P.AROUSAL_ERROR_REF, 1000.0)
+        pipeline.record("seeing", {"what": [[0.1, 0.2]]},
+                        salience=0.58, now=1000.0)
+        report = pipeline.sleep(now=1100.0, reason="test")
+        return report["replayed"]
+
+    assert replayed_after(True) == 1
+    assert replayed_after(False) == 0
+
+
+# ---------------------------------------------------------------------------
+# Reward prediction error gates learning
+# ---------------------------------------------------------------------------
+
+def test_a_fully_predicted_transition_teaches_nothing(tmp_path):
+    """Schultz, Dayan & Montague 1997: delta = 0 updates nothing."""
+    brain = PureLearningSystem(str(tmp_path / "pure"))
+
+    brain.learn_from({"kind": "seeing"}, ["0", "1"], surprise=0.0)
+
+    assert brain.patterns == []
+
+
+def test_a_surprising_transition_teaches(tmp_path):
+    brain = PureLearningSystem(str(tmp_path / "pure"))
+
+    brain.learn_from({"kind": "seeing"}, ["0", "1"], surprise=0.5)
+
+    assert len(brain.patterns) == 1
+
+
+def test_a_caller_without_surprise_keeps_the_old_behaviour(tmp_path):
+    brain = PureLearningSystem(str(tmp_path / "pure"))
+    brain.learn_from({"kind": "seeing"}, ["0", "1"])
+    assert len(brain.patterns) == 1

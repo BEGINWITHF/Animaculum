@@ -160,8 +160,8 @@ def test_a_device_frame_reaches_the_learner_the_same_way_a_local_one_does(tmp_pa
 
     ingest = HostIngest(
         senses, pipeline,
-        learn=lambda entry, keys: learned.append((entry is not None,
-                                                  list(keys))),
+        learn=lambda entry, keys, surprise=None: learned.append(
+            (entry is not None, list(keys))),
     )
 
     ok, buffer = cv2.imencode(".jpg", _frame())

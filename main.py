@@ -314,6 +314,7 @@ class Operator:
         self.pipeline = pipeline
         self.brain = brain
         self.body = pipeline.body
+        self.voice = None
         self.started = time.time()
         self.uplink = None
 
@@ -323,6 +324,7 @@ class Operator:
             overall = senses.get_overall_state()
             learning = brain.get_stats()
             uplink_stats = self.uplink.stats if self.uplink is not None else None
+            pending = self.uplink.pending if self.uplink is not None else 0
             body = None
             if self.body is not None:
                 body = {
@@ -332,6 +334,19 @@ class Operator:
                     "work_units": round(self.body.work_units, 1),
                     "engaged_count": self.body.engaged_count,
                 }
+            voice = None
+            if self.voice is not None:
+                voice = {
+                    "spoken": self.voice.spoken_count,
+                    "last": self.voice.last_call,
+                    "at": self.voice.last_call_at,
+                }
+            recent_sleeps = [
+                {k: r.get(k) for k in
+                 ("started", "reason", "state", "pressure", "replayed",
+                  "promoted", "dropped_below_threshold")}
+                for r in pipeline.sleep_reports[-3:]
+            ]
         payload = dict(stats)
         payload.update({
             "now": datetime.now().isoformat(timespec="seconds"),
@@ -339,7 +354,10 @@ class Operator:
             "senses": overall,
             "learning": learning,
             "uplink": uplink_stats,
+            "commands_pending": pending,
             "body": body,
+            "voice": voice,
+            "sleep_recent": recent_sleeps,
         })
         return payload
 
@@ -430,6 +448,7 @@ def main(host_only=False):
 
     uplink = start_uplink()
     operator = Operator(senses, pipeline, brain)
+    operator.voice = voice
     operator.uplink = uplink
     control = start_control(operator)
     print()

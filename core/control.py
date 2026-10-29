@@ -136,76 +136,277 @@ PANEL_HTML = """<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>A_Nice_Bot</title>
 <style>
-  body { font: 14px/1.5 ui-monospace, Consolas, monospace; margin: 0;
-         padding: 24px; background: #111; color: #ddd; }
-  h1 { font-size: 16px; font-weight: 600; margin: 0 0 16px; color: #fff; }
-  .row { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 16px; }
-  .card { border: 1px solid #2a2a2a; border-radius: 6px; padding: 12px 16px;
-          min-width: 200px; }
-  .k { color: #777; font-size: 12px; text-transform: uppercase; }
-  .v { font-size: 20px; color: #fff; }
-  button { font: inherit; padding: 8px 16px; border-radius: 4px;
-           border: 1px solid #444; background: #1c1c1c; color: #ddd;
-           cursor: pointer; }
-  button:hover { background: #262626; }
-  button.warn { border-color: #7a3b3b; color: #e9a0a0; }
-  input { font: inherit; padding: 8px; background: #1c1c1c; color: #ddd;
-          border: 1px solid #444; border-radius: 4px; width: 320px; }
-  pre { background: #161616; border: 1px solid #2a2a2a; border-radius: 6px;
-        padding: 12px; overflow: auto; color: #9c9; }
-  .muted { color: #666; }
+  :root {
+    --bg: #0e0f12; --panel: #16181d; --line: #24272e; --ink: #e6e8ec;
+    --dim: #8a909b; --accent: #7fd1c1; --warn: #e0b060; --bad: #e07a7a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; background: var(--bg); color: var(--ink);
+         font: 13px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: .3px; }
+  .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+         margin-bottom: 16px; }
+  .pill { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line);
+          font-size: 12px; }
+  .pill.awake { color: #0e0f12; background: var(--accent); border-color: var(--accent); }
+  .pill.asleep { color: #0e0f12; background: var(--dim); border-color: var(--dim); }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(12, 1fr); }
+  .card { background: var(--panel); border: 1px solid var(--line);
+          border-radius: 8px; padding: 12px 14px; }
+  .card h2 { font-size: 11px; letter-spacing: .12em; text-transform: uppercase;
+             color: var(--dim); margin: 0 0 8px; font-weight: 600; }
+  .span3 { grid-column: span 3; } .span4 { grid-column: span 4; }
+  .span6 { grid-column: span 6; } .span8 { grid-column: span 8; }
+  .span12 { grid-column: span 12; }
+  @media (max-width: 900px) {
+    .span3, .span4, .span6, .span8 { grid-column: span 12; }
+  }
+  .big { font-size: 22px; line-height: 1.1; }
+  .muted { color: var(--dim); }
+  .bar { height: 8px; border-radius: 4px; background: #23262d; overflow: hidden;
+         position: relative; margin: 6px 0 2px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); width: 0; }
+  .bar.warm > i { background: var(--warn); }
+  .bar.hot > i { background: var(--bad); }
+  .tick { position: absolute; top: -3px; bottom: -3px; width: 1px;
+          background: #4a4f59; }
+  .row { display: flex; justify-content: space-between; gap: 8px; }
+  canvas { width: 100%; height: 90px; display: block; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line);
+           font-size: 12px; }
+  th { color: var(--dim); font-weight: 500; }
+  button { font: inherit; padding: 7px 14px; border-radius: 6px; cursor: pointer;
+           border: 1px solid #3a3f49; background: #1c1f25; color: var(--ink); }
+  button:hover { background: #23272f; }
+  button.warn { border-color: #6a3b3b; color: #e7a9a9; }
+  input { font: inherit; padding: 7px 9px; background: #1c1f25; color: var(--ink);
+          border: 1px solid #3a3f49; border-radius: 6px; width: 300px; }
+  details { margin-top: 12px; }
+  pre { background: #12141a; border: 1px solid var(--line); border-radius: 8px;
+        padding: 10px; overflow: auto; max-height: 340px; color: #9fb8a0; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+         background: var(--line); margin-right: 6px; vertical-align: 1px; }
+  .dot.live { background: var(--accent); }
+  .dot.dead { background: var(--bad); }
 </style>
 </head>
 <body>
-<h1>A_Nice_Bot &mdash; operator panel</h1>
 
-<div class="row">
-  <div class="card"><div class="k">state</div><div class="v" id="state">&mdash;</div></div>
-  <div class="card"><div class="k">pressure</div><div class="v" id="pressure">&mdash;</div></div>
-  <div class="card"><div class="k">memorised</div><div class="v" id="recorded">&mdash;</div></div>
-  <div class="card"><div class="k">dropped asleep</div><div class="v" id="dropped">&mdash;</div></div>
-</div>
-
-<p>
+<div class="top">
+  <h1>A_Nice_Bot <span class="muted" style="font-size:11px;font-weight:400">operator panel</span></h1>
+  <span class="pill" id="state">—</span>
+  <span class="muted" id="uptime">—</span>
+  <span class="muted" id="note"></span>
+  <span style="flex:1"></span>
   <input id="token" type="password" placeholder="control token">
   <button onclick="saveToken()">Remember</button>
-</p>
+</div>
 
-<p>
-  <button onclick="wake()">Wake</button>
-  <button class="warn" onclick="shutdown()">Stop</button>
-</p>
+<div class="grid">
 
-<p class="muted" id="note"></p>
-<pre id="raw">no reading yet</pre>
+  <div class="card span4">
+    <h2>rhythm</h2>
+    <div class="row">
+      <div><span class="big" id="pressure">—</span> <span class="muted">/ 1.00</span></div>
+      <div class="muted" id="thresholds">—</div>
+    </div>
+    <div class="bar" id="pressureBar"><i></i><span class="tick" data-side="lo"></span><span class="tick" data-side="hi"></span></div>
+    <div class="muted" id="pressureHint">—</div>
+    <canvas id="spark" width="600" height="120"></canvas>
+    <div class="muted">pressure over the last few minutes</div>
+  </div>
+
+  <div class="card span4">
+    <h2>body</h2>
+    <div class="row"><span>fatigue</span><span id="fatigueV">—</span></div>
+    <div class="bar warm" id="fatigueBar"><i></i></div>
+    <div class="row"><span>boredom</span><span id="boredomV">—</span></div>
+    <div class="bar" id="boredomBar"><i></i></div>
+    <div class="row"><span>arousal</span><span id="arousalV">—</span></div>
+    <div class="bar hot" id="arousalBar"><i></i></div>
+    <div class="muted" id="bodyExtra">—</div>
+  </div>
+
+  <div class="card span4">
+    <h2>voice</h2>
+    <div class="row">
+      <div><span class="big" id="spoken">—</span> <span class="muted">calls</span></div>
+      <div class="muted" id="lastCall">never</div>
+    </div>
+    <div class="muted" style="margin-top:8px">
+      startle: high and climbing · tired: low and falling · bored: low, repeated
+    </div>
+    <div class="muted" id="queueLine" style="margin-top:8px">—</div>
+  </div>
+
+  <div class="card span6">
+    <h2>memory</h2>
+    <table>
+      <tr><th>memorised</th><td id="recorded">—</td>
+          <th>dropped (awake)</th><td id="dropped">—</td></tr>
+      <tr><th>dropped (asleep)</th><td id="droppedAsleep">—</td>
+          <th>recent / capacity</th><td id="recent">—</td></tr>
+      <tr><th>focus</th><td id="focus">—</td>
+          <th>episodes</th><td id="episodes">—</td></tr>
+      <tr><th>events since sleep</th><td id="events">—</td>
+          <th>sleeps so far</th><td id="sleepCount">—</td></tr>
+    </table>
+  </div>
+
+  <div class="card span6">
+    <h2>learning &amp; senses</h2>
+    <table>
+      <tr><th>categories seen</th><td id="categories">—</td>
+          <th>patterns</th><td id="patterns">—</td></tr>
+      <tr><th>sound categories</th><td id="sounds">—</td>
+          <th>uplink received / rejected</th><td id="uplink">—</td></tr>
+      <tr><th>awareness</th><td id="awareness">—</td>
+          <th>sensory load</th><td id="load">—</td></tr>
+    </table>
+  </div>
+
+  <div class="card span12">
+    <h2>sleep ledger</h2>
+    <table id="sleepTable">
+      <tr><th>started</th><th>reason</th><th>state</th><th>pressure</th>
+          <th>replayed</th><th>promoted</th><th>forgotten</th></tr>
+    </table>
+  </div>
+
+  <div class="card span12">
+    <h2>actions</h2>
+    <button onclick="act('/api/wake','wake')">Wake</button>
+    <button class="warn" onclick="shutdown()">Stop</button>
+    <span class="muted" id="actionNote"></span>
+  </div>
+
+  <div class="card span12">
+    <details>
+      <summary class="muted">raw status</summary>
+      <pre id="raw">no reading yet</pre>
+    </details>
+  </div>
+
+</div>
 
 <script>
 const KEY = "anicebot.control.token";
 const $ = id => document.getElementById(id);
+const history = [];
 
 function token() { return localStorage.getItem(KEY) || ""; }
 function saveToken() {
   localStorage.setItem(KEY, $("token").value.trim());
-  $("note").textContent = "token remembered in this browser";
+  $("note").textContent = "token remembered";
   tick();
 }
 function note(text) { $("note").textContent = text; }
+function pct(x) { return Math.max(0, Math.min(1, x)) * 100; }
+function setBar(id, value) { $(id).firstElementChild.style.width = pct(value) + "%"; }
+
+function hum(seconds) {
+  if (!isFinite(seconds)) return "—";
+  if (seconds < 90) return Math.round(seconds) + "s";
+  if (seconds < 5400) return Math.round(seconds / 60) + "m";
+  return (seconds / 3600).toFixed(1) + "h";
+}
+
+function drawSpark() {
+  const c = $("spark"), ctx = c.getContext("2d");
+  const w = c.width, h = c.height;
+  ctx.clearRect(0, 0, w, h);
+  if (history.length < 2) return;
+  ctx.strokeStyle = "#2b2f37"; ctx.lineWidth = 1;
+  for (const v of [0.25, 0.5, 0.75]) {
+    ctx.beginPath(); ctx.moveTo(0, h - v * h); ctx.lineTo(w, h - v * h); ctx.stroke();
+  }
+  ctx.strokeStyle = "#7fd1c1"; ctx.lineWidth = 2;
+  ctx.beginPath();
+  history.forEach((v, i) => {
+    const x = (i / (history.length - 1)) * w;
+    const y = h - Math.max(0, Math.min(1, v)) * h;
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+}
+
+function fill(j) {
+  $("state").textContent = j.state;
+  $("state").className = "pill " + j.state;
+  $("uptime").textContent = "up " + hum(j.uptime_s);
+  $("pressure").textContent = (j.pressure ?? 0).toFixed(3);
+  $("thresholds").textContent =
+    "wake ≤ " + j.thresholds[1].toFixed(3) + " · sleep ≥ " + j.thresholds[0].toFixed(3);
+  setBar("pressureBar", j.pressure);
+  const bar = $("pressureBar");
+  bar.querySelector('[data-side="hi"]').style.left = pct(j.thresholds[0]) + "%";
+  bar.querySelector('[data-side="lo"]').style.left = pct(j.thresholds[1]) + "%";
+  $("pressureHint").textContent = j.state === "asleep"
+    ? "sleeping it off - senses on, nothing memorised"
+    : "awake - " + hum(j.awake_seconds) + " in this state";
+
+  const b = j.body || {};
+  $("fatigueV").textContent = (b.fatigue ?? 0).toFixed(2);
+  $("boredomV").textContent = (b.boredom ?? 0).toFixed(2);
+  $("arousalV").textContent = (b.arousal ?? 0).toFixed(2);
+  setBar("fatigueBar", b.fatigue ?? 0);
+  setBar("boredomBar", b.boredom ?? 0);
+  setBar("arousalBar", b.arousal ?? 0);
+  $("bodyExtra").textContent = "work " + (b.work_units ?? 0) +
+    " · engaged " + (b.engaged_count ?? 0);
+
+  const v = j.voice || {};
+  $("spoken").textContent = v.spoken ?? 0;
+  $("lastCall").textContent = v.last
+    ? v.last + " · " + new Date(v.at * 1000).toLocaleTimeString()
+    : "never spoken";
+  $("queueLine").textContent = "commands waiting for the phone: " +
+    (j.commands_pending ?? 0);
+
+  $("recorded").textContent = j.total_recorded;
+  $("dropped").textContent = j.total_dropped;
+  $("droppedAsleep").textContent = j.total_dropped_asleep;
+  $("recent").textContent = j.recent + " / " + j.recent_capacity;
+  $("focus").textContent = j.consciousness + " / " + j.conscious_capacity;
+  $("episodes").textContent = j.episodes;
+  $("events").textContent = j.events_since_sleep;
+  $("sleepCount").textContent = j.sleep_count;
+
+  $("categories").textContent = j.senses?.seeing?.unique_objects ?? "—";
+  $("patterns").textContent = j.learning?.patterns_learned ?? "—";
+  $("sounds").textContent = j.senses?.hearing?.sound_categories ?? "—";
+  $("uplink").textContent = j.uplink
+    ? j.uplink.received + " / " + j.uplink.rejected
+    : "off";
+  $("awareness").textContent = (j.senses?.awareness_level ?? 0).toFixed(2);
+  $("load").textContent = (j.senses?.sensory_load ?? 0).toFixed(2);
+
+  const table = $("sleepTable");
+  while (table.rows.length > 1) table.deleteRow(1);
+  (j.sleep_recent || []).slice().reverse().forEach(r => {
+    const row = table.insertRow();
+    [r.started?.replace("T", " "), r.reason, r.state,
+     r.pressure?.toFixed(3), r.replayed, r.promoted,
+     r.dropped_below_threshold].forEach(v => {
+      const cell = row.insertCell();
+      cell.textContent = (v === undefined || v === null) ? "—" : v;
+    });
+  });
+
+  $("raw").textContent = JSON.stringify(j, null, 2);
+}
 
 async function tick() {
   if (!token()) { note("paste the control token and press Remember"); return; }
   try {
-    const r = await fetch("/api/status", {
-      headers: { Authorization: "Bearer " + token() }
-    });
+    const r = await fetch("/api/status", { headers: { Authorization: "Bearer " + token() } });
     if (r.status === 401) { note("token refused"); return; }
-    const s = await r.json();
-    $("state").textContent = s.state;
-    $("pressure").textContent = s.pressure.toFixed(2) + " / " +
-      s.thresholds[1].toFixed(2) + " wake, " +
-      s.thresholds[0].toFixed(2) + " sleep";
-    $("recorded").textContent = s.total_recorded;
-    $("dropped").textContent = s.total_dropped_asleep;
-    $("raw").textContent = JSON.stringify(s, null, 2);
+    const j = await r.json();
+    fill(j);
+    history.push(j.pressure);
+    if (history.length > 180) history.shift();
+    drawSpark();
     note("live");
   } catch (e) {
     note("host not answering: " + e);
@@ -214,18 +415,14 @@ async function tick() {
 
 async function act(path, label) {
   try {
-    const r = await fetch(path, {
-      method: "POST",
-      headers: { Authorization: "Bearer " + token() }
-    });
-    const body = await r.json();
-    note(label + ": " + JSON.stringify(body));
-    setTimeout(tick, 500);
+    const r = await fetch(path, { method: "POST",
+      headers: { Authorization: "Bearer " + token() } });
+    $("actionNote").textContent = label + ": " + JSON.stringify(await r.json());
+    setTimeout(tick, 400);
   } catch (e) {
-    note(label + " failed: " + e);
+    $("actionNote").textContent = label + " failed: " + e;
   }
 }
-function wake() { act("/api/wake", "wake"); }
 function shutdown() {
   if (confirm("Let the bot save and exit?")) act("/api/stop", "stop");
 }

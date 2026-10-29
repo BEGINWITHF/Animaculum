@@ -110,6 +110,8 @@ class Voice:
         self.last_spoken = {}          # kind -> timestamp
         self.last_startles = None
         self.spoken_count = 0
+        self.last_call = None
+        self.last_call_at = None
 
     def _quiet_long_enough(self, kind, now):
         # # ASSUMPTION: five seconds between different calls, five minutes
@@ -149,6 +151,8 @@ class Voice:
     def _say(self, kind, now):
         self.last_spoken[kind] = now
         self.spoken_count += 1
+        self.last_call = kind
+        self.last_call_at = now
         call = CALLS[kind]
         return {
             "cmd": "tone",

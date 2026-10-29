@@ -264,14 +264,24 @@ def start_uplink():
     return server
 
 
-def main():
+def main(host_only=False):
     """
     Main loop - AI experiences world through senses only
     No text input, no text output
+
+    host_only is the shape the author switched to on 2026-10-29: the phone
+    is the sense organ now, so the computer is a brain with an uplink and
+    no eyes of its own.  Not "unplugged" - the difference matters, because
+    two eyes on one brain would record the same moment twice as two
+    different things.
     """
     # Initialize sensory inputs
     mic = MicrophoneInput()
     camera = CameraInput()
+    if host_only:
+        camera.available = False
+        mic.available = False
+        print("Host only: the phone is the sense organ (CAP-1).")
     register_stores(pipeline, senses, brain)
     
     print("PURE AI - Sensory Experience")
@@ -328,4 +338,4 @@ def main():
             brain._save_state()
 
 if __name__ == "__main__":
-    main()
+    main(host_only="--host-only" in sys.argv)

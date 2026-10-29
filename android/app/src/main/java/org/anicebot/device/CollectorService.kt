@@ -1,13 +1,17 @@
 package org.anicebot.device
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.ImageFormat
+import android.os.PowerManager
+import android.os.SystemClock
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -60,6 +64,8 @@ class CollectorService : Service() {
     private var imageReader: ImageReader? = null
     private var captureSession: CameraCaptureSession? = null
     private var audioRecord: AudioRecord? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var restartAlarm: PendingIntent? = null
 
     private lateinit var captureHandler: android.os.HandlerThread
     private lateinit var captureLooper: android.os.Handler
@@ -78,6 +84,8 @@ class CollectorService : Service() {
         running = true
 
         startForegroundNotification()
+        acquireWakeLock()
+        scheduleRestartCheck()
 
         startUploader()
         startMicrophone()

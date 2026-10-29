@@ -53,6 +53,13 @@ class Uplink(private val cfg: UplinkConfig) {
 
             // The status only.  Whatever else the host said stays unread.
             return connection.responseCode == 200
+        } catch (exc: java.io.IOException) {
+            // A host that is off is the normal case for this app, not an
+            // error.  This used to escape the uploader thread and take the
+            // whole process with it - pressing Start with the computer off
+            // closed the app instantly, which is the bug the author hit on
+            // 2026-10-29.  A failed send is a false, and the queue retries.
+            return false
         } finally {
             connection.disconnect()
         }

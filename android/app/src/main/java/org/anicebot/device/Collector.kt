@@ -99,7 +99,14 @@ class Collector(private val context: Context) {
                 Thread.sleep(200)
                 continue
             }
-            if (uplink.tryPush(item)) {
+            // Nothing one send can do may end the process.  The IOException
+            // is handled inside Uplink; this is the belt to those braces, so
+            // any other surprise becomes a failed send as well.
+            val sent = runCatching { uplink.tryPush(item) }
+                .onFailure { Trace.note("send threw: $it") }
+                .getOrDefault(false)
+
+            if (sent) {
                 Trace.note("sent ${item.contentType} ${item.body.size}B")
                 failures = 0
                 held = null
@@ -131,8 +138,12 @@ class Collector(private val context: Context) {
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
                 maxOf(minBuffer, AUDIO_SAMPLE_MS * rate / 1000 * 2),
             )
-        } catch (exc: SecurityException) {
-            Trace.note("microphone refused: $exc")
+        } catch (exc: Exception) {
+            // IllegalArgumentException is what a device that cannot give us
+            // this rate or buffer size says; SecurityException is what a
+            // refused permission says.  Either way the ear is off - and
+            // either way it must not take the process down with it.
+            Trace.note("microphone unavailable: $exc")
             return@Thread
         }
         audioRecord = record

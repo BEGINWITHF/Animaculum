@@ -118,6 +118,17 @@ def test_the_gate_never_closes_or_opens_wildly():
     assert 0.05 <= other.gate(1.0, 100000.0) <= 0.95
 
 
+def test_boredom_cannot_let_nothing_through():
+    """
+    An empty frame scores exactly 0.2 (visual_salience, no regions).  A bored
+    bot lowers the bar, and it must not lower it past that: "I am bored" is
+    not a reason to remember that nothing was there.
+    """
+    body = Body(now=0.0)
+    most_bored = body.gate(0.25, 20 * P.BOREDOM_RISE_S)
+    assert most_bored > 0.2
+
+
 # ---------------------------------------------------------------------------
 # Curiosity: learning progress, not a hand-drawn U
 # ---------------------------------------------------------------------------

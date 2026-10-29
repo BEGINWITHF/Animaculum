@@ -208,7 +208,11 @@ class Body:
         value = (float(base)
                  + P.FATIGUE_GATE * self.fatigue(now)
                  - P.BOREDOM_GATE * self.boredom(now))
-        return max(0.05, min(0.95, value))
+        # Never below 0.21.  An empty frame scores exactly 0.2 on
+        # `visual_salience` (0.2 with no regions), so a bored bot must not be
+        # able to let "nothing there" through the door - boredom is a search
+        # for engagement, not a licence to remember the absence of one.
+        return max(0.21, min(0.95, value))
 
     def replay_floor(self, base, now=None):
         """

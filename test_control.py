@@ -34,6 +34,7 @@ from core.control import (     # noqa: E402
     ControlServer,
 )
 from core.memory_pipeline import MemoryPipeline     # noqa: E402
+from core import parameters as P                    # noqa: E402
 
 TOKEN = "a-control-token-nobody-could-guess"
 
@@ -191,6 +192,26 @@ def test_waking_an_awake_bot_is_not_an_event(tmp_path):
                               policy={"min_salience": 0.0})
     assert pipeline.asleep is False
     assert pipeline.manual_wake() is False
+    assert pipeline.operator_wakes == 0
+
+
+def test_asking_again_buys_another_alert_window(tmp_path):
+    """
+    A second tap is not a second wake, but it does keep the bot up.  Without
+    this an operator cannot hold a session open longer than ten minutes, and
+    every observation after that is dropped as sleep (2026-10-30).
+    """
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    at = 5000.0
+    pipeline.aroused_until = 0.0
+
+    assert pipeline.manual_wake(now=at) is False
+    first = pipeline.aroused_until
+    assert first == at + P.AROUSAL_S
+
+    assert pipeline.manual_wake(now=at + 300) is False
+    assert pipeline.aroused_until == at + 300 + P.AROUSAL_S
     assert pipeline.operator_wakes == 0
 
 

@@ -770,6 +770,12 @@ class MemoryPipeline:
         if self._wake_up(now):
             self.operator_wakes += 1
             return True
+        # Already awake: this is not a new wake and must not be counted as
+        # one, but it does buy another alert window.  Without that, an
+        # operator who wants a longer session has no way to hold the bot up -
+        # the first tap expires after ten minutes and every later tap did
+        # nothing (found while feeding it video on 2026-10-30).
+        self.aroused_until = now + float(self.policy["arousal_s"])
         return False
 
     def transition(self, now=None):

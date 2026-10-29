@@ -30,6 +30,10 @@ pipeline = MemoryPipeline()
 # kill skips the save in `finally` - which is how a day of sensing can vanish.
 STOP_EVENT = threading.Event()
 
+# How often the memory ledger is written without a sleep pass behind it.
+# See the comment in the loop for why ten minutes and why it is a guess.
+SAVE_INTERVAL_S = 600.0
+
 # STEP-2 / CAP-6: the uplink server runs on its own thread and shares this
 # brain with the sensing loop.  Everything that touches the three memory
 # layers, the sensory ledgers or the state files they write goes through
@@ -182,6 +186,13 @@ def sense_once(camera, mic):
                 # index to be (Quest L10), and the order is the priority
                 # order fixed by OPEN-21 A.  No word, and no number standing
                 # for a thing.
+                if entry is None:
+                    # Perception runs before the gate (the salience came
+                    # from it), so a frame the gate threw away has already
+                    # touched the category ledger.  Put that back: a
+                    # sleeping bot must not learn from what it refuses to
+                    # remember (PIPE-4, IO-6).
+                    senses.seeing.undo_last()
                 brain.learn_from(entry, senses.seeing.last_induction)
 
         # 2. HEAR - Microphone captures sounds
@@ -213,6 +224,9 @@ def sense_once(camera, mic):
                     # precludes).  Focus decides that and nothing else.
                     attention=senses.hearing.focus_level,
                 )
+                if entry is None:
+                    # Same rule as the eye above (PIPE-4, IO-6).
+                    senses.hearing.undo_last()
                 brain.learn_from(entry, senses.hearing.last_induction)
 
         # 3. SLEEP WHEN DUE - one pass, never blocks the sensing loop.
@@ -398,10 +412,25 @@ def main(host_only=False):
     # Main sensory loop
     try:
         cycle = 0
+        last_saved = time.time()
         while not STOP_EVENT.is_set():
             cycle += 1
             
             sense_once(camera, mic)
+
+            # The ledger goes to disk on its own schedule, not only when
+            # sleep happens to run.  A hard kill used to lose everything
+            # since the last sleep pass - up to 90 minutes - and the restart
+            # script said nothing about it, so the loss was invisible.
+            #
+            # # ASSUMPTION (engineering): ten minutes.  Short enough that a
+            # crash costs a coffee break rather than an afternoon, long
+            # enough that the file (about 80 kB) is not rewritten on every
+            # frame.  The number is a guess, not a measurement.
+            if time.time() - last_saved >= SAVE_INTERVAL_S:
+                with INGEST_LOCK:
+                    pipeline.save()
+                last_saved = time.time()
 
             # 4. REST - Brief pause between sensing
             time.sleep(0.5)

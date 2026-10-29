@@ -120,11 +120,20 @@ def visual_salience(objects, known_objects=None):
         1 for name in objects
         if known_objects.get(name, {}).get("times_seen", 0) == 1
     )
+    # # ASSUMPTION (engineering, 2026-10-29): these three coefficients have
+    # no paper behind them.  0.2 for having seen anything at all, 0.2 for
+    # each region that is new, 0.05 for each region in the frame.  With the
+    # gate at 0.25 this makes one ordinary region score exactly the bar and
+    # pass, which is worth knowing before tuning: the gate is currently
+    # nearer "did anything appear" than "is this worth keeping".
     return max(0.0, min(1.0, 0.2 + 0.2 * fresh + 0.05 * len(objects)))
 
 
 def audio_salience(volume):
     """Salience of one audio observation, 0..1: room tone is not a memory."""
+    # # ASSUMPTION (engineering): a gain of 3.0.  Nothing measured it; it
+    # makes ordinary speech (volume ~0.05-0.2) clear the 0.25 gate and a
+    # quiet room (below SILENCE_FLOOR, ~0.006) not.
     return max(0.0, min(1.0, float(volume) * 3.0))
 
 
@@ -834,6 +843,19 @@ class MemoryPipeline:
     # Persistence - only the pipeline's own ledger lives here; subsystem data
     # is written by the subsystems themselves.
     # ------------------------------------------------------------------
+    def save(self):
+        """
+        Write the ledger now, without waiting for a sleep pass.
+
+        `_save` used to be reachable only from `sleep()`, which runs at the
+        onset of sleep, once per 90-minute cycle, and at the end - so a
+        process killed in the afternoon lost everything since the previous
+        sleep, silently, because the loop that restarts it (run_host.bat)
+        says nothing about it.  Ten minutes is what the main loop asks for;
+        this method is the door (2026-10-29).
+        """
+        self._save()
+
     def _state_path(self):
         return os.path.join(self.data_dir, "pipeline_state.json")
 

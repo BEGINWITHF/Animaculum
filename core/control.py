@@ -255,6 +255,17 @@ class _Handler(BaseHTTPRequestHandler):
         except (IndexError, TypeError, ValueError):
             pass
 
+    def handle_one_request(self):
+        # A browser that closes the tab, or a phone that drops off the
+        # network, used to print a full traceback from http.server's own
+        # error path - once per closed connection, forever, into a log
+        # nobody is watching.  A closed connection is not an event.
+        try:
+            super().handle_one_request()
+        except (ConnectionResetError, ConnectionAbortedError,
+                BrokenPipeError):
+            self.close_connection = True
+
     def _send(self, status, payload, content_type="application/json"):
         blob = payload if isinstance(payload, bytes) else json.dumps(
             payload, ensure_ascii=False).encode("utf-8")

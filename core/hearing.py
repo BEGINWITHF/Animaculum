@@ -142,6 +142,10 @@ class HearingSystem:
         self._next_category = 0
         self.last_induction = []
         self.what = []
+        # The undo record of the act of hearing currently being inducted;
+        # see `undo_last`.  Same rule as vision: a sound the gate throws
+        # away must not leave a category behind (PIPE-4, IO-6).
+        self._last_journal = None
 
         # OPEN-22 D4: attention in hearing, the same three rules vision
         # runs.  Focus belongs to this act of hearing and to no record: it is
@@ -310,16 +314,19 @@ class HearingSystem:
         import numpy as np
 
         if samples is None or len(samples) < FRAME_SAMPLES:
+            self._last_journal = None
             return None
 
         bands = self._band_powers(samples, sample_rate)
         if bands is None:
+            self._last_journal = None
             return None
 
         total = float(bands.sum())
         if total <= 0.0:
             self.what = []
             self.last_induction = []
+            self._last_journal = None
             self._update_attention(None, datetime.now())
             return {"what": [], "streams": 0, "loudness": 0.0}
 
@@ -356,12 +363,15 @@ class HearingSystem:
 
         keys = []
         next_key = self._next_category
+        journal = categories.begin()
         for descriptor in what:
             key, next_key = categories.induct(
                 descriptor, self.auditory_ledger, next_key,
-                tau=HEARING_TAU, first_seen=datetime.now().isoformat())
+                tau=HEARING_TAU, first_seen=datetime.now().isoformat(),
+                journal=journal)
             keys.append(key)
         self._next_category = next_key
+        self._last_journal = journal
 
         self.what = what
         self.last_induction = keys
@@ -381,6 +391,24 @@ class HearingSystem:
             "loudness": float(np.sqrt(total / frames) / FRAME_SAMPLES
                               / 32768.0),
         }
+
+    def undo_last(self):
+        """
+        Take back the induction of the act of hearing that just happened.
+
+        Called only when the memory gate discarded it, and for the same
+        reason vision has an `undo_last`: a bot that is asleep must not grow
+        its category ledger from sound it refuses to remember (PIPE-4, IO-6).
+        """
+        journal = self._last_journal
+        self._last_journal = None
+        if not journal:
+            return False
+        restored = categories.undo(journal, self.auditory_ledger)
+        if restored is not None:
+            self._next_category = restored
+        self._save_state()
+        return True
 
     def _band_powers(self, samples, sample_rate):
         """

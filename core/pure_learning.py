@@ -88,13 +88,26 @@ class PureLearningSystem:
                     # next save is what actually erases it from disk.
                     # DATA-5: no pattern may carry a score.  Older ledgers
                     # stored `strength`; dropping it here is what migrates them.
-                    self.patterns = [
+                    #
+                    # Format 2 (2026-10-29) prefixes keys with the sense they
+                    # belong to.  A format-1 table was written without it, so
+                    # its rows cannot be attributed to the eye or the ear;
+                    # there is nothing to migrate them into and no honest way
+                    # to keep them.  They were 39 rows of "0 -> 1" and
+                    # "0 -> 0"; this drops them and says so.
+                    format_seen = state.get("format", 1)
+                    kept = [
                         {"from": p["from"], "to": p["to"],
                          "learned_at": p.get("learned_at")
                          or datetime.now().isoformat()}
                         for p in state.get("patterns", [])
                         if isinstance(p, dict) and "from" in p and "to" in p
                     ]
+                    if format_seen < 2:
+                        print("[learning] dropping %d pattern row(s) from an "
+                              "older format: they carried no sense" % len(kept))
+                        kept = []
+                    self.patterns = kept
             except Exception as e:
                 print(f"Error loading state: {e}")
 
@@ -102,6 +115,7 @@ class PureLearningSystem:
         """Save learning state to disk"""
         state_file = os.path.join(self.data_dir, "learning_state.json")
         state = {
+            "format": 2,
             "patterns": self.patterns,
             "last_updated": datetime.now().isoformat()
         }
@@ -109,7 +123,7 @@ class PureLearningSystem:
         with open(state_file, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=2, ensure_ascii=False)
 
-    def learn_pattern(self, sequence):
+    def learn_pattern(self, sequence, kind=None):
         """
         Learn a pattern from a sequence of whatever just happened.
 
@@ -117,9 +131,16 @@ class PureLearningSystem:
         `learned_at` forward, and availability is derived from that clock
         (DATA-5 - a memory may not carry a parameter of its own; the curve is
         computed, never stored, per parameter-values section 4).
+
+        `kind` names the sense the keys came from and is put into the stored
+        pair.  It has to be there: a key is an index into one ledger, and
+        vision and hearing both number from zero, so an unprefixed "0 -> 1"
+        could be either.  Until 2026-10-29 the table was exactly that
+        ambiguous, and every row in it was unreadable.
         """
+        prefix = "%s:" % kind if kind else ""
         for i in range(len(sequence) - 1):
-            pair = (sequence[i], sequence[i + 1])
+            pair = (prefix + str(sequence[i]), prefix + str(sequence[i + 1]))
 
             found = False
             for p in self.patterns:
@@ -158,7 +179,10 @@ class PureLearningSystem:
         """
         if entry is None:
             return
-        self.learn_pattern(induction)
+        # The sense goes into the key.  Without it the eye's "0 -> 1" and
+        # the ear's "0 -> 1" became the same row, and a table that cannot
+        # say which sense it is describing cannot describe anything.
+        self.learn_pattern(induction, kind=entry.get("kind"))
 
     def get_stats(self):
         """Get learning statistics"""

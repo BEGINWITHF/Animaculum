@@ -771,9 +771,16 @@ def test_rehearsing_a_pattern_only_moves_its_clock(tmp_path):
     assert set(ai.patterns[0]) == {"from", "to", "learned_at"}
 
 
-def test_legacy_patterns_lose_their_strength_on_load(tmp_path):
-    """A file written before OPEN-19 and before DATA-7 must migrate, not keep
-    either the score or the language."""
+def test_a_legacy_table_is_dropped_and_its_vocabulary_is_not_written_back(
+        tmp_path):
+    """
+    A file written before DATA-7 carries words; one written before format 2
+    carries rows that do not say which sense they came from.  Neither can be
+    kept: the first was ruled out by DATA-7 read A, and the second cannot be
+    attributed to the eye or the ear because the information is not in it.
+    What must still hold is that the vocabulary is read past and never
+    written back.
+    """
     ai = PureLearningSystem(str(tmp_path))
     state_file = os.path.join(str(tmp_path), "learning_state.json")
     with open(state_file, "w", encoding="utf-8") as fh:
@@ -787,7 +794,7 @@ def test_legacy_patterns_lose_their_strength_on_load(tmp_path):
 
     reloaded = PureLearningSystem(str(tmp_path))
 
-    assert set(reloaded.patterns[0]) == {"from", "to", "learned_at"}
+    assert reloaded.patterns == []
 
     # the vocabulary is read past, never assigned - and the next save is what
     # actually erases it from the file (DATA-7 read A)
@@ -797,6 +804,22 @@ def test_legacy_patterns_lose_their_strength_on_load(tmp_path):
     for banned in ("word_to_index", "index_to_word", "word_frequency",
                    "vocabulary_size", "concepts"):
         assert banned not in saved, f"{banned} was written back"
+
+
+def test_a_score_is_still_stripped_from_a_current_table(tmp_path):
+    """DATA-5 did not go away with the format change: no row carries a score."""
+    state_file = os.path.join(str(tmp_path), "learning_state.json")
+    with open(state_file, "w", encoding="utf-8") as fh:
+        json.dump({
+            "format": 2,
+            "patterns": [{"from": "seeing:1", "to": "seeing:2",
+                          "strength": 7,
+                          "learned_at": datetime.now().isoformat()}],
+        }, fh)
+
+    reloaded = PureLearningSystem(str(tmp_path))
+
+    assert set(reloaded.patterns[0]) == {"from", "to", "learned_at"}
 
 
 def test_pruning_only_ever_touches_patterns(tmp_path):

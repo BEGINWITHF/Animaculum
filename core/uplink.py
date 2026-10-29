@@ -115,6 +115,17 @@ class _Handler(BaseHTTPRequestHandler):
         except (IndexError, TypeError, ValueError):
             pass
 
+    def handle_one_request(self):
+        # A phone that drops off the network mid-request used to print a
+        # traceback from http.server's own error path.  On a link that is
+        # expected to come and go (CAP-1: a device collects with the host
+        # off) this is routine, not an incident.
+        try:
+            super().handle_one_request()
+        except (ConnectionResetError, ConnectionAbortedError,
+                BrokenPipeError):
+            self.close_connection = True
+
     def _send_json(self, status, payload, headers=None, close=False):
         blob = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         if self.command == "POST":

@@ -143,6 +143,13 @@ class HostIngest:
         # from nothing else - the same gate decides both.  A device frame
         # gets learned from exactly like a local one, which is the whole
         # point of sharing one pipeline between the two threads.
+        if entry is None:
+            # The gate said no - asleep, or too dull.  Perception has
+            # already written the category ledger by then (it has to: the
+            # salience it was judged by came from that induction), so take
+            # it back.  Otherwise a sleeping bot grows categories from the
+            # frames it is throwing away (PIPE-4, IO-6).
+            self.senses.seeing.undo_last()
         if self.learn is not None:
             self.learn(entry, self.senses.seeing.last_induction)
         # Only the count crosses back.  The perceptual representation is the
@@ -186,6 +193,9 @@ class HostIngest:
             # backlog rule the eye above follows, and the same bound.
             now=_capture_time(meta),
         )
+        if entry is None:
+            # Same rule as the eye above: no memory, no category.
+            self.senses.hearing.undo_last()
         if self.learn is not None:
             self.learn(entry, self.senses.hearing.last_induction)
         return {"channel": "sound", "recorded": entry is not None}

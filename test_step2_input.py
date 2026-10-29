@@ -72,7 +72,12 @@ def test_a_memorised_observation_is_learned_from(tmp_path):
 
     brain.learn_from(_entry(), ["3", "7", "1"])
 
-    assert [(p["from"], p["to"]) for p in brain.patterns] == [("3", "7"), ("7", "1")]
+    # The sense is part of the stored key since 2026-10-29: "3" from the eye
+    # and "3" from the ear are different things, and the table could not say
+    # which was which.
+    assert [(p["from"], p["to"]) for p in brain.patterns] == [
+        ("seeing:3", "seeing:7"), ("seeing:7", "seeing:1")
+    ]
 
 
 def test_a_dropped_observation_teaches_nothing(tmp_path):
@@ -93,8 +98,10 @@ def test_only_adjacent_pairs_are_learned(tmp_path):
 
     brain.learn_from(_entry(), ["a", "b", "c", "d"])
 
+    # Keys carry the sense since 2026-10-29; the adjacency rule is unchanged.
     assert [(p["from"], p["to"]) for p in brain.patterns] == [
-        ("a", "b"), ("b", "c"), ("c", "d")]
+        ("seeing:a", "seeing:b"), ("seeing:b", "seeing:c"),
+        ("seeing:c", "seeing:d")]
 
 
 def test_the_items_are_ledger_keys_and_never_descriptors(tmp_path):
@@ -113,8 +120,12 @@ def test_the_items_are_ledger_keys_and_never_descriptors(tmp_path):
         for side in ("from", "to"):
             item = pattern[side]
             assert isinstance(item, str)
-            assert item.isdigit()
-            assert item in keys
+            # A sense prefix, then the index: the prefix says which ledger
+            # (2026-10-29), the number is still content-free.  Nothing here
+            # names the thing that was seen or heard.
+            assert item.startswith("seeing:")
+            assert item.split(":", 1)[1].isdigit()
+            assert item.split(":", 1)[1] in keys
 
 
 def test_meeting_a_pair_again_rehearses_instead_of_duplicating(tmp_path):

@@ -64,11 +64,19 @@ def entry_line(entry, load):
     # every time it is asked for (DATA-4 / DATA-5).
     acc = accessibility(max(0.0, time.time() - entry.get("when_last_rehearsed",
                                                         time.time())), load)
+    # Two clocks, because they answer two different questions: when it was
+    # first met, and when it was last rehearsed.  Printing only the second
+    # (until 2026-10-29) made every entry look freshly seen after a sleep
+    # replay, which is how a ten-minute-old memory read as "14m ago" a whole
+    # evening later.
+    first = age_of(entry.get("when_first", entry.get("when_last_rehearsed",
+                                                     time.time())))
+    last = age_of(entry.get("when_last_rehearsed", time.time()))
     return (f"  {entry.get('salience', 0):.2f}  "
             f"acc {acc:.2f}  "
             f"x{entry.get('hits', 1)}  "
             f"{entry.get('kind', '?'):<8} "
-            f"{age_of(entry.get('when_last_rehearsed', time.time()))}  "
+            f"met {first:>6}  last {last:>6}  "
             f"{payload}")
 
 

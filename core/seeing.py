@@ -382,6 +382,10 @@ class SeeingSystem:
         # issued a name.
         self.known_objects = {}
         self._next_category = 0
+        # The undo record of the observation currently being inducted.  See
+        # `undo_last` - a frame the memory gate throws away must not leave a
+        # category behind (PIPE-4, IO-6).
+        self._last_journal = None
         self.visual_memory = {}  # pattern -> memories
         
         # Camera state
@@ -615,6 +619,7 @@ class SeeingSystem:
                                    float(self.focus_level))
         if not regions:
             self.last_induction = []
+            self._last_journal = None
             self.it_objects = []
             return []
 
@@ -638,10 +643,40 @@ class SeeingSystem:
         described.sort(key=lambda item: -item[0])
         what = [descriptor for _salience, descriptor in described[:MAX_REGIONS]]
 
-        self.last_induction = [self._induct(descriptor) for descriptor in what]
+        # One frame, one journal: everything this induction does can be put
+        # back if the gate discards the frame (see `undo_last`).
+        self._last_journal = categories.begin()
+        self.last_induction = [
+            self._induct(descriptor) for descriptor in what
+        ]
 
         self.it_objects = what
         return what
+
+    def undo_last(self):
+        """
+        Take back the induction of the observation that was just seen.
+
+        Called when, and only when, the memory gate discarded that
+        observation.  Without this the bot kept minting categories while it
+        slept: perception runs before the gate (a startle needs the salience,
+        and the salience needs the induction), so the ledger was already
+        written by the time the gate said no.  PIPE-4 says a sleeping bot
+        does not memorise, and IO-6 says a category *is* a memory, so a
+        dropped frame has to leave no trace.
+
+        Returns True when something was put back, False when there was
+        nothing to undo.
+        """
+        journal = self._last_journal
+        self._last_journal = None
+        if not journal:
+            return False
+        restored = categories.undo(journal, self.known_objects)
+        if restored is not None:
+            self._next_category = restored
+        self._save_state()
+        return True
 
     def _induct(self, descriptor):
         """
@@ -655,7 +690,8 @@ class SeeingSystem:
         """
         key, self._next_category = categories.induct(
             descriptor, self.known_objects, self._next_category,
-            first_seen=datetime.now().isoformat())
+            first_seen=datetime.now().isoformat(),
+            journal=self._last_journal)
         return key
 
     def _visual_attention(self, saliency, now):

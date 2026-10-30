@@ -157,6 +157,22 @@ def estimate(samples, rate, count=2):
         if LOW_HZ <= hz <= HIGH_HZ and bandwidth < MAX_BANDWIDTH_HZ:
             found.append((hz, bandwidth))
 
+    if len(found) < count:
+        # The strict bandwidth is what keeps a harmonic from being taken for
+        # a formant, but on a real rendered voice it sometimes leaves only
+        # one pole - measured on Miku V4: six of thirty-four windows.  A
+        # second look with a looser limit is better than reporting a vowel
+        # with no F2 at all; the alternative was F1 copied into F2, which
+        # opened a category of its own.
+        for root in np.roots(coefficients):
+            if np.imag(root) <= 0:
+                continue
+            hz = abs(np.angle(root)) * ANALYSIS_RATE / (2.0 * np.pi)
+            bandwidth = -np.log(max(abs(root), 1e-9)) * ANALYSIS_RATE / np.pi
+            if (LOW_HZ <= hz <= HIGH_HZ
+                    and MAX_BANDWIDTH_HZ <= bandwidth < 700.0):
+                found.append((hz, bandwidth))
+
     found.sort(key=lambda item: item[0])
     return [(round(hz, 1), round(bandwidth, 1))
             for hz, bandwidth in found[:count]]
@@ -177,8 +193,14 @@ def normalised(samples, rate, high_hz=None):
     """
     found = estimate(samples, rate, count=2)
     values = [erb_fraction(hz, high_hz or HIGH_HZ) for hz, _ in found]
+    # A missing formant is 0.0, not a copy of the one that was found.  The
+    # copy made F1 and F2 identical, and on a real rendered voice that
+    # opened a category of its own: two windows with one pole each became
+    # "unit 1, F1 510, F2 510" and sat in the vocabulary as if it were a
+    # vowel.  Zero says "no second resonance here", which is true, and is
+    # below every vowel's F2 so it cannot be mistaken for one.
     while len(values) < 2:
-        values.append(values[-1] if values else 0.0)
+        values.append(0.0)
     return values[:2]
 
 

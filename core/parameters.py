@@ -30,8 +30,8 @@ import time
 #
 # SOURCE: Murre & Dros (2015), "Replication and Analysis of Ebbinghaus'
 #         Forgetting Curve", PLoS ONE 10(5):e0120644, Table 5 ("MCM, Ebbinghaus")
-#         local copy: papers/2015-Murre-Dros-...txt (values read from the
-#         table image papers/Murre2015-Table5-MCM-fits.png)
+#         local copy: Diary/articles/papers/2015-Murre-Dros-...txt
+#         table image Diary/articles/papers/Murre2015-Table5-MCM-fits.png)
 #         time unit = seconds - verified 2026-10-31 against the Table 5
 #         caption itself: "The parameters are fitted for time expressed in
 #         seconds."  (Table 4 in the same paper is the one in minutes, and it
@@ -209,7 +209,7 @@ WINDOW_S = 30.0
 #               what is going on.
 # SOURCE:       the parameter exists under this exact name.  Zacks (2020),
 #               "Event perception and memory", local copy
-#               papers/2020-Zacks-Event-Perception-and-Memory.txt:1103 -
+#               Diary/articles/papers/2020-Zacks-Event-Perception-and-Memory.txt:1103 -
 #               "segmentation on different timescales can be achieved by
 #               varying the time constant of integration of the prediction
 #               error signal: Longer time constants do more smoothing ...
@@ -251,7 +251,7 @@ SHOCK_FLOOR = 0.10
 # SOURCE: Skeldon & Dijk (2025), "The two-process model of sleep regulation:
 #         a mathematical perspective", npj Biol Timing Sleep 2:24 - eq. 7/8
 #         and Fig. 1b; the model itself is Borbély (1982) / Daan et al. (1984).
-#         local copy: papers/2025-Skeldon-Dijk-...txt
+#         local copy: Diary/articles/papers/2025-Skeldon-Dijk-...txt
 # SWAP:   TAU_*/H_*/CIRCADIAN_* are read only by the three functions at the
 #         bottom of this section and by MemoryPipeline.due() - change them
 #         there and nothing else in the system knows.

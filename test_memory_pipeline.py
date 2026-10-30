@@ -676,7 +676,7 @@ def test_hearing_forget_pass_really_deletes(tmp_path):
         h.auditory_ledger[str(index)] = {
             "first_seen": "2026-10-29T00:00:00",
             "times_seen": index + 1,
-            "simulation": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 1.0],
+            "simulation": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
         }
 
     report = h.forget_pass(max_auditory=10)

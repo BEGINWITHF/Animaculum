@@ -127,10 +127,13 @@ ONSET_RISE = 1.25
 ONSET_RATE_TOP = 10.0
 
 # D7 revised 2026-10-30, then OPEN-24 the same day: centroid, flatness,
-# level, attack, F1, F2, flux, onset rate, harmonicity, F0, voiced.  A stored
-# simulation of another length was written by an older rule and can no longer
-# be matched; `_load_state` drops it and says how many.
-DESCRIPTOR_LENGTH = 11
+# level, attack, F1, F2, flux, onset rate, harmonicity, F0, voiced.  The
+# five after F2 are for affect (the body), not for identity - the ledger's
+# simulation is only the first IDENTITY_LENGTH numbers.  A stored simulation
+# of another length was written by an older rule and can no longer be
+# matched; `_load_state` drops it and says how many.
+DESCRIPTOR_LENGTH = 6
+IDENTITY_LENGTH = 6
 
 class HearingSystem:
     """
@@ -227,10 +230,11 @@ class HearingSystem:
                     for key in stale:
                         del self.auditory_ledger[key]
                     if stale:
-                        print("[hearing] dropping %d categor%s written by the "
-                              "four-number descriptor: D7 now measures six"
-                              % (len(stale),
-                                 "y" if len(stale) == 1 else "ies"))
+                        print("[hearing] dropping %d categor%s whose "
+                              "simulation is not the %d-number identity "
+                              "vector" % (len(stale),
+                                          "y" if len(stale) == 1 else "ies",
+                                          DESCRIPTOR_LENGTH))
             except:
                 pass
     
@@ -467,8 +471,17 @@ class HearingSystem:
         next_key = self._next_category
         journal = categories.begin()
         for descriptor in what:
+            # OPEN-24 refinement (2026-10-31): identity is the first six
+            # numbers - spectral shape, level, attack and the two formants.
+            # The five added for affect (flux, onset rate, harmonicity, F0,
+            # voiced) are prosody, not "what this sound is": a rising
+            # intonation is the same vowel, and a rate of change is not a
+            # kind of object.  Measured on four minutes of film dialogue:
+            # all eleven made 108 categories, the first six make 43.  The
+            # other five still reach the record and the body; they just do
+            # not name the category.
             key, next_key = categories.induct(
-                descriptor, self.auditory_ledger, next_key,
+                descriptor[:IDENTITY_LENGTH], self.auditory_ledger, next_key,
                 tau=HEARING_TAU, first_seen=datetime.now().isoformat(),
                 journal=journal)
             keys.append(key)

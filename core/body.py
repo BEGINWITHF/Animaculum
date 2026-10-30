@@ -89,6 +89,7 @@ import math
 import time
 
 from core import parameters as P
+from core import emotion as emotion_tools
 
 
 class Body:
@@ -118,6 +119,7 @@ class Body:
         # groups); the scale is ours.
         self._valence = 0.5
         self._valence_ts = now
+        self._emotion = {"label": "neutral", "scores": {}, "confidence": 0.0}
 
     # -- state ----------------------------------------------------------
 
@@ -136,6 +138,16 @@ class Body:
         neutral = 0.5
         return max(0.0, min(1.0, neutral + (self._valence - neutral) * math.exp(
             -dt / P.TAU_VALENCE_S)))
+
+    def emotion(self):
+        """
+        The current discrete read-out: {"label", "scores", "confidence"}.
+
+        Labels are for the panel and the log, not for memory: nothing is
+        stored (DATA-5) and no category key ever carries one (IO-6).  The
+        scores are what would be compared; the word is a convenience.
+        """
+        return self._emotion
 
     def fatigue(self, now=None):
         """0 = rested, 1 = done.  Decays while nothing is being processed."""
@@ -272,6 +284,12 @@ class Body:
                                   / P.TAU_VALENCE_S)
             self._valence += step * (target - self._valence)
             self._valence_ts = now
+
+            # OPEN-24: the discrete read-out.  Scores are kept, not just the
+            # label: "joy 0.41 / anger 0.38" is an honest answer where "joy"
+            # alone would overstate it.
+            self._emotion = emotion_tools.assess(
+                descriptor, self.valence(now), self.arousal(now), tonality)
 
     def rest_fully(self, now=None):
         """A night's sleep.  Capacity back, arousal gone."""

@@ -250,6 +250,7 @@ PANEL_HTML = """<!doctype html>
     <div class="bar hot" id="arousalBar"><i></i></div>
     <div class="row"><span data-i18n="body.valence">valence</span><span id="valenceV">—</span></div>
     <div class="bar" id="valenceBar"><i></i></div>
+    <div class="row"><span data-i18n="body.emotion">emotion</span><span id="emotionV">—</span></div>
     <div class="muted" id="bodyExtra">—</div>
   </div>
 
@@ -394,6 +395,10 @@ const I18N = {
     "rhythm": "节律", "rhythm.hint": "最近几分钟的睡压",
     "body": "身体", "body.fatigue": "疲劳", "body.boredom": "无聊",
     "body.arousal": "唤醒", "body.valence": "效价",
+    "body.emotion": "情绪",
+    "emotion.neutral": "平静", "emotion.joy": "喜悦", "emotion.anger": "愤怒",
+    "emotion.fear": "恐惧", "emotion.sadness": "悲伤",
+    "emotion.tenderness": "温柔",
     "voice": "声音", "voice.calls": "次", "voice.when": "时间",
     "voice.call": "叫声", "voice.never": "还没说过话",
     "voice.waiting": "等待手机取走的命令：",
@@ -443,6 +448,10 @@ const I18N = {
     "rhythm": "rhythm", "rhythm.hint": "pressure over the last few minutes",
     "body": "body", "body.fatigue": "fatigue", "body.boredom": "boredom",
     "body.arousal": "arousal", "body.valence": "valence",
+    "body.emotion": "emotion",
+    "emotion.neutral": "calm", "emotion.joy": "joy", "emotion.anger": "anger",
+    "emotion.fear": "fear", "emotion.sadness": "sadness",
+    "emotion.tenderness": "tenderness",
     "voice": "voice", "voice.calls": "calls", "voice.when": "when",
     "voice.call": "call", "voice.never": "never spoken",
     "voice.waiting": "commands waiting for the phone: ",
@@ -590,6 +599,7 @@ function fill(j) {
   $("boredomV").textContent = (b.boredom ?? 0).toFixed(2);
   $("arousalV").textContent = (b.arousal ?? 0).toFixed(2);
   $("valenceV").textContent = (b.valence ?? 0.5).toFixed(2);
+  $("emotionV").textContent = b.emotion ? t("emotion." + b.emotion) : "—";
   setBar("fatigueBar", b.fatigue ?? 0);
   setBar("boredomBar", b.boredom ?? 0);
   setBar("arousalBar", b.arousal ?? 0);

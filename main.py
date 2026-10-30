@@ -353,6 +353,8 @@ class Operator:
                     "boredom": round(self.body.boredom(), 3),
                     "arousal": round(self.body.arousal(), 3),
             "valence": round(self.body.valence(), 3),
+            "emotion": self.body.emotion()["label"],
+            "emotion_confidence": self.body.emotion()["confidence"],
                     "work_units": round(self.body.work_units, 1),
                     "engaged_count": self.body.engaged_count,
                 }

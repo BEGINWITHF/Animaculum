@@ -370,6 +370,11 @@ def main():
 
     elapsed = time.monotonic() - started
     sent = stats["sent"]
+    if audio_thread is not None:
+        # The sound track can run past the last frame (a clip's audio is often
+        # a little longer), so wait for it rather than reporting zero before
+        # it has sent anything.
+        audio_thread.join(timeout=10)
     print("sent %d frames (%.1f MB), %d failed, in %.1f s"
           % (sent, stats["bytes"] / 1e6, stats["failed"], elapsed))
     if elapsed > 0:

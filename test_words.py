@@ -146,6 +146,24 @@ def test_a_spoken_name_looks_like_a_call():
     assert "call" in call
 
 
+def test_the_vocabulary_survives_a_restart():
+    """A vocabulary that vanishes on every deploy is not a vocabulary."""
+    words = Words()
+    for _ in range(6):
+        words.observe(word(440), RATE, "cup")
+        words.observe(word(1800), RATE, "table")
+
+    import json as _json
+    blob = _json.loads(_json.dumps(words.state()))
+    restored = Words()
+    restored.load(blob)
+
+    assert len(restored.templates) == len(words.templates)
+    assert restored.scenes == words.scenes
+    assert restored.guess("cup") == words.guess("cup")
+    assert restored.seen == words.seen
+
+
 def test_stats_report_what_it_heard():
     words = Words()
     words.observe(word(440), RATE, "cup")

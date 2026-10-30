@@ -48,6 +48,9 @@ class SensorySystem:
                     self.awareness_level = state.get("awareness_level", 0.3)
                     self.sensory_load = state.get("sensory_load", 0.0)
                     self.fatigue_level = state.get("fatigue_level", 0.0)
+                    if getattr(self, "words", None) is not None and isinstance(
+                            state.get("words"), dict):
+                        self.words.load(state["words"])
             except:
                 pass
     
@@ -58,6 +61,9 @@ class SensorySystem:
             "awareness_level": self.awareness_level,
             "sensory_load": self.sensory_load,
             "fatigue_level": self.fatigue_level,
+            # CAP-11: word learning lives with the senses, and a vocabulary
+            # that vanishes on restart is not a vocabulary.
+            "words": self.words.state() if self.words is not None else None,
             "last_updated": datetime.now().isoformat()
         }
         with open(state_file, "w", encoding="utf-8") as f:

@@ -1,15 +1,17 @@
 """
-Teach it two sounds, and see whether it says the right one back.
+The real cross-situational test: every scene is ambiguous, only the counts
+resolve it.
 
-This is the route-A experiment (CAP-11): no text anywhere.  Each trial shows
-one object and plays one spoken syllable, and across trials the sound and the
-object co-occur - the way an infant's do.  Then the question is whether the
-bot, seeing object A, reproduces the sound that came with A.
+Design (Yu & Smith 2007): each trial shows one object and plays *two* words -
+the one that belongs to it, and a distractor that belongs to nothing.  Within
+a trial there is no way to tell which word refers to the thing; across
+trials the distractor keeps arriving everywhere and its lift stays near one,
+while the true word only ever arrives with its own object and climbs.
 
-    python teach_words.py --trials 12 --host 100.116.52.73
+    python teach_words.py --trials 12            teach, then report
+    python teach_words.py --trials 0 --probe     only show the objects
 
-The two sounds must already exist as 16 kHz mono WAVs (see the PowerShell
-that writes them: System.Speech with an explicit SpeechAudioFormatInfo).
+Afterwards, read `/api/status` -> `words.scenes`: it is the answer sheet.
 """
 
 import argparse
@@ -26,12 +28,19 @@ import numpy as np
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(ROOT, "configs", "uplink.json")
 PATH = "/v1/observations"
+CLEAN = os.path.join(os.environ.get("TEMP", "."), "opencode", "clean")
 
-# Two visually distinct objects, and the two sounds they will be paired with.
+# Three objects, three words, one of which is a distractor used everywhere.
 OBJECTS = {
-    "A": {"shape": "square", "colour": (40, 200, 60), "size": 90},
-    "B": {"shape": "circle", "colour": (220, 60, 40), "size": 90},
+    "A": {"shape": "square", "colour": (40, 200, 60)},
+    "B": {"shape": "circle", "colour": (220, 60, 40)},
+    "C": {"shape": "triangle", "colour": (60, 90, 230)},
 }
+WORDS = {"A": "baba_loud.wav", "B": "kiki_loud.wav",
+         "C": "loo_loud.wav"}
+# Heard in every trial, and tied to nothing: the ambiguity that makes a
+# single trial uninformative and the counts over trials decisive.
+DISTRACTOR = "dah_loud.wav"
 
 
 def frame_for(name):
@@ -39,78 +48,86 @@ def frame_for(name):
     frame = np.full((240, 320, 3), 30, np.uint8)
     centre = (160, 120)
     if spec["shape"] == "square":
-        half = spec["size"] // 2
-        cv2.rectangle(frame, (centre[0] - half, centre[1] - half),
-                      (centre[0] + half, centre[1] + half), spec["colour"], -1)
+        cv2.rectangle(frame, (115, 75), (205, 165), spec["colour"], -1)
+    elif spec["shape"] == "circle":
+        cv2.circle(frame, centre, 45, spec["colour"], -1)
     else:
-        cv2.circle(frame, centre, spec["size"] // 2, spec["colour"], -1)
+        points = np.array([[160, 70], [105, 170], [215, 170]], np.int32)
+        cv2.fillPoly(frame, [points], spec["colour"])
     return frame
 
 
 def read_wav(path):
     with wave.open(path, "rb") as handle:
-        assert handle.getnchannels() == 1, "mono only"
-        assert handle.getsampwidth() == 2, "16-bit only"
-        rate = handle.getframerate()
-        return handle.readframes(handle.getnframes()), rate
+        return handle.readframes(handle.getnframes()), handle.getframerate()
 
 
-def post(host, port, token, body, content_type, headers):
+def post(host, port, token, body, content_type, headers=None):
     request = urllib.request.Request(
         "http://%s:%d%s" % (host, port, PATH), data=body, method="POST",
         headers=dict({"Authorization": "Bearer " + token,
                       "Content-Type": content_type,
                       "X-Device-Id": "teacher",
-                      "X-Captured-At": str(int(time.time() * 1000))}, **headers))
-    with urllib.request.urlopen(request, timeout=20) as response:
+                      "X-Captured-At": str(int(time.time() * 1000))},
+                     **(headers or {})))
+    with urllib.request.urlopen(request, timeout=25) as response:
         return response.status == 200
+
+
+def show(host, port, token, name, frames=3):
+    ok, buffer = cv2.imencode(".jpg", frame_for(name))
+    if not ok:
+        return
+    for _ in range(frames):
+        post(host, port, token, buffer.tobytes(), "image/jpeg")
+        time.sleep(0.10)
+
+
+def play(host, port, token, wav):
+    pcm, rate = read_wav(os.path.join(CLEAN, wav))
+    post(host, port, token, pcm, "audio/pcm",
+         {"X-Sample-Rate": str(rate), "X-Channels": "1"})
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--host", default="100.116.52.73")
     parser.add_argument("--trials", type=int, default=12,
-                        help="pairs per object (each trial = frames + sound)")
-    parser.add_argument("--baba", default=os.path.join(
-        os.environ.get("TEMP", "."), "opencode", "clean", "baba.wav"))
-    parser.add_argument("--kiki", default=os.path.join(
-        os.environ.get("TEMP", "."), "opencode", "clean", "kiki.wav"))
+                        help="trials per object (each plays 2 words)")
+    parser.add_argument("--probe", action="store_true",
+                        help="only show the objects, no sound")
     args = parser.parse_args()
 
     with open(CONFIG, encoding="utf-8") as fh:
         cfg = json.load(fh)
     token, port = cfg["token"], int(cfg["port"])
 
-    sounds = {"A": read_wav(args.baba), "B": read_wav(args.kiki)}
-    rate = sounds["A"][1]
+    if args.probe:
+        print("probing - no sound, only the objects")
+        for name in OBJECTS:
+            show(args.host, port, token, name, frames=4)
+            time.sleep(0.6)
+        print("done")
+        return 0
 
-    order = []
+    total = args.trials * len(OBJECTS)
+    print("teaching %d trials: each object once per round, "
+          "its own word plus a distractor" % total)
+
+    index = 0
     for _ in range(args.trials):
-        order.extend(["A", "B"])
+        for name in OBJECTS:
+            index += 1
+            show(args.host, port, token, name)
+            play(args.host, port, token, WORDS[name])          # the real word
+            time.sleep(0.15)
+            play(args.host, port, token, DISTRACTOR)           # distractor
+            time.sleep(0.25)
+            if index % 9 == 0:
+                print("  %d/%d" % (index, total))
+                sys.stdout.flush()
 
-    print("teaching: %d trials (%d per object) at %d Hz"
-          % (len(order), args.trials, rate))
-
-    for index, name in enumerate(order):
-        ok, buffer = cv2.imencode(".jpg", frame_for(name))
-        if not ok:
-            continue
-        # Three frames first, so the visual category is what is "in mind"
-        # when the sound arrives - the referent is what the eye was on.
-        for _ in range(3):
-            post(args.host, port, token, buffer.tobytes(), "image/jpeg", {})
-            time.sleep(0.12)
-
-        pcm, pcm_rate = sounds[name]
-        post(args.host, port, token, pcm, "audio/pcm",
-             {"X-Sample-Rate": str(pcm_rate), "X-Channels": "1"})
-        time.sleep(0.3)
-
-        if index % 6 == 5:
-            print("  %d/%d" % (index + 1, len(order)))
-            sys.stdout.flush()
-
-    print("done - now look at the panel's voice card, or /api/status words")
+    print("done - read /api/status -> words.scenes")
     return 0
 
 

@@ -228,11 +228,51 @@ class Words:
         return [[round(float(hz), 1), round(float(amp / total), 3)]
                 for hz, amp in zip(centres, template)]
 
+    def state(self):
+        """Everything learned, as plain JSON - word learning must survive a
+        restart, or every deploy wipes the vocabulary."""
+        return {
+            "templates": [[float(x) for x in row] for row in self.templates],
+            "pairs": [[unit, scene, count]
+                      for (unit, scene), count in self.pairs.items()],
+            "scenes": dict(self.scenes),
+            "units": {str(k): v for k, v in self.units.items()},
+            "seen": self.seen,
+        }
+
+    def load(self, state):
+        if not isinstance(state, dict):
+            return
+        try:
+            self.templates = [np.array(row, dtype=np.float64)
+                              for row in state.get("templates", [])]
+            self.pairs = collections.Counter({
+                (int(unit), scene): int(count)
+                for unit, scene, count in state.get("pairs", [])})
+            self.scenes = collections.Counter(state.get("scenes", {}))
+            self.units = collections.Counter(
+                {int(k): int(v) for k, v in state.get("units", {}).items()})
+            self.seen = int(state.get("seen", 0))
+        except (TypeError, ValueError):
+            self.templates, self.pairs = [], collections.Counter()
+
     def stats(self):
+        """
+        What it has heard, and what it thinks each scene is called.
+
+        `scenes` is the part that matters after a crossed design: for each
+        scene, the units ranked by lift. A word that arrived in every scene
+        sits near 1; the one that arrived only here sits above it.
+        """
+        scenes = {}
+        seen = sorted(self.scenes, key=self.scenes.get, reverse=True)[:6]
+        for scene in seen:
+            scenes[scene] = self.guess(scene, top=3)
         return {
             "units": len(self.templates),
             "associations": len(self.pairs),
             "auditions": self.seen,
             "best": self.guess(max(self.scenes, key=self.scenes.get))
             if self.scenes else [],
+            "scenes": scenes,
         }

@@ -122,7 +122,8 @@ class Voice:
         # before the same call can repeat.  A name is a call: saying "that
         # one" every five seconds while the same object sits there is the
         # smoke alarm again.
-        gap = P.VOICE_REPEAT_S if kind in ("tired", "bored", "name") \
+        gap = P.VOICE_REPEAT_S if (
+            kind in ("tired", "bored") or kind.startswith("name")) \
             else P.VOICE_GAP_S
         return now - self.last_spoken.get(kind, -1e9) >= gap
 
@@ -180,14 +181,18 @@ class Voice:
         lift, unit, _count = best[0]
         if lift < minimum_lift:
             return None
-        if not self._quiet_long_enough("name", now):
+        # One word per unit, five minutes apart - but different words may be
+        # said close together.  Naming three objects in a row is a
+        # conversation; repeating one name is a stuck record.
+        slot = "name:%d" % unit
+        if not self._quiet_long_enough(slot, now):
             return None
 
         partials = words.render(unit)
         if not partials:
             return None
 
-        self.last_spoken["name"] = now
+        self.last_spoken[slot] = now
         self.last_call = "name"
         self.last_call_at = now
         self.spoken_count += 1

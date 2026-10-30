@@ -49,9 +49,13 @@ from core.seeing import (
 # identified on the already sorted streams."  So a stream is hearing's
 # region, and the numbers below are its descriptor.
 #
-# D3 the cue that binds bands into one stream is temporal coherence:
-# Calcus 2024 L12 - "binding together coherent acoustic (spectral, spatial,
-# and/or temporal) features into streams".
+# D3 the cue that binds bands into one stream is spectral distance *and*
+# temporal coherence.  Calcus 2024 L12 - "binding together coherent acoustic
+# (spectral, spatial, and/or temporal) features into streams"; Shamma et al.
+# 2011 and Teki et al. 2013 define the temporal half as the joint modulation
+# of concurrent components, and Polver et al. 2026 shows newborns segregate
+# on it.  Both are implemented now; spatial cues are not, because this ear
+# has one channel.
 #
 # D7 four descriptors, not nineteen, and the reason is Burns 2019 L37's own
 # redundancy rule - 19 objective measures cut to 7 by dropping one of any
@@ -125,6 +129,19 @@ VOICED_MIN = 0.5
 #               of the scale (Gu 2026 gives the direction, not the units).
 ONSET_RISE = 1.25
 ONSET_RATE_TOP = 10.0
+
+# OPEN-22 D3, completed 2026-10-31.  Temporal coherence: bands whose
+# envelopes rise and fall together belong to one stream even when they are
+# not neighbours (Shamma et al. 2011; Teki et al. 2013 - "the dynamic
+# co-modulation of sounds"; Polver et al. 2026 shows newborns segregate on
+# exactly this cue).  A band that barely modulates carries no coherence to
+# share, and is left to the frequency-distance rule instead.
+# # ASSUMPTION: the two cuts.  No paper gives a correlation coefficient for
+#               a 24-band robot ear; 0.6 is "most of the slow shape agrees",
+#               and 5% modulation is the floor below which an envelope is
+#               flat enough that its correlation is noise.
+COHERENCE_MIN = 0.6
+MIN_MODULATION = 0.05
 
 # D7 revised 2026-10-30, then OPEN-24 the same day: centroid, flatness,
 # level, attack, F1, F2, flux, onset rate, harmonicity, F0, voiced.  The
@@ -586,24 +603,28 @@ class HearingSystem:
     @staticmethod
     def _segregate(bands, min_share):
         """
-        Which bands belong to which stream: the bands carrying enough of the
-        mixture, grouped by sitting next to each other.
+        Which bands belong to which stream.
 
-        The half of D3 this implements is Calcus 2024 L9 - "the larger the
-        frequency distance between A and B, the more likely participants are
-        to experience stream segregation".  A run of neighbouring bands with
-        energy in them is one stream; a stretch carrying nothing is a
-        frequency distance, and therefore two.
+        Two cues, in the order the literature puts them:
 
-        The other half of D3, temporal coherence (Calcus 2024 L12), is NOT
-        implemented, and the reason is measured rather than principled: on
-        steady sounds the band envelopes are flat, so a correlation between
-        them is answered by where the analysis window happened to land
-        rather than by anything in the scene - two unrelated steady tones
-        came out correlated.  Cutting that off needs a number the literature
-        does not give, so the cue that does not need one is used instead.
-        Recorded as a deviation in articles/2026-10-28-hearing-design.md.
+        * **frequency distance** (Calcus 2024 L9 - "the larger the frequency
+          distance between A and B, the more likely participants are to
+          experience stream segregation"): a run of neighbouring active
+          bands is a stream, and a stretch carrying nothing splits it.
+        * **temporal coherence** (Shamma et al. 2011; Teki et al. 2013;
+          Polver et al. 2026 - newborns segregate on it): bands whose
+          envelopes rise and fall together are one sound even when they are
+          not neighbours.  Harmonic stacks are the common case - a voice's
+          fundamental and its partials sit far apart in frequency but move
+          together.
+
+        A band that barely modulates contributes no coherence, so it is left
+        to the frequency rule: that is the 2026-10-28 failure kept in mind -
+        on steady tones the correlation was answered by where the analysis
+        window landed, not by the scene.
         """
+        import numpy as np
+
         mean_power = bands.mean(axis=0)
         total = float(mean_power.sum())
         if total <= 0.0:
@@ -612,13 +633,45 @@ class HearingSystem:
         active = [index for index, value in enumerate(mean_power)
                   if value / total >= min_share]
 
-        streams = []
+        groups = []
         for index in active:
-            if streams and index == streams[-1][-1] + 1:
-                streams[-1].append(index)
+            if groups and index == groups[-1][-1] + 1:
+                groups[-1].append(index)
             else:
-                streams.append([index])
-        return [tuple(group) for group in streams]
+                groups.append([index])
+
+        # Envelopes, z-scored, and only where there is something to modulate.
+        envelopes = {}
+        for index in active:
+            envelope = bands[:, index].astype(float)
+            mean = float(envelope.mean())
+            if mean <= 0.0:
+                continue
+            centred = envelope - mean
+            scale = float(centred.std())
+            if scale < MIN_MODULATION * mean:
+                continue
+            envelopes[index] = centred / scale
+
+        # Merge groups whose bands move together.  Repeat until a pass makes
+        # no change, because merging A-B and B-C must also join A-C.
+        merged = True
+        while merged and len(groups) > 1:
+            merged = False
+            for left in range(len(groups)):
+                if merged:
+                    break
+                for right in range(left + 1, len(groups)):
+                    pairs = [float(np.corrcoef(envelopes[a], envelopes[b])[0, 1])
+                             for a in groups[left] if a in envelopes
+                             for b in groups[right] if b in envelopes]
+                    if pairs and float(np.mean(pairs)) >= COHERENCE_MIN:
+                        groups[left] = sorted(groups[left] + groups[right])
+                        del groups[right]
+                        merged = True
+                        break
+
+        return [tuple(group) for group in groups]
 
     def _describe_stream(self, bands, stream, sample_rate, formant_pair, part):
         """

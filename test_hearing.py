@@ -146,6 +146,53 @@ def test_a_single_tone_has_no_key(tmp_path):
     assert stats["key"] is None
 
 
+def _am(*parts, seconds=0.5, rate=44100, amplitude=20000):
+    """Tone pairs amplitude-modulated at the given rates (Hz)."""
+    import numpy as np
+    t = np.arange(int(rate * seconds)) / float(rate)
+    out = np.zeros(len(t))
+    for frequency, mod_rate in parts:
+        out += (1.0 + 0.8 * np.sin(2.0 * np.pi * mod_rate * t)) * \
+            np.sin(2.0 * np.pi * frequency * t)
+    peak = float(np.abs(out).max())
+    if peak > 0:
+        out = out / peak * amplitude
+    return out.astype("<i2")
+
+
+@needs_numpy
+def test_bands_that_rise_and_fall_together_are_one_stream(tmp_path):
+    """
+    D3 completed 2026-10-31: temporal coherence binds non-adjacent bands
+    (Shamma 2011; Teki 2013; Polver 2026 - newborns do it).  Two far-apart
+    tones modulated together are one sound, not two.
+    """
+    hearing = HearingSystem(str(tmp_path))
+
+    heard = hearing.hear_samples(_am((440.0, 5.0), (3000.0, 5.0)), 44100)
+
+    assert heard["streams"] == 1
+
+
+@needs_numpy
+def test_bands_that_move_independently_stay_apart(tmp_path):
+    hearing = HearingSystem(str(tmp_path))
+
+    heard = hearing.hear_samples(_am((440.0, 5.0), (3000.0, 9.0)), 44100)
+
+    assert heard["streams"] >= 2
+
+
+@needs_numpy
+def test_steady_tones_are_not_joined_by_coherence(tmp_path):
+    """The 2026-10-28 failure: flat envelopes carry no coherence."""
+    hearing = HearingSystem(str(tmp_path))
+
+    heard = hearing.hear_samples(_tone((440.0, 1.0), (3000.0, 1.0)), 44100)
+
+    assert heard["streams"] >= 2
+
+
 @needs_numpy
 def test_a_tone_is_voiced_and_noise_is_not(tmp_path):
     """

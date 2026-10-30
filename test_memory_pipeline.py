@@ -29,7 +29,6 @@ from core import parameters as P
 from core.episodes import LongTermEpisodes
 from core.hearing import HearingSystem
 from core.seeing import SeeingSystem
-from core.human_like import HumanLikeSystem
 from core.pure_learning import PureLearningSystem
 from core.sensory import SensorySystem
 
@@ -722,39 +721,6 @@ def test_seeing_forget_pass_really_deletes(tmp_path):
     # DATA-5: even a file written before the field was removed comes back
     # without it, because it is stripped on the way in.
     assert "memory_strength" not in next(iter(reloaded.known_objects.values()))
-
-
-def test_human_like_keeps_state_but_holds_no_memories(tmp_path):
-    """OPEN-19 (author 2026-09-30: delete the memory subsystem as a whole)."""
-    h = HumanLikeSystem(str(tmp_path))
-
-    # the four members of a memory subsystem are gone, not just empty
-    assert not hasattr(h, "interaction_memories")
-    assert not hasattr(h, "long_term_memories")
-    assert not hasattr(h, "forget_pass")
-    assert not hasattr(h, "sleep_like_consolidation")
-
-    # ...while state a brain does have still works and still persists
-    h.process_input("hello there", "world")
-    reloaded = HumanLikeSystem(str(tmp_path))
-    assert reloaded.personality == h.personality
-    assert reloaded.emotions["happy"].intensity == h.emotions["happy"].intensity
-    assert reloaded.social_context["conversation_count"] == 1
-
-
-def test_human_state_file_carries_no_parameter_fields(tmp_path):
-    """DATA-5: after a save, no `strength` / `importance` may be on disk."""
-    h = HumanLikeSystem(str(tmp_path))
-    h.process_input("hi", "world")
-
-    path = os.path.join(str(tmp_path), "human_state.json")
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-
-    assert "interaction_memories" not in text
-    assert "long_term_memories" not in text
-    assert "emotional_impact" not in text
-    assert '"replay_count"' not in text
 
 
 def test_pure_learning_forgets_by_the_curve_not_by_a_score(tmp_path):

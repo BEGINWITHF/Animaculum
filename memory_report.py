@@ -247,28 +247,6 @@ def show_hearing():
               + ", ".join(stale))
 
 
-def show_human():
-    state = load(f"{DATA}/pure/human/human_state.json")
-    head("HUMAN   (state: mood, personality, preferences - holds no memories)")
-    if not state:
-        print("  no state yet")
-        return
-    context = state.get("social_context", {})
-    print(f"mood {state.get('mood', '?')}  "
-          f"mood energy {state.get('mood_energy', 0):.2f}  "
-          f"energy {state.get('energy_level', 0):.2f}  "
-          f"trust {context.get('trust_level', 0)}")
-    print(f"{context.get('conversation_count', 0)} interactions")
-    # OPEN-19: this store used to keep its own `interaction_memories` /
-    # `long_term_memories` alongside the pipeline's three layers.  The author
-    # had it cut (DATA-5, IO-2, OPEN-10, OPEN-15), so a file that still shows
-    # them has simply not been rewritten yet - the next save drops them.
-    leftovers = [k for k in ("interaction_memories", "long_term_memories")
-                 if state.get(k)]
-    if leftovers:
-        print(f"  legacy keys awaiting the next save: {', '.join(leftovers)}")
-
-
 def show_learning():
     state = load(f"{DATA}/pure/learning_state.json")
     head("LEARNING   (long term: patterns learned)")
@@ -365,7 +343,6 @@ def main():
     show_pipeline()
     show_seeing()
     show_hearing()
-    show_human()
     show_learning()
     show_sensory()
     show_ledger()

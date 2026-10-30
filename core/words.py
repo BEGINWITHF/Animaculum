@@ -80,6 +80,13 @@ MIN_SPREAD = 0.05
 # between-vowel one from 0.062 to 0.084.  Peterson & Barney 1952 is why the
 # formants get to dominate at all - they are what places a vowel.
 FORMANT_WEIGHT = 10.0
+# CAP-11 stage 3: hearing one's own voice back.  The window and the two
+# numbers are ours; the mechanism is DIVA's (Guenther: feedforward plus
+# auditory feedback, the feedback keeping the map calibrated).
+# # ASSUMPTION: 15% formant distance is still "my voice"; 0.1 is the same
+#               learning rate the hearing ledger drifts with.
+SELF_TOLERANCE = 0.15
+SELF_FEEDBACK_GAIN = 0.10
 
 
 def _frames(samples, rate):
@@ -207,6 +214,8 @@ class Words:
         self.scenes = collections.Counter()  # scene -> count
         self.units = collections.Counter()   # unit -> count
         self.seen = 0
+        self.feedback_count = 0              # own voice heard back
+        self._expected = None                # (f1, f2, at, window)
 
     def _unit_for(self, vector):
         """
@@ -270,6 +279,62 @@ class Words:
         self.spreads[index] = (self.spreads[index] * count + distance) / (
             count + 1)
 
+    def expect_self(self, f1, f2, now=None, window=2.0):
+        """
+        The mouth just said something; the ear may hear it back.
+
+        CAP-11 stage 3, the feedback half of DIVA (Guenther): speech learning
+        is feedforward plus auditory feedback, and the feedback is what keeps
+        the feedforward map calibrated.  The bot's own sound comes back
+        through the room (the phone's mic, or the panel's), and if the
+        formants are close to what was emitted, the template is nudged toward
+        what was actually heard - the same drift rule as any other match.
+
+        `window` is how long the sound is still "mine"; # ASSUMPTION: two
+        seconds, because the command has a 60 s TTL but a voice in a room is
+        gone in about that long.
+        """
+        now = time.time() if now is None else now
+        self._expected = (float(f1), float(f2), float(now), float(window))
+
+    def _self_heard(self, vector, now):
+        """
+        If this unit is the bot's own voice, nudge it and return True.
+
+        "Own voice" is formant proximity, not a label: the sound must arrive
+        inside the window and within SELF_TOLERANCE of the emitted pair.
+        """
+        expected = getattr(self, "_expected", None)
+        if expected is None or vector is None:
+            return False
+        f1, f2, at, window = expected
+        if now - at > window:
+            self._expected = None
+            return False
+        heard_f1 = formants.hz_from_fraction(float(vector[8]))
+        heard_f2 = formants.hz_from_fraction(float(vector[9]))
+        if (abs(heard_f1 - f1) / max(f1, 1.0) > SELF_TOLERANCE
+                or abs(heard_f2 - f2) / max(f2, 1.0) > SELF_TOLERANCE):
+            return False
+        # It is mine: drift the unit toward what actually came out.  The
+        # nearest existing unit, never a new one - the mouth is trying to say
+        # something it already knows, and a self-hearing must not invent a
+        # word.
+        best, best_sim = None, -1.0
+        for index, template in enumerate(self.templates):
+            value = similarity(vector, template)
+            if value > best_sim:
+                best, best_sim = index, value
+        if best is None:
+            return False
+        self.templates[best] = ((1.0 - SELF_FEEDBACK_GAIN)
+                                * self.templates[best]
+                                + SELF_FEEDBACK_GAIN * vector)
+        self._expected = None
+        self.feedback_count += 1
+        self.last_heard[best] = now
+        return True
+
     def observe(self, samples, rate, scene, now=None):
         """
         One stretch of audio, and the scene it happened in.
@@ -292,6 +357,10 @@ class Words:
         for start, end in units_in(samples, rate):
             vector = profile(samples[start:end], rate)
             if vector is None:
+                continue
+            if self._self_heard(vector, now):
+                # My own voice is not a word from the world: it calibrates
+                # the template and does not get filed as an observation.
                 continue
             unit = self._unit_for(vector)
             key = scene or "?"
@@ -480,6 +549,7 @@ class Words:
             "units": len(self.templates),
             "associations": len(self.pairs),
             "auditions": self.seen,
+            "feedback": self.feedback_count,
             "best": self.guess(max(self.scenes, key=self.scenes.get))
             if self.scenes else [],
             "scenes": scenes,

@@ -693,6 +693,12 @@ def main(host_only=False):
                 call = voice.name(senses.words, scene, time.time(), body)
             if call is not None and uplink is not None:
                 uplink.queue_command(call)
+                # CAP-11 stage 3: remember what the mouth just said, so the
+                # ear can recognise it coming back and calibrate the template
+                # (DIVA's feedback half).
+                if call.get("cmd") == "say" and call.get("f1"):
+                    senses.words.expect_self(call["f1"], call["f2"],
+                                             time.time())
                 # .get, not [.  A command without a reason took the whole
                 # process down on 2026-10-30: one missing key in a print
                 # statement, restarted by the supervisor, a whole teaching

@@ -6,7 +6,6 @@ No text input, no text output - like a real human baby
 import json
 import os
 from datetime import datetime
-from core.human_like import HumanLikeSystem
 from core import parameters as P
 from core.parameters import FORGET_THRESHOLD, accessibility
 
@@ -49,8 +48,9 @@ class PureLearningSystem:
               vocabulary neither can even be constructed
         yes   sequential pattern learning - people do pick up what follows
               what, from experience rather than from a list
-        yes   emotion, personality, preference and social state - HumanLike
-              System, already stripped of its text store by OPEN-19
+        no    emotion, personality and mood - HumanLikeSystem was deleted on
+              2026-10-31: it had no paper behind it and duplicated the body
+              (OPEN-23) and the emotion read-out (OPEN-24), which do
 
     `core/pure_network.py` is gone with them rather than kept empty: nothing
     referenced it, and a network belongs to the day STEP-2 has perception to
@@ -61,8 +61,11 @@ class PureLearningSystem:
         self.data_dir = data_dir
         os.makedirs(data_dir, exist_ok=True)
 
-        # Human-like system
-        self.human = HumanLikeSystem(data_dir=os.path.join(data_dir, "human"))
+        # 2026-10-31: the HumanLikeSystem that used to sit here is gone.
+        # It kept a mood and a personality with no paper behind them, next to
+        # a body (OPEN-23) and an emotion read-out (OPEN-24) that both do -
+        # two answers to "how does it feel", one of them unsourced.  OPEN-9:
+        # a duplicate with no caller of its own goes.
 
         # No sensors of its own: seeing and hearing belong to SensorySystem,
         # which is the store the memory pipeline registers. A second copy here
@@ -201,7 +204,6 @@ class PureLearningSystem:
         """Get learning statistics"""
         return {
             "patterns_learned": len(self.patterns),
-            "human_like": self.human.get_stats()
         }
 
     # ------------------------------------------------------------------

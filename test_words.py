@@ -233,6 +233,37 @@ def test_hearing_it_again_starts_the_clock_over():
     assert len(words.templates) == 1
 
 
+def test_hearing_my_own_voice_calibrates_the_template():
+    """
+    CAP-11 stage 3: the feedback half of DIVA.  The bot says a unit, the room
+    gives it back slightly different, and the template drifts toward what
+    actually came out - without that sound becoming an observation.
+    """
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    before = words.templates[0].copy()
+    words.expect_self(500, 1500, now=0.0)
+
+    units = words.observe(vowel(540, 1620), RATE, "cup", now=1.0)
+
+    assert units == []                      # my voice is not news
+    assert words.feedback_count == 1
+    assert not np.allclose(words.templates[0], before)
+
+
+def test_a_foreign_sound_does_not_count_as_my_voice():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    before = words.templates[0].copy()
+    words.expect_self(500, 1500, now=0.0)
+
+    units = words.observe(vowel(300, 800), RATE, "cup", now=1.0)
+
+    assert units
+    assert words.feedback_count == 0
+    assert np.allclose(words.templates[0], before)
+
+
 def test_a_vocabulary_from_before_the_formant_change_is_dropped(capsys):
     """
     Format 1 stored F1/F2 as ratios of 8000 Hz; format 2 stores them on the

@@ -232,6 +232,12 @@ def sense_once(camera, mic):
                 if entry is None:
                     # Same rule as the eye above (PIPE-4, IO-6).
                     senses.hearing.undo_last()
+                elif getattr(senses, "words", None) is not None:
+                    # CAP-11: learn words only from what was memorised.
+                    scene = "|".join(sorted(set(
+                        senses.seeing.last_induction or [])))
+                    senses.words.observe(sound.get("data"),
+                                         getattr(mic, "rate", 44100), scene)
                 brain.learn_from(entry, senses.hearing.last_induction,
                                  surprise=pipeline.last_error)
 

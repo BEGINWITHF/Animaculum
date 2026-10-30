@@ -146,6 +146,48 @@ def test_a_spoken_name_looks_like_a_call():
     assert "call" in call
 
 
+def test_a_sound_the_gate_rejected_teaches_no_words(tmp_path):
+    """
+    PIPE-4, one layer up: a sleeping bot must not grow a vocabulary.  Word
+    observation used to run before the gate, so nights quietly taught it.
+    """
+    from core.host_ingest import HostIngest
+    from core.memory_pipeline import MemoryPipeline
+    from core.sensory import SensorySystem
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"))
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+    pipeline.asleep = True
+
+    pcm, rate = _pcm(440, amp=8000)
+    ingest("sound", pcm, {"device": "mic", "sample_rate": rate})
+
+    assert senses.words.seen == 0
+    assert not senses.words.templates
+
+
+def test_a_sound_that_was_memorised_teaches_a_word(tmp_path):
+    from core.host_ingest import HostIngest
+    from core.memory_pipeline import MemoryPipeline
+    from core.sensory import SensorySystem
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"))
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+
+    pcm, rate = _pcm(440)
+    answer = ingest("sound", pcm, {"device": "mic", "sample_rate": rate})
+
+    assert answer["recorded"] is True
+    assert senses.words.seen == 1
+
+
+def _pcm(hz, ms=400, rate=16000, amp=16000):
+    t = np.arange(int(rate * ms / 1000)) / float(rate)
+    return ((np.sin(2 * np.pi * hz * t) * amp).astype("<i2").tobytes()), rate
+
+
 def test_the_vocabulary_survives_a_restart():
     """A vocabulary that vanishes on every deploy is not a vocabulary."""
     words = Words()

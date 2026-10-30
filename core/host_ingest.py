@@ -201,7 +201,23 @@ class HostIngest:
         if entry is None:
             # Same rule as the eye above: no memory, no category.
             self.senses.hearing.undo_last()
+        else:
+            # CAP-11: words are learned from what was *memorised*, not from
+            # everything that arrived.  Putting this before the gate made the
+            # vocabulary grow while the bot was asleep - the same PIPE-4
+            # leak the categories had, one layer up.
+            self._observe_words(samples, rate)
         if self.learn is not None:
             self.learn(entry, self.senses.hearing.last_induction,
                        surprise=self.pipeline.last_error)
         return {"channel": "sound", "recorded": entry is not None}
+
+    def _observe_words(self, samples, rate):
+        words = getattr(self.senses, "words", None)
+        if words is None:
+            return
+        scene = "|".join(sorted(set(self.senses.seeing.last_induction or [])))
+        try:
+            words.observe(samples, rate, scene)
+        except Exception:                   # noqa: BLE001 - never kill the host
+            pass

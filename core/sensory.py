@@ -112,15 +112,6 @@ class SensorySystem:
         self.sensory_load = min(1.0, self.sensory_load + 0.1)
         self.awareness_level = min(1.0, self.awareness_level + 0.05)
         self._save_state()
-
-        # CAP-11 stage one: cut what was heard into units, and note which
-        # visual categories were in mind.  The referent is what the eye was
-        # looking at a moment ago, not a label somebody typed - that is the
-        # whole point of learning words the way an infant does.
-        if self.words is not None:
-            scene = "|".join(sorted(set(self.seeing.last_induction or [])))
-            self.words.observe(samples, sample_rate, scene, now)
-
         return result
 
     def rest(self):

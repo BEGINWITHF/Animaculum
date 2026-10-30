@@ -473,6 +473,17 @@ class Operator:
         STOP_EVENT.set()
         return {"ok": True, "stopping": True}
 
+    def restart(self):
+        """
+        Save, leave, and let the supervisor start a fresh process.
+
+        Nothing here can exec a new process safely - the parent batch file
+        already does that, five seconds after this one exits.
+        """
+        print("\n[control] restart requested - saving and leaving")
+        STOP_EVENT.set()
+        return {"ok": True, "restarting": True}
+
 
 def start_control(operator):
     """
@@ -494,7 +505,7 @@ def start_control(operator):
 
     server = control_panel.ControlServer(
         operator.status, operator.wake, operator.stop,
-        params=operator.set_params,
+        params=operator.set_params, restart=operator.restart,
         bind=cfg["bind"], port=cfg["port"], token=cfg["token"],
     )
     try:

@@ -160,6 +160,33 @@ def test_stop_answers_before_it_stops(panel):
     assert calls["stop"] == 1
 
 
+def test_restart_answers_before_it_leaves():
+    """The supervisor brings it back; the process only has to leave cleanly."""
+    called = {"restart": 0}
+
+    def restart():
+        called["restart"] += 1
+        return {"ok": True, "restarting": True}
+
+    from core.control import RESTART_PATH, ControlServer
+    server = ControlServer(lambda: {}, lambda: {}, lambda: {},
+                           restart=restart, bind="127.0.0.1", port=0,
+                           token=TOKEN)
+    host, port = server.start()
+    try:
+        code, body = request("http://127.0.0.1:%d%s" % (port, RESTART_PATH),
+                             method="POST", token=TOKEN)
+        assert code == 200
+        assert json.loads(body)["restarting"] is True
+
+        deadline = time.time() + 3
+        while called["restart"] == 0 and time.time() < deadline:
+            time.sleep(0.02)
+        assert called["restart"] == 1
+    finally:
+        server.stop()
+
+
 def test_an_unknown_path_is_not_a_gateway(panel):
     base, _ = panel
     code, _ = request(base + "/api/reboot", method="POST", token=TOKEN)

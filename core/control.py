@@ -59,6 +59,7 @@ PANEL_PATH = "/"
 STATUS_PATH = "/api/status"
 WAKE_PATH = "/api/wake"
 STOP_PATH = "/api/stop"
+RESTART_PATH = "/api/restart"
 PARAMS_PATH = "/api/params"
 
 DEFAULTS = {
@@ -337,6 +338,7 @@ PANEL_HTML = """<!doctype html>
   <div class="card span12">
     <h2 data-i18n="actions">actions</h2>
     <button onclick="act('/api/wake','wake')" data-i18n="btn.wake">Wake</button>
+    <button onclick="act('/api/restart','restart')" data-i18n="btn.restart">Restart</button>
     <button class="warn" onclick="shutdown()" data-i18n="btn.stop">Stop</button>
     <span class="muted" id="actionNote"></span>
   </div>
@@ -383,7 +385,7 @@ const I18N = {
     "knob.fatigue": "疲劳影响", "knob.tired": "何时叫累",
     "knob.recent": "近期容量",
     "knobs.hint": "主机参数下一次观测即生效；设备参数会转发给手机，下次轮询生效（分辨率需重新 Start）。",
-    "actions": "操作", "btn.wake": "唤醒", "btn.stop": "停止",
+    "actions": "操作", "btn.wake": "唤醒", "btn.restart": "重启", "btn.stop": "停止",
     "raw": "原始状态", "token.ph": "控制令牌",
     "token.save": "记住",
     "state.awake": "清醒", "state.asleep": "睡着",
@@ -424,7 +426,7 @@ const I18N = {
     "knob.fatigue": "fatigue gate", "knob.tired": "tired at",
     "knob.recent": "recent capacity",
     "knobs.hint": "host knobs apply on the next observation; device knobs are forwarded to the phone and apply on its next poll (frame size needs a restart).",
-    "actions": "actions", "btn.wake": "Wake", "btn.stop": "Stop",
+    "actions": "actions", "btn.wake": "Wake", "btn.restart": "Restart", "btn.stop": "Stop",
     "raw": "raw status", "token.ph": "control token",
     "token.save": "Remember",
     "state.awake": "awake", "state.asleep": "asleep",
@@ -752,7 +754,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
-        if path not in (WAKE_PATH, STOP_PATH, PARAMS_PATH):
+        if path not in (WAKE_PATH, STOP_PATH, PARAMS_PATH, RESTART_PATH):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._bearer_ok():
             return self._send(401, {"ok": False, "error": "unauthorised"})
@@ -767,6 +769,11 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.server.control_wake())
             if path == STOP_PATH:
                 return self._send(200, self.server.control_stop())
+            if path == RESTART_PATH:
+                # Same mechanism as Stop: the supervisor (run_host.bat) brings
+                # it back in five seconds.  Saying "restart" instead of "stop"
+                # is for the operator, not for the process.
+                return self._send(200, self.server.control_restart())
 
             # CAP-10: the operator changes a parameter while it runs.
             if self.server.control_params is None:
@@ -799,7 +806,7 @@ class ControlServer:
     connection dying under them.
     """
 
-    def __init__(self, status, wake, stop, params=None, bind="0.0.0.0",
+    def __init__(self, status, wake, stop, params=None, restart=None, bind="0.0.0.0",
                  port=8766, token=""):
         for name, fn in (("status", status), ("wake", wake), ("stop", stop)):
             if not callable(fn):
@@ -814,6 +821,7 @@ class ControlServer:
         # Optional so that a caller without live parameters (the tests) still
         # works; without it, /api/params answers 404.
         self._params = params
+        self._restart = restart or stop
         self.bind = str(bind)
         self.port = int(port)
         self.token = str(token)
@@ -841,6 +849,7 @@ class ControlServer:
         httpd.control_token = self.token
         httpd.control_wake = self._wake
         httpd.control_stop = self._stop_after_response
+        httpd.control_restart = self._restart_after_response
         self._httpd = httpd
         self._thread = threading.Thread(
             target=lambda: httpd.serve_forever(poll_interval=0.05),
@@ -853,6 +862,19 @@ class ControlServer:
         threading.Thread(target=self._stop, name="control-stop",
                          daemon=True).start()
         return {"ok": True, "stopping": True}
+
+    def _restart_after_response(self):
+        """
+        Answer first, then leave so the supervisor can start a fresh process.
+
+        A restart is not a special power: the process cannot replace itself
+        from inside, so it exits and whatever keeps it alive (run_host.bat on
+        the server) brings it back.  Saying "restarting" is honest only
+        because that supervisor exists.
+        """
+        threading.Thread(target=self._restart, name="control-restart",
+                         daemon=True).start()
+        return {"ok": True, "restarting": True}
 
     def stop(self):
         httpd = self._httpd

@@ -70,6 +70,9 @@ def register_stores(pipeline, senses, brain):
     )
     pipeline.register("learning", forget=brain.forget_pass)
     pipeline.register("sensory", forget=senses.forget_pass)
+    # 2026-10-31: the vocabulary forgets like everything else.  A word that
+    # has not been heard for months goes; hearing it again rehearses it.
+    pipeline.register("words", forget=senses.words.forget_pass)
 
 class MicrophoneInput:
     """Handles microphone input for hearing"""

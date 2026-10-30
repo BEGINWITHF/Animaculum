@@ -118,7 +118,13 @@ LONG_TERM_BUDGET = 20000
 #         curve above; see parameter-values section 3.
 # SWAP:   any published recall-accuracy floor; only sleep() reads it.
 FORGET_THRESHOLD = 0.08
-
+# How many word units the vocabulary is sized for.  Not a hard cap: it only
+# enters the same soft-capacity load term as every other layer, so a large
+# vocabulary ages its words faster instead of refusing new ones.  20,000 is
+# the low end of an adult receptive vocabulary, which is the nearest thing to
+# a measured number a lexicon has.
+# # ASSUMPTION: 20,000 as the load denominator; the curve itself is sourced.
+WORD_CAPACITY = 20000
 # Salience needed for sleep to replay an entry.
 # SOURCE: OPEN-15 evidence - Rasch & Born (2013) require consolidation to be
 #         selective (otherwise "system overflow"); the numeric cut is ours.

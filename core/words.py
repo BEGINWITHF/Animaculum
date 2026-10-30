@@ -38,6 +38,7 @@ import time
 import numpy as np
 
 from core import formants
+from core import parameters as P
 
 # # ASSUMPTION: segmentation parameters.  No paper gives these for a robot;
 # they are the usual values for syllable-sized energy bursts in speech.
@@ -201,6 +202,7 @@ class Words:
     def __init__(self):
         self.templates = []                  # [np.ndarray]
         self.spreads = []                    # [float] how varied each has been
+        self.last_heard = {}                 # unit -> wall clock, for forgetting
         self.pairs = collections.Counter()   # (unit, scene) -> count
         self.scenes = collections.Counter()  # scene -> count
         self.units = collections.Counter()   # unit -> count
@@ -272,11 +274,16 @@ class Words:
         """
         One stretch of audio, and the scene it happened in.
 
+        `now` is the clock the unit's last hearing is stamped with; it is a
+        parameter for the same reason vision's is - anything that has to be
+        tested has to be able to drive the clock.
+
         Returns the units found, which is what a caller needs to log and a
         test needs to assert on.
         """
         if samples is None:
             return []
+        now = time.time() if now is None else now
         samples = np.asarray(samples)
         if samples.dtype != np.int16:
             samples = samples.astype(np.int16)
@@ -291,6 +298,10 @@ class Words:
             self.pairs[(unit, key)] += 1
             self.scenes[key] += 1
             self.units[unit] += 1
+            # A word heard again is rehearsed: the forgetting curve counts
+            # from the last time it was heard, which is the same rule the
+            # memory pipeline uses for episodes.
+            self.last_heard[unit] = now
             found.append(unit)
 
         self.seen += 1
@@ -342,6 +353,52 @@ class Words:
             return None
         return {"f1": round(f1), "f2": round(f2)}
 
+    def forget_pass(self, now=None, capacity=None, threshold=None):
+        """
+        Drop the words that have not been heard for long enough.
+
+        The curve is the same one the memory pipeline uses (Murre & Dros;
+        `parameters.accessibility`), and "heard again" is a rehearsal: the
+        clock runs from the last time the unit arrived, not from when it was
+        first built.  A vocabulary that only ever grows is not a person's -
+        a word nobody has said for months goes.
+
+        Returns how many units were dropped.  Called at sleep, like every
+        other store's forget hook.
+        """
+        now = time.time() if now is None else now
+        capacity = float(capacity if capacity is not None
+                         else P.WORD_CAPACITY)
+        threshold = (P.FORGET_THRESHOLD if threshold is None
+                     else float(threshold))
+        if not self.templates:
+            return 0
+
+        before = len(self.templates)
+        load = len(self.templates) / max(1.0, capacity)
+        keep = []
+        for index in range(len(self.templates)):
+            last = float(self.last_heard.get(index, now))
+            if P.accessibility(now - last, load) >= threshold:
+                keep.append(index)
+        if len(keep) == len(self.templates):
+            return 0
+
+        mapping = {old: new for new, old in enumerate(keep)}
+        self.templates = [self.templates[index] for index in keep]
+        self.spreads = [self.spreads[index] if index < len(self.spreads)
+                        else 0.0 for index in keep]
+        self.last_heard = {mapping[index]: self.last_heard[index]
+                           for index in keep if index in self.last_heard}
+        self.units = collections.Counter(
+            {mapping[unit]: count for unit, count in self.units.items()
+             if unit in mapping})
+        self.pairs = collections.Counter(
+            {(mapping[unit], scene): count
+             for (unit, scene), count in self.pairs.items()
+             if unit in mapping})
+        return before - len(keep)
+
     def state(self):
         """Everything learned, as plain JSON - word learning must survive a
         restart, or every deploy wipes the vocabulary.
@@ -355,6 +412,8 @@ class Words:
             "format": 2,
             "templates": [[float(x) for x in row] for row in self.templates],
             "spreads": [float(x) for x in self.spreads],
+            "last_heard": {str(k): float(v)
+                           for k, v in self.last_heard.items()},
             "pairs": [[unit, scene, count]
                       for (unit, scene), count in self.pairs.items()],
             "scenes": dict(self.scenes),
@@ -376,6 +435,7 @@ class Words:
                 self.scenes, self.units = (collections.Counter(),
                                            collections.Counter())
                 self.spreads = []
+                self.last_heard = {}
                 self.seen = 0
                 return
             self.templates = [np.array(row, dtype=np.float64)
@@ -383,6 +443,15 @@ class Words:
             self.spreads = [float(x) for x in state.get("spreads", [])]
             while len(self.spreads) < len(self.templates):
                 self.spreads.append(0.0)
+            self.last_heard = {
+                int(key): float(value)
+                for key, value in (state.get("last_heard") or {}).items()}
+            # A vocabulary written before 2026-10-31 has no stamps; those
+            # units are treated as heard now rather than as ancient, because
+            # "we did not record when" is not evidence that it was long ago.
+            now = time.time()
+            for index in range(len(self.templates)):
+                self.last_heard.setdefault(index, now)
             self.pairs = collections.Counter({
                 (int(unit), scene): int(count)
                 for unit, scene, count in state.get("pairs", [])})
@@ -393,6 +462,7 @@ class Words:
         except (TypeError, ValueError):
             self.templates, self.pairs = [], collections.Counter()
             self.spreads = []
+            self.last_heard = {}
 
     def stats(self):
         """

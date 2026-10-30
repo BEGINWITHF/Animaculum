@@ -206,6 +206,33 @@ def test_the_vocabulary_survives_a_restart():
     assert restored.seen == words.seen
 
 
+def test_a_word_not_heard_for_months_is_forgotten():
+    """
+    2026-10-31: a vocabulary that only grows is not a person's.  The curve is
+    the memory pipeline's own (Murre & Dros, FORGET_THRESHOLD 0.08, ~112 days
+    at no load); hearing it again rehearses it.
+    """
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup", now=0.0)
+    words.observe(vowel(300, 800), RATE, "table", now=200 * 86400.0)
+
+    dropped = words.forget_pass(now=200 * 86400.0)
+
+    assert dropped == 1
+    assert len(words.templates) == 1
+    # The survivor is reindexed, and its association came with it.
+    assert words.pairs[(0, "table")] == 1
+
+
+def test_hearing_it_again_starts_the_clock_over():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup", now=0.0)
+    words.observe(vowel(500, 1500), RATE, "cup", now=100 * 86400.0)
+
+    assert words.forget_pass(now=150 * 86400.0) == 0
+    assert len(words.templates) == 1
+
+
 def test_a_vocabulary_from_before_the_formant_change_is_dropped(capsys):
     """
     Format 1 stored F1/F2 as ratios of 8000 Hz; format 2 stores them on the

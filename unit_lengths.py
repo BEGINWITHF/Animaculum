@@ -22,10 +22,26 @@ What the four minutes of film dialogue showed (2026-10-31):
 So raising the cap to 600 recovers 24 of 505 runs (+10%) and files everything
 above it - a fifth of the runs, half the clip's duration - as one one-second
 "word", which is worse than dropping it.  The failure is the fixed relative
-floor on continuous sound, not the cap.  Mermelstein (1975, JASA 58:880-883,
-"Automatic segmentation of speech into syllabic units") is the classic place
-to start for the mechanism that replaces it: cut at internal energy minima
-instead of keeping a whole second as a unit.
+floor on continuous sound, not the cap.
+
+The obvious repair is to cut a long run at the valleys inside it: Mermelstein
+(1975, JASA 58:880-883, "Automatic segmentation of speech into syllabic
+units") puts syllabic boundaries exactly at energy minima.  That was
+implemented and measured on the same clip, and it does what it promises -
+238 units became 429, median 160 ms, none longer than 400 ms - but the
+vocabulary it feeds collapsed from 7 categories to one, through the real
+pipeline as well as a bare `Words()`:
+
+    tolerance = 3 * (mean member distance) + MIN_SPREAD
+
+with a single category that mean grows as the category absorbs more varied
+tokens and the tolerance grows with it: 0.16 becomes 0.29, and 0.29 is wider
+than the distance between two different vowels (>= 0.10 measured).  One
+category then swallows the film.  With `CATEGORY_SIGMAS` at 1.5 instead of
+3.0 the same 429 units give 12 categories, so the splitter is not what
+breaks - the tolerance is, and what to do about it is a design decision, not
+a parameter tweak.  So the splitter is held (2026-10-31); this script keeps
+the evidence for the segmenter half of the question.
 
 No constant is changed by this script.  It measures.
 

@@ -32,11 +32,17 @@ import time
 #         Forgetting Curve", PLoS ONE 10(5):e0120644, Table 5 ("MCM, Ebbinghaus")
 #         local copy: papers/2015-Murre-Dros-...txt (values read from the
 #         table image papers/Murre2015-Table5-MCM-fits.png)
-#         time unit = seconds
+#         time unit = seconds - verified 2026-10-31 against the Table 5
+#         caption itself: "The parameters are fitted for time expressed in
+#         seconds."  (Table 4 in the same paper is the one in minutes, and it
+#         holds only the two Ebbinghaus equations, no MCM row.)  So A1, A2 are
+#         per second exactly as used below and no conversion is applied.
 # SWAP:   replace A1/MU2/A2 with any other published fit of the same shape;
 #         accessibility() is the only function that reads them, so the rest
 #         of the system does not change.
 #
+# Paper:   Q(t) = mu1*e^(-a1 t) + mu1*mu2/(a1-a2) * (e^(-a2 t) - e^(-a1 t))
+# Ours:    that divided by mu1, i.e.
 # Q(t) = e^(-a1 t) + [mu2/(a1-a2)] * (e^(-a2 t) - e^(-a1 t))
 # normalised so that accessibility(0) == 1 (the paper's Q(0) = mu1 = 0.704,
 # which cancels out when we divide by it - see parameter-values section 3).

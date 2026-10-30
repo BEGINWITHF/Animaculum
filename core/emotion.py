@@ -1,7 +1,7 @@
 """
-Five emotions, read off the numbers the ear already produces.
+Six emotions, read off the numbers the ear already produces.
 
-Why five, and why these five
+Why six, and why these six
 ----------------------------
 The ear measures pitch, level, onset rate, spectral shape, harmonicity, mode,
 and the body already has arousal and valence.  What the literature maps onto

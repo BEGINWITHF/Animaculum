@@ -24,6 +24,12 @@ class SensorySystem:
         # Initialize sense systems
         self.hearing = HearingSystem(os.path.join(data_dir, "hearing"))
         self.seeing = SeeingSystem(os.path.join(data_dir, "seeing"))
+
+        # CAP-11 stage one: the hearing half of word learning.  Optional so a
+        # caller can run without it; on by default because it costs a few
+        # hundred microseconds per act of hearing.
+        from core.words import Words
+        self.words = Words()
         
         # Overall sensory state
         self.awareness_level = 0.3  # 0=unaware, 1=fully aware
@@ -100,6 +106,15 @@ class SensorySystem:
         self.sensory_load = min(1.0, self.sensory_load + 0.1)
         self.awareness_level = min(1.0, self.awareness_level + 0.05)
         self._save_state()
+
+        # CAP-11 stage one: cut what was heard into units, and note which
+        # visual categories were in mind.  The referent is what the eye was
+        # looking at a moment ago, not a label somebody typed - that is the
+        # whole point of learning words the way an infant does.
+        if self.words is not None:
+            scene = "|".join(sorted(set(self.seeing.last_induction or [])))
+            self.words.observe(samples, sample_rate, scene, now)
+
         return result
 
     def rest(self):

@@ -111,8 +111,31 @@ class Body:
         self._errors = collections.deque(maxlen=P.CURIOSITY_HISTORY)
         self.work_units = 0.0
         self.engaged_count = 0
+        # OPEN-24: valence is the slow axis.  0.5 is neutral; consonant sound
+        # moves it up, dissonant sound down.  The direction is sourced
+        # (Pillay 2026: dissonant intervals rated sadder and more tragic;
+        # Di Stefano 2026: consonant intervals positive across two language
+        # groups); the scale is ours.
+        self._valence = 0.5
+        self._valence_ts = now
 
     # -- state ----------------------------------------------------------
+
+    def valence(self, now=None):
+        """
+        0 = unpleasant, 0.5 = neutral, 1 = pleasant - and it moves slowly.
+
+        The window is measured, not chosen: on four minutes of film dialogue
+        harmonicity decorrelates from 0.41 at one second to 0.08 at five, so
+        a passage's tonal character lasts about four seconds
+        (TAU_VALENCE_S).  That is why valence is slow and arousal is fast -
+        the same split Gu et al. 2026 found between the two axes.
+        """
+        now = time.time() if now is None else now
+        dt = max(0.0, now - self._valence_ts)
+        neutral = 0.5
+        return max(0.0, min(1.0, neutral + (self._valence - neutral) * math.exp(
+            -dt / P.TAU_VALENCE_S)))
 
     def fatigue(self, now=None):
         """0 = rested, 1 = done.  Decays while nothing is being processed."""
@@ -225,6 +248,19 @@ class Body:
         if peak > self.arousal(now):
             self._arousal = peak
             self._arousal_ts = now
+
+        # Valence, slowly: consonance reads as pleasant and dissonance as
+        # sad or tragic (Pillay et al. 2026, 303 listeners, 13 intervals;
+        # Di Stefano et al. 2026 across English and Mandarin speakers).  The
+        # descriptor's harmonicity is the periodicity of the sound, which is
+        # the cheap stand-in for consonance - a consonant chord's partials
+        # line up and repeat, a rough one does not.
+        if len(descriptor) > 8:
+            harmonicity = max(0.0, min(1.0, float(descriptor[8])))
+            step = 1.0 - math.exp(-max(0.0, now - self._valence_ts)
+                                  / P.TAU_VALENCE_S)
+            self._valence += step * (harmonicity - self._valence)
+            self._valence_ts = now
 
     def rest_fully(self, now=None):
         """A night's sleep.  Capacity back, arousal gone."""

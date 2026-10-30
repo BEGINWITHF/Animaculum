@@ -232,6 +232,40 @@ def test_a_still_sound_does_not_calm_it_down():
     assert body.arousal(0.0) == pytest.approx(before)
 
 
+def test_consonant_sound_moves_valence_up_and_rough_sound_down():
+    """
+    OPEN-24: consonant intervals read as positive, dissonant ones as sad and
+    tragic (Pillay et al. 2026; Di Stefano et al. 2026).  Harmonicity is the
+    stand-in, and the window is the measured four seconds.
+    """
+    consonant = Body(now=0.0)
+    rough = Body(now=0.0)
+    descriptor = [0.0] * 11
+    descriptor[8] = 1.0
+
+    for second in range(20):
+        consonant.heard(descriptor, float(second))
+    descriptor[8] = 0.0
+    for second in range(20):
+        rough.heard(descriptor, float(second))
+
+    assert consonant.valence(19.0) > 0.9
+    assert rough.valence(19.0) < 0.1
+
+
+def test_valence_returns_to_neutral_when_the_sound_stops():
+    body = Body(now=0.0)
+    descriptor = [0.0] * 11
+    descriptor[8] = 1.0
+    for second in range(12):
+        body.heard(descriptor, float(second))
+    high = body.valence(12.0)
+
+    assert body.valence(12.0 + P.TAU_VALENCE_S) < high
+    assert body.valence(12.0 + 30 * P.TAU_VALENCE_S) == pytest.approx(0.5,
+                                                                     abs=1e-3)
+
+
 def test_arousal_fades():
     body = Body(now=0.0)
     body.surprise(3 * P.AROUSAL_ERROR_REF, 0.0)

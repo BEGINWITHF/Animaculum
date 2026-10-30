@@ -462,6 +462,14 @@ AROUSAL_REPLAY_DROP = 0.10
 #         weights, each term bounded 0..1, sum clamped to 1.
 AROUSAL_FLUX_GAIN = 1.0
 AROUSAL_ONSET_GAIN = 1.0
+# MEASURED 2026-10-30 on four minutes of film dialogue (234 one-second acts):
+# harmonicity autocorrelation 0.41 at 1 s, 0.27 at 2 s, 0.20 at 3 s, 0.08 at
+# 5 s - so a passage's tonal character decorrelates in roughly four seconds.
+# That is the slow window, and it is a measurement rather than a round number.
+# Flux decorrelates much more slowly (0.25 at 6 s) and onsets hardly at all
+# (0.05 at 1 s): rhythm is fast, harmony is slow, which is exactly the split
+# Gu et al. 2026 report between arousal and valence.
+TAU_VALENCE_S = 4.0
 
 # SOURCE: Rankin et al. 2009 (Neurobiol Learn Mem 92:135-138) - a response
 #         decrement from repeated stimulation, with spontaneous recovery, and

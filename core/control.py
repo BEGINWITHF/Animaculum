@@ -248,6 +248,8 @@ PANEL_HTML = """<!doctype html>
     <div class="bar" id="boredomBar"><i></i></div>
     <div class="row"><span data-i18n="body.arousal">arousal</span><span id="arousalV">—</span></div>
     <div class="bar hot" id="arousalBar"><i></i></div>
+    <div class="row"><span data-i18n="body.valence">valence</span><span id="valenceV">—</span></div>
+    <div class="bar" id="valenceBar"><i></i></div>
     <div class="muted" id="bodyExtra">—</div>
   </div>
 
@@ -391,7 +393,7 @@ const I18N = {
     "subtitle": "操作面板",
     "rhythm": "节律", "rhythm.hint": "最近几分钟的睡压",
     "body": "身体", "body.fatigue": "疲劳", "body.boredom": "无聊",
-    "body.arousal": "唤醒",
+    "body.arousal": "唤醒", "body.valence": "效价",
     "voice": "声音", "voice.calls": "次", "voice.when": "时间",
     "voice.call": "叫声", "voice.never": "还没说过话",
     "voice.waiting": "等待手机取走的命令：",
@@ -440,7 +442,7 @@ const I18N = {
     "subtitle": "operator panel",
     "rhythm": "rhythm", "rhythm.hint": "pressure over the last few minutes",
     "body": "body", "body.fatigue": "fatigue", "body.boredom": "boredom",
-    "body.arousal": "arousal",
+    "body.arousal": "arousal", "body.valence": "valence",
     "voice": "voice", "voice.calls": "calls", "voice.when": "when",
     "voice.call": "call", "voice.never": "never spoken",
     "voice.waiting": "commands waiting for the phone: ",
@@ -587,9 +589,11 @@ function fill(j) {
   $("fatigueV").textContent = (b.fatigue ?? 0).toFixed(2);
   $("boredomV").textContent = (b.boredom ?? 0).toFixed(2);
   $("arousalV").textContent = (b.arousal ?? 0).toFixed(2);
+  $("valenceV").textContent = (b.valence ?? 0.5).toFixed(2);
   setBar("fatigueBar", b.fatigue ?? 0);
   setBar("boredomBar", b.boredom ?? 0);
   setBar("arousalBar", b.arousal ?? 0);
+  setBar("valenceBar", b.valence ?? 0.5);
   $("bodyExtra").textContent = t("body.work") + (b.work_units ?? 0) +
     " · " + t("body.engaged") + (b.engaged_count ?? 0);
 

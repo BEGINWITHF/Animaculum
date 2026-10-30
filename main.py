@@ -351,6 +351,7 @@ class Operator:
                     "fatigue": round(self.body.fatigue(), 3),
                     "boredom": round(self.body.boredom(), 3),
                     "arousal": round(self.body.arousal(), 3),
+            "valence": round(self.body.valence(), 3),
                     "work_units": round(self.body.work_units, 1),
                     "engaged_count": self.body.engaged_count,
                 }

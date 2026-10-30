@@ -48,6 +48,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -858,9 +859,9 @@ class ControlServer:
         return httpd.server_address[:2]
 
     def _stop_after_response(self):
-        """Answer first, stop second."""
-        threading.Thread(target=self._stop, name="control-stop",
-                         daemon=True).start()
+        """Answer first, stop second - with enough gap for the answer to arrive."""
+        threading.Thread(target=self._leave, args=(self._stop,),
+                         name="control-stop", daemon=True).start()
         return {"ok": True, "stopping": True}
 
     def _restart_after_response(self):
@@ -872,9 +873,22 @@ class ControlServer:
         the server) brings it back.  Saying "restarting" is honest only
         because that supervisor exists.
         """
-        threading.Thread(target=self._restart, name="control-restart",
-                         daemon=True).start()
+        threading.Thread(target=self._leave, args=(self._restart,),
+                         name="control-restart", daemon=True).start()
         return {"ok": True, "restarting": True}
+
+    @staticmethod
+    def _leave(action):
+        """
+        Wait a moment, then go.
+
+        The reply is written by the handler on its own thread, and closing
+        the server socket can cut a body that has not been read yet.  Four
+        hundred milliseconds is invisible to a person and enough for a
+        browser or curl to finish reading `{"restarting": true}`.
+        """
+        time.sleep(0.4)
+        action()
 
     def stop(self):
         httpd = self._httpd

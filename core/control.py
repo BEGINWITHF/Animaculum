@@ -548,23 +548,24 @@ function drawSpark() {
 }
 
 function drawCall(notes) {
+  // A vowel is two resonances, not a stack of partials (Fant 1960): F1 low
+  // and F2 higher, drawn on a log frequency axis.  The pair is what the ear
+  // that learned the sound listens for.
   const c = $("callCanvas"), ctx = c.getContext("2d");
   const w = c.width, h = c.height;
   ctx.clearRect(0, 0, w, h);
-  if (!notes || !notes.length) return;
-  const total = notes.reduce((s, n) => s + n[1], 0) || 1;
-  let x = 0;
-  for (const [hz, ms] of notes) {
-    const width = (ms / total) * w;
-    if (hz > 0) {
-      const y = h - (Math.log(hz / 80) / Math.log(1200 / 80)) * (h - 8) - 4;
-      ctx.fillStyle = "#7fd1c1";
-      ctx.fillRect(x, y, Math.max(2, width - 1), 4);
-      ctx.fillStyle = "rgba(127,209,193,.25)";
-      ctx.fillRect(x, y, Math.max(2, width - 1), h - y);
-    }
-    x += width;
-  }
+  if (!notes || !notes.f1) return;
+  const low = 80, high = 3600;
+  [["f1", "rgba(127,209,193,"], ["f2", "rgba(209,193,127,"]].forEach(
+    ([key, tone]) => {
+      const hz = notes[key] || 0;
+      if (hz <= 0) return;
+      const y = h - (Math.log(hz / low) / Math.log(high / low)) * (h - 8) - 4;
+      ctx.fillStyle = tone + "1)";
+      ctx.fillRect(0, y, w, 4);
+      ctx.fillStyle = tone + ".18)";
+      ctx.fillRect(0, y, w, h - y);
+    });
 }
 
 function fill(j) {

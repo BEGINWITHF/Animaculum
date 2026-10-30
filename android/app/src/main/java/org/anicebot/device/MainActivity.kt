@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
@@ -22,10 +23,11 @@ import android.widget.Toast
  * every kill we ran into belonged to running a camera out of sight.  The
  * cost is stated plainly on the screen: the app has to stay in front.
  *
- * Nothing else happens here.  No preview, no thumbnail, no level meter, no
- * log of what was seen - all of those would be the device interpreting, and
- * CAP-7 gives that job to the host.  What the screen shows is what the app
- * *did*, which is the only thing anybody needs to debug it.
+ * Nothing else happens here.  No preview, no thumbnail, no level meter - all
+ * of those would be the device interpreting, and CAP-7 gives that job to the
+ * host.  What the screen shows is what the app *did*: whether it is
+ * collecting, for how long, what the queue is carrying, and the tail of the
+ * trace.  That is a control surface, not a viewfinder.
  */
 class MainActivity : Activity() {
 
@@ -33,8 +35,13 @@ class MainActivity : Activity() {
     private lateinit var port: EditText
     private lateinit var token: EditText
     private lateinit var status: TextView
+    private lateinit var stateLabel: TextView
+    private lateinit var stateDot: TextView
+    private lateinit var queueView: TextView
+    private lateinit var uptimeView: TextView
 
     private var collector: Collector? = null
+    private var startedAt = 0L
     private val ticker = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,6 +53,10 @@ class MainActivity : Activity() {
         port = findViewById(R.id.port)
         token = findViewById(R.id.token)
         status = findViewById(R.id.status)
+        stateLabel = findViewById(R.id.stateLabel)
+        stateDot = findViewById(R.id.stateDot)
+        queueView = findViewById(R.id.queueV)
+        uptimeView = findViewById(R.id.uptimeV)
 
         val cfg = Settings.read(this)
         host.setText(cfg.host)
@@ -79,7 +90,25 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
+        val collecting = collector != null
+        stateLabel.setText(
+            if (collecting) R.string.state_collecting else R.string.state_idle
+        )
+        stateLabel.setTextColor(
+            getColor(if (collecting) R.color.accent else R.color.ink)
+        )
+        stateDot.setTextColor(
+            getColor(if (collecting) R.color.accent else R.color.dim2)
+        )
         status.text = statusText()
+        queueView.text = collector?.status()
+            ?: getString(R.string.queue_placeholder)
+        uptimeView.text = if (collecting && startedAt > 0L) {
+            val seconds = (SystemClock.elapsedRealtime() - startedAt) / 1000L
+            "%02d:%02d:%02d".format(seconds / 3600, (seconds / 60) % 60, seconds % 60)
+        } else {
+            getString(R.string.uptime_placeholder)
+        }
         ticker.postDelayed(::refresh, 2_000)
     }
 
@@ -106,12 +135,14 @@ class MainActivity : Activity() {
         // now, and a sleeping screen takes the CPU and the camera with it.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         collector = Collector(applicationContext).also { it.start() }
+        startedAt = SystemClock.elapsedRealtime()
         refresh()
     }
 
     private fun stopCollecting() {
         collector?.stop()
         collector = null
+        startedAt = 0L
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 

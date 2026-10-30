@@ -1,14 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">A_Nice_Bot device</string>
-    <string name="host_label">Host address</string>
-    <string name="host_hint">e.g. 192.168.1.20</string>
+    <string name="app_name">A_Nice_Bot</string>
+    <string name="team_line">device · Team Daydream</string>
+    <string name="team">Team Daydream</string>
+    <string name="state_idle">IDLE</string>
+    <string name="state_collecting">COLLECTING</string>
+    <string name="host_label">Host</string>
+    <string name="host_hint">100.116.52.73</string>
     <string name="port_label">Port</string>
     <string name="port_hint">8765</string>
     <string name="token_label">Shared token</string>
     <string name="token_hint">the string in configs/uplink.json on the host</string>
-    <string name="save">Save</string>
-    <string name="start">Start</string>
+    <string name="save">Save connection</string>
+    <string name="start">Start collecting</string>
     <string name="stop">Stop</string>
     <string name="status_placeholder">Not configured.</string>
+    <string name="queue_placeholder">queue —</string>
+    <string name="uptime_placeholder">—</string>
+    <string name="note">The screen has to stay on while collecting; the camera
+        and the microphone belong to this app and stop when it leaves the
+        front.  Nothing is kept on the phone beyond the queue that has not
+        reached the host yet.</string>
 </resources>

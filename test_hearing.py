@@ -95,18 +95,51 @@ def test_two_well_separated_tones_come_back_as_two_streams(tmp_path):
 
 
 @needs_numpy
-def test_a_stream_is_described_by_six_bounded_numbers(tmp_path):
-    """D7: six, and bounded - the induction rule divides, not ranks."""
+def test_a_stream_is_described_by_eleven_bounded_numbers(tmp_path):
+    """D7 + OPEN-24: eleven, and bounded - the induction rule divides."""
     hearing = HearingSystem(str(tmp_path))
 
     heard = hearing.hear_samples(_tone((440.0, 1.0), (3000.0, 0.6)), 44100)
 
     assert heard["what"]
     for descriptor in heard["what"]:
-        assert len(descriptor) == 6
+        assert len(descriptor) == 11
         for value in descriptor:
             assert isinstance(value, float)
             assert 0.0 <= value <= 1.0
+
+
+@needs_numpy
+def test_a_tone_is_voiced_and_noise_is_not(tmp_path):
+    """
+    OPEN-24: F1/F2 exist only where a vocal tract does, so the descriptor
+    says which kind of sound it is instead of leaving a missing number to
+    pretend.  Index 10 is the flag.
+    """
+    hearing = HearingSystem(str(tmp_path))
+
+    tone = hearing.hear_samples(_tone((440.0, 1.0)), 44100)
+    noise = hearing.hear_samples(_noise(), 44100)
+
+    assert tone["what"][0][10] == 1.0
+    assert noise["what"][0][10] == 0.0
+
+
+@needs_numpy
+def test_pitch_follows_the_tone(tmp_path):
+    """Index 9 is F0 on a log scale between 60 and 500 Hz (Tang 2026)."""
+    hearing = HearingSystem(str(tmp_path))
+
+    low = hearing.hear_samples(_tone((220.0, 1.0)), 44100)["what"][0][9]
+    high = hearing.hear_samples(_tone((880.0, 1.0)), 44100)["what"][0][9]
+
+    assert high > low
+
+
+def _noise(seconds=0.5, rate=44100, amplitude=8000):
+    rng = __import__("numpy").random.default_rng(3)
+    count = int(rate * seconds)
+    return (rng.normal(0.0, amplitude, count)).astype("<i2")
 
 
 @needs_numpy

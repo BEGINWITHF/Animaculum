@@ -110,10 +110,25 @@ STREAM_MIN_SHARE = 0.05
 # read 0.9565 and merge, and now reads 0.6578 and separates.
 HEARING_TAU = 0.91
 
-# D7 as revised 2026-10-30: centroid, flatness, level, attack, F1, F2.  A
-# stored simulation of another length was written by the four-number rule
-# and can no longer be matched; `_load_state` drops it and says how many.
-DESCRIPTOR_LENGTH = 6
+# OPEN-24 (2026-10-30): the pitch range searched for periodicity.  60-500 Hz
+# is the human voice, male to child; a sound outside it can still be a sound,
+# it is just not a voice.
+PITCH_LOW_HZ = 60.0
+PITCH_HIGH_HZ = 500.0
+# # ASSUMPTION: 0.5.  A periodicity peak half as tall as the zero-lag one is
+#               the usual voicing cut in pitch trackers; no paper in the
+#               library measures it for this ear.
+VOICED_MIN = 0.5
+# # ASSUMPTION: an onset counts as a 1.25x rise, and 10 onsets/s is the top
+#               of the scale (Gu 2026 gives the direction, not the units).
+ONSET_RISE = 1.25
+ONSET_RATE_TOP = 10.0
+
+# D7 revised 2026-10-30, then OPEN-24 the same day: centroid, flatness,
+# level, attack, F1, F2, flux, onset rate, harmonicity, F0, voiced.  A stored
+# simulation of another length was written by an older rule and can no longer
+# be matched; `_load_state` drops it and says how many.
+DESCRIPTOR_LENGTH = 11
 
 class HearingSystem:
     """
@@ -349,11 +364,11 @@ class HearingSystem:
 
         D2 fixes the order (Sussman 2017 L37 - segregate first, describe
         after), so a stream is hearing's region and `_describe_stream`
-        gives it the six numbers.  The shape it returns matches what
+        gives it the eleven numbers.  The shape it returns matches what
         seeing hands to memory, which is the point: the one gate downstream
         must not have to know which sense arrived.
 
-        D8 again - `what` is a flat list of six floats per stream, in the
+        D8 again - `what` is a flat list of eleven floats per stream, in the
         order each stream carries the mixture.  Order is priority, the same
         rule vision orders `what` by (OPEN-21 A).
         """
@@ -417,7 +432,7 @@ class HearingSystem:
             part = np.fft.irfft(spectrum * mask, len(samples))
             formant_pair = formant_tools.normalised(part, sample_rate)
             descriptor = self._describe_stream(bands, stream, sample_rate,
-                                               formant_pair)
+                                               formant_pair, part)
             if descriptor is not None:
                 described.append((carried, descriptor))
 
@@ -549,9 +564,9 @@ class HearingSystem:
                 streams.append([index])
         return [tuple(group) for group in streams]
 
-    def _describe_stream(self, bands, stream, sample_rate, formant_pair):
+    def _describe_stream(self, bands, stream, sample_rate, formant_pair, part):
         """
-        The six numbers (D7, revised 2026-10-30), and the paper behind each.
+        The eleven numbers (D7 revised, OPEN-24), and the paper behind each.
 
         spectral centroid - Burns 2019 L38, "the best individual descriptor"
             of both naming accuracy and complexity
@@ -635,5 +650,73 @@ class HearingSystem:
         rms = max(0.0, min(1.0, rms))
         level = math.log10(1.0 + 9.0 * rms)
 
+        # OPEN-24: sound is not only words.  Four more numbers, and the
+        # paper behind each:
+        #
+        # flux and onset rate - Gu, Shao, Li & Fan 2026 (Sci Rep,
+        #     PMC12859068) trained on 1,802 music excerpts and found
+        #     *rhythmic regularity* and *spectral flux* the strong predictors
+        #     of arousal (CCC 0.73), while valence answered to harmonic
+        #     complexity and mode.  So the fast half of an emotion is visible
+        #     in how quickly the spectrum changes and how often onsets come.
+        # harmonicity and F0 - Tang, Corballis & Hallum 2026 (Psychophysiology,
+        #     PMC12907613) found intensity, pitch, F1 and F2 explain the
+        #     emotional modulation of early ERPs for *non-linguistic*
+        #     vocalisations.  Pitch is measured here rather than assumed from
+        #     F1, because a scream and a vowel can share a formant.
+        # voiced - F1/F2 exist only where a vocal tract does.  Music has no
+        #     second resonance, and the real Bilibili clip showed what that
+        #     costs: 19 of 1,093 windows had no measurable F2 and each opened
+        #     a category of its own.  A flag says which kind of sound this is
+        #     instead of letting a missing number pretend to be one.
+        frames = column.shape[0]
+        if frames > 1:
+            share = column / np.maximum(column.sum(axis=1, keepdims=True),
+                                        1e-12)
+            flux = float(np.abs(np.diff(share, axis=0)).sum(axis=1).mean())
+        else:
+            flux = 0.0
+        flux = max(0.0, min(1.0, flux))
+
+        # Onsets: rises in the envelope, counted per second of the act.
+        # # ASSUMPTION: a rise counts at 1.25x, and 10 onsets/s is treated
+        #             as the top of the scale - a fast drum roll, not a
+        #             measured psychological ceiling.
+        rises = 0
+        if len(envelope) > 1:
+            previous = envelope[:-1]
+            rising = (envelope[1:] > ONSET_RISE * previous) & \
+                     (envelope[1:] > 0.1 * peak)
+            rises = int(rising.sum())
+        seconds = max(len(envelope) * HOP_SAMPLES / float(sample_rate), 1e-3)
+        onset_rate = min(1.0, (rises / seconds) / ONSET_RATE_TOP)
+
+        harmonicity, f0 = 0.0, 0.0
+        if part is not None and len(part) > 0:
+            data = np.asarray(part, dtype=np.float64)
+            data = data - data.mean()
+            if np.any(data):
+                size = 1 << int(np.ceil(np.log2(len(data) * 2)))
+                spectrum = np.fft.rfft(data, size)
+                correlation = np.fft.irfft(
+                    spectrum * np.conj(spectrum))[:len(data)]
+                if correlation[0] > 0:
+                    correlation = correlation / correlation[0]
+                    lowest = int(sample_rate / PITCH_HIGH_HZ)
+                    highest = int(sample_rate / PITCH_LOW_HZ)
+                    highest = min(highest, len(correlation) - 1)
+                    if highest > lowest:
+                        window = correlation[lowest:highest + 1]
+                        lag = int(np.argmax(window)) + lowest
+                        harmonicity = float(max(0.0, min(1.0,
+                                                        correlation[lag])))
+                        if harmonicity >= VOICED_MIN:
+                            hz = sample_rate / float(lag)
+                            f0 = math.log(hz / PITCH_LOW_HZ) / math.log(
+                                PITCH_HIGH_HZ / PITCH_LOW_HZ)
+                            f0 = max(0.0, min(1.0, f0))
+        voiced = 1.0 if harmonicity >= VOICED_MIN else 0.0
+
         return [centroid, flatness, level, attack,
-                float(formant_pair[0]), float(formant_pair[1])]
+                float(formant_pair[0]), float(formant_pair[1]),
+                flux, onset_rate, harmonicity, f0, voiced]

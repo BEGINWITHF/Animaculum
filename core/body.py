@@ -199,6 +199,33 @@ class Body:
             self._arousal = peak
             self._arousal_ts = now
 
+    def heard(self, descriptor, now=None):
+        """
+        A sound can raise arousal on its own, without being surprising.
+
+        Gu, Shao, Li & Fan 2026 (Sci Rep, PMC12859068) found rhythmic
+        regularity and spectral flux the strong predictors of arousal across
+        1,802 music excerpts (CCC 0.73).  OPEN-24 put those two into the
+        descriptor - index 6 is flux, index 7 is onset rate - so music that
+        moves fast raises the body the way it raises a listener's.
+
+        Direction is sourced; the gains are ours (no paper maps an acoustic
+        feature to a bodily arousal number for an agent), so this only ever
+        raises: a quiet passage does not calm it down.  Calming is decay's
+        job, and that one is measured (Tyng 2017 for the consolidation side,
+        TAU_AROUSAL_S for the rate).
+        """
+        if not descriptor or len(descriptor) < 8:
+            return
+        now = time.time() if now is None else now
+        flux = max(0.0, min(1.0, float(descriptor[6])))
+        onsets = max(0.0, min(1.0, float(descriptor[7])))
+        peak = min(1.0, P.AROUSAL_FLUX_GAIN * flux
+                   + P.AROUSAL_ONSET_GAIN * onsets)
+        if peak > self.arousal(now):
+            self._arousal = peak
+            self._arousal_ts = now
+
     def rest_fully(self, now=None):
         """A night's sleep.  Capacity back, arousal gone."""
         now = time.time() if now is None else now

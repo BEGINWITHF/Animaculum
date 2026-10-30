@@ -50,11 +50,11 @@ def test_silence_has_no_units():
 
 def test_the_same_sound_is_one_unit_and_a_different_one_is_two():
     words = Words()
-    words.observe(word(440), RATE, "cup")
-    words.observe(word(440), RATE, "cup")
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(500, 1500), RATE, "cup")
     assert len(words.templates) == 1
 
-    words.observe(word(1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
     assert len(words.templates) == 2
 
 
@@ -71,8 +71,8 @@ def test_a_word_learns_which_scene_it_belongs_to():
     """
     words = Words()
     for _ in range(6):
-        words.observe(word(440), RATE, "scene-A")
-        words.observe(word(1500), RATE, "scene-B")
+        words.observe(vowel(500, 1500), RATE, "scene-A")
+        words.observe(vowel(300, 800), RATE, "scene-B")
 
     first = words.guess("scene-A")
     assert first, "nothing learned"
@@ -135,8 +135,8 @@ def test_a_spoken_name_looks_like_a_call():
     """
     words = Words()
     for _ in range(6):
-        words.observe(word(440), RATE, "cup")
-        words.observe(word(1800), RATE, "table")
+        words.observe(vowel(500, 1500), RATE, "cup")
+        words.observe(vowel(300, 800), RATE, "table")
 
     from core.voice import Voice
     call = Voice().name(words, "cup", 100.0)
@@ -192,8 +192,8 @@ def test_the_vocabulary_survives_a_restart():
     """A vocabulary that vanishes on every deploy is not a vocabulary."""
     words = Words()
     for _ in range(6):
-        words.observe(word(440), RATE, "cup")
-        words.observe(word(1800), RATE, "table")
+        words.observe(vowel(500, 1500), RATE, "cup")
+        words.observe(vowel(300, 800), RATE, "table")
 
     import json as _json
     blob = _json.loads(_json.dumps(words.state()))
@@ -339,15 +339,30 @@ def test_a_category_widens_as_it_hears_variation():
 
 
 def test_a_sound_outside_the_known_ones_is_a_new_category():
-    """Novelty: a 3000 Hz tone is not a bad /a/ or a bad /i/."""
+    """Novelty: a vowel far from both is a category of its own."""
     words = Words()
     words.observe(vowel(730, 1090), RATE, "cup")
     words.observe(vowel(270, 2290), RATE, "cup")
 
-    units = words.observe(word(3000), RATE, "cup")
+    units = words.observe(vowel(900, 2600), RATE, "cup")
 
     assert units == [2]
     assert len(words.templates) == 3
+
+
+def test_a_sound_without_a_second_formant_is_not_a_word():
+    """
+    OPEN-24: F1/F2 exist only where a vocal tract does.  A pure tone has no
+    second resonance, so the word learner must leave it alone - the ear still
+    describes it (harmonicity, pitch, flux), it is just not a word.
+    """
+    words = Words()
+    words.observe(vowel(730, 1090), RATE, "cup")
+
+    units = words.observe(word(3000), RATE, "cup")
+
+    assert units == []
+    assert len(words.templates) == 1
 
 
 def test_stats_report_what_it_heard():

@@ -176,7 +176,7 @@ class HostIngest:
 
         # OPEN-22: the same ear the local loop uses, behind the same gate.
         # A device ships PCM and hears nothing (CAP-7); the host is what
-        # hears it, so the streams, the six descriptors and the category
+        # hears it, so the streams, the eleven descriptors and the category
         # index are all decided here - and none of them cross back.
         rate = int(meta.get("sample_rate") or 44100)
         # Through the body, not straight into the ear: the wrapper is what
@@ -202,6 +202,11 @@ class HostIngest:
             # Same rule as the eye above: no memory, no category.
             self.senses.hearing.undo_last()
         else:
+            # OPEN-24: the sound itself can move the body, through the
+            # features Gu et al. 2026 tied to arousal.
+            body = getattr(self.pipeline, "body", None)
+            if body is not None and what:
+                body.heard(what[0])
             # CAP-11: words are learned from what was *memorised*, not from
             # everything that arrived.  Putting this before the gate made the
             # vocabulary grow while the bot was asleep - the same PIPE-4

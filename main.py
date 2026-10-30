@@ -232,12 +232,21 @@ def sense_once(camera, mic):
                 if entry is None:
                     # Same rule as the eye above (PIPE-4, IO-6).
                     senses.hearing.undo_last()
-                elif getattr(senses, "words", None) is not None:
-                    # CAP-11: learn words only from what was memorised.
-                    scene = "|".join(sorted(set(
-                        senses.seeing.last_induction or [])))
-                    senses.words.observe(sound.get("data"),
-                                         getattr(mic, "rate", 44100), scene)
+                else:
+                    # OPEN-24: a sound can move the body by itself.  Gu et
+                    # al. 2026 put arousal on rhythmic regularity and
+                    # spectral flux; the descriptor carries both, and the
+                    # loudest stream is the one that carries the act.
+                    if what:
+                        body_now = getattr(pipeline, "body", None)
+                        if body_now is not None:
+                            body_now.heard(what[0])
+                    if getattr(senses, "words", None) is not None:
+                        # CAP-11: learn words only from what was memorised.
+                        scene = "|".join(sorted(set(
+                            senses.seeing.last_induction or [])))
+                        senses.words.observe(sound.get("data"),
+                                             getattr(mic, "rate", 44100), scene)
                 brain.learn_from(entry, senses.hearing.last_induction,
                                  surprise=pipeline.last_error)
 

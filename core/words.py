@@ -150,6 +150,13 @@ def profile(samples, rate=16000):
     bands = np.array([v / total for v in values], dtype=np.float64)
 
     f1, f2 = formants.normalised(data, rate)
+    if f2 <= 0.0:
+        # No second resonance: no vocal tract, so no vowel.  The ear still
+        # describes this sound (OPEN-24 gave it flux, onset rate,
+        # harmonicity and pitch for exactly this case); a word does not.
+        # On four minutes of film dialogue 19 of 1,093 windows were like
+        # this and each one used to open a category of its own.
+        return None
     return np.concatenate([bands, np.array([f1, f2], dtype=np.float64)])
 
 

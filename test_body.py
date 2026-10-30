@@ -205,6 +205,33 @@ def test_a_big_error_arouses():
     assert body.arousal(0.0) == pytest.approx(1.0)
 
 
+def test_a_fast_loud_sound_arouses_without_being_surprising():
+    """
+    OPEN-24: rhythm and spectral flux drive arousal (Gu et al. 2026), so a
+    sound can move the body even when the memory gate found nothing new in
+    it.  Descriptor index 6 is flux, 7 is onset rate.
+    """
+    body = Body(now=0.0)
+    descriptor = [0.0] * 11
+    descriptor[6] = 1.0
+    descriptor[7] = 1.0
+
+    body.heard(descriptor, 0.0)
+
+    assert body.arousal(0.0) == pytest.approx(1.0)
+
+
+def test_a_still_sound_does_not_calm_it_down():
+    """Only decay calms it; a quiet passage is not a sedative."""
+    body = Body(now=0.0)
+    body.surprise(3 * P.AROUSAL_ERROR_REF, 0.0)
+    before = body.arousal(0.0)
+
+    body.heard([0.0] * 11, 0.0)
+
+    assert body.arousal(0.0) == pytest.approx(before)
+
+
 def test_arousal_fades():
     body = Body(now=0.0)
     body.surprise(3 * P.AROUSAL_ERROR_REF, 0.0)

@@ -454,6 +454,14 @@ CURIOSITY_HISTORY = 8
 TAU_AROUSAL_S = 10 * 60
 AROUSAL_ERROR_REF = 0.15
 AROUSAL_REPLAY_DROP = 0.10
+# SOURCE: Gu, Shao, Li & Fan 2026 (Sci Rep, PMC12859068) - across 1,802 music
+#         excerpts, rhythmic regularity and spectral flux were the strong
+#         predictors of *arousal* (CCC 0.73).
+# # ASSUMPTION: the two gains.  The paper gives which features drive arousal,
+#         not how many arousal units one unit of flux is worth.  Equal
+#         weights, each term bounded 0..1, sum clamped to 1.
+AROUSAL_FLUX_GAIN = 1.0
+AROUSAL_ONSET_GAIN = 1.0
 
 # SOURCE: Rankin et al. 2009 (Neurobiol Learn Mem 92:135-138) - a response
 #         decrement from repeated stimulation, with spontaneous recovery, and

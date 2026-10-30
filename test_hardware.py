@@ -59,6 +59,17 @@ def test_a_dead_pid_does_not_break_the_card():
 
 
 @needs_psutil
+def test_the_process_object_is_reused_so_cpu_is_not_always_zero():
+    """
+    A new psutil.Process() reports 0.0 on its first call, so making one per
+    poll made the process CPU permanently zero.  Found on the live panel.
+    """
+    first = hardware._process_for(os.getpid())
+    second = hardware._process_for(os.getpid())
+    assert first is second
+
+
+@needs_psutil
 def test_the_status_payload_carries_it(tmp_path):
     from main import Operator
 

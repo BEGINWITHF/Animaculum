@@ -15,6 +15,7 @@ cannot start without (GOAL-2: resident, 24/7).
 """
 
 import os
+import threading
 import time
 
 try:
@@ -23,14 +24,53 @@ except ImportError:                      # pragma: no cover - bare interpreter
     psutil = None
 
 _STARTED = time.time()
-# cpu_percent(interval=None) reports the average since the previous call, so
-# the first call always says 0.0.  Prime it once at import.
+# cpu_percent(interval=None) reports the average since the previous call *on
+# the same object*.  A fresh psutil.Process() every poll therefore reports
+# 0.0 forever - the first reading of a new object is always zero.  So the
+# objects are kept, one per pid.
+_PROCESSES = {}
+
 if psutil is not None:
     psutil.cpu_percent(interval=None)
-    try:
-        psutil.Process(os.getpid()).cpu_percent(interval=None)
-    except Exception:                    # noqa: BLE001
-        pass
+
+# The same trap, one level up: psutil's own cpu_percent(interval=None) keeps
+# its last sample per *thread*, and every HTTP request here is a new thread,
+# so it reported 0.0 forever.  The delta is computed here instead, under a
+# lock, from the machine's own cpu_times.
+_LAST_TIMES = None
+_TIMES_LOCK = threading.Lock()
+
+
+def system_cpu_percent():
+    global _LAST_TIMES
+    if psutil is None:
+        return None
+    now = psutil.cpu_times()
+    with _TIMES_LOCK:
+        previous, _LAST_TIMES = _LAST_TIMES, now
+    if previous is None:
+        return 0.0
+    busy_now = (now.user + now.system + getattr(now, "interrupt", 0.0)
+                + getattr(now, "dpc", 0.0))
+    busy_then = (previous.user + previous.system
+                 + getattr(previous, "interrupt", 0.0)
+                 + getattr(previous, "dpc", 0.0))
+    idle_now = getattr(now, "idle", 0.0)
+    idle_then = getattr(previous, "idle", 0.0)
+    total = (busy_now - busy_then) + (idle_now - idle_then)
+    if total <= 0:
+        return 0.0
+    return round(100.0 * (busy_now - busy_then) / total, 1)
+
+
+def _process_for(pid):
+    """The same Process object across calls, primed once."""
+    process = _PROCESSES.get(pid)
+    if process is None:
+        process = psutil.Process(pid)
+        process.cpu_percent(interval=None)
+        _PROCESSES[pid] = process
+    return process
 
 
 def _gb(value):
@@ -47,7 +87,7 @@ def snapshot(pid=None, data_dir="data"):
     out = {"available": True, "at": round(time.time(), 1)}
 
     try:
-        out["cpu_percent"] = round(psutil.cpu_percent(interval=None), 1)
+        out["cpu_percent"] = system_cpu_percent()
         out["cpu_count"] = psutil.cpu_count(logical=True)
     except Exception:                    # noqa: BLE001
         out["cpu_percent"] = None
@@ -73,7 +113,7 @@ def snapshot(pid=None, data_dir="data"):
         out["disk"] = None
 
     try:
-        process = psutil.Process(pid or os.getpid())
+        process = _process_for(pid or os.getpid())
         info = process.memory_info()
         out["process"] = {
             "pid": process.pid,

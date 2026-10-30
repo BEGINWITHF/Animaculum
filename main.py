@@ -9,6 +9,7 @@ import numpy as np
 import os
 import time
 import sys
+import subprocess
 import threading
 from datetime import datetime
 from core.sensory import SensorySystem
@@ -311,6 +312,61 @@ def start_uplink():
     return server
 
 
+_GPU_CACHE = {"at": 0.0, "value": {"available": False}}
+
+
+def gpu_status():
+    """
+    The host's GPU, if it has one.
+
+    The panel runs on the machine that does the thinking, so "remote GPU" is
+    this machine's GPU seen from the operator's browser.  `nvidia-smi` is
+    asked once every five seconds; a machine without it answers
+    `{"available": false}` instead of pretending.  # ASSUMPTION: five seconds
+    is a panel refresh, not a measurement.
+    """
+    now = time.time()
+    if now - _GPU_CACHE["at"] < 5.0:
+        return _GPU_CACHE["value"]
+
+    value = {"available": False}
+    query = ("name,utilization.gpu,memory.used,memory.total,"
+             "temperature.gpu,power.draw")
+    try:
+        flags = 0x08000000 if os.name == "nt" else 0     # CREATE_NO_WINDOW
+        done = subprocess.run(
+            ["nvidia-smi", "--query-gpu=" + query,
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=3, creationflags=flags)
+        line = (done.stdout or "").strip().splitlines()
+        if done.returncode == 0 and line:
+            parts = [item.strip() for item in line[0].split(",")]
+
+            def number(text):
+                try:
+                    return float(text)
+                except (TypeError, ValueError):
+                    return None
+
+            used, total = number(parts[2]), number(parts[3])
+            value = {
+                "available": True,
+                "name": parts[0],
+                "util_percent": number(parts[1]),
+                "memory_used_mb": used,
+                "memory_total_mb": total,
+                "memory_percent": (100.0 * used / total
+                                   if used is not None and total else None),
+                "temperature_c": number(parts[4]),
+                "power_w": number(parts[5]),
+                "at": round(now, 1),
+            }
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _GPU_CACHE.update({"at": now, "value": value})
+    return value
+
+
 class Operator:
     """
     What the control panel is allowed to ask, and nothing more.
@@ -389,6 +445,7 @@ class Operator:
             "voice": voice,
             "sleep_recent": recent_sleeps,
             "hardware": hardware.snapshot(),
+            "gpu": gpu_status(),
             # CAP-10: what the knobs are currently set to, so the panel's
             # sliders show the truth rather than the last thing typed.
             "params": {

@@ -45,7 +45,7 @@ if (-not (Test-Path $dest)) {
 # Nothing here ships data\.  See the header.
 $files = @("main.py", "uplink_config.py", "requirements.txt",
            "memory_report.py")
-$dirs = @("core", "configs")
+$dirs = @("core", "configs", "assets")
 
 # /MIR would delete files the remote has and this PC does not - which is how
 # a deploy script eats somebody's work.  /E copies and adds, never removes.

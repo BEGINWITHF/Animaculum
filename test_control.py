@@ -94,6 +94,14 @@ def test_the_page_needs_no_token(panel):
     assert b"operator panel" in body.lower()
 
 
+def test_the_team_mark_is_served(panel):
+    """Team Daydream's icon; the project logo itself is not designed yet."""
+    base, _ = panel
+    code, body = request(base + "/assets/team-daydream.png")
+    assert code == 200
+    assert body[:8] == b"\x89PNG\r\n\x1a\n"
+
+
 def test_status_without_a_token_is_refused(panel):
     base, _ = panel
     code, _ = request(base + STATUS_PATH)

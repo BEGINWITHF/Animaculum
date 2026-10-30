@@ -58,6 +58,12 @@ DEFAULT_PATH = os.path.join(CONFIG_DIR, "control.json")
 
 PANEL_PATH = "/"
 STATUS_PATH = "/api/status"
+# The team mark lives in the repository, not in this file: a panel that
+# embeds a megabyte of base64 is a panel nobody can read.  Resized to 128 px
+# so the page stays light.
+ASSET_ROOT = os.path.join(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))), "assets")
+TEAM_LOGO = "/assets/team-daydream.png"
 WAKE_PATH = "/api/wake"
 STOP_PATH = "/api/stop"
 RESTART_PATH = "/api/restart"
@@ -211,12 +217,17 @@ PANEL_HTML = """<!doctype html>
   }
   .kval { width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
   .kunit { width: 22px; color: var(--dim); font-size: 11px; }
+  .brand { width: 30px; height: 30px; border-radius: 8px; margin-right: 10px;
+           vertical-align: middle; image-rendering: auto; }
 </style>
 </head>
 <body>
 
 <div class="top">
-  <h1>A_Nice_Bot <span class="muted" style="font-size:11px;font-weight:400" data-i18n="subtitle">operator panel</span></h1>
+  <img class="brand" src="/assets/team-daydream.png" alt="Team Daydream"
+       title="Team Daydream">
+  <h1>A_Nice_Bot <span class="muted" style="font-size:11px;font-weight:400" data-i18n="subtitle">operator panel</span>
+    <span class="muted" style="font-size:10px;font-weight:400;display:block" data-i18n="team">Team Daydream</span></h1>
   <span class="pill" id="state">—</span>
   <span class="muted" id="uptime">—</span>
   <span class="muted" id="note"></span>
@@ -350,6 +361,11 @@ PANEL_HTML = """<!doctype html>
     <div class="bar warm" id="memBar"><i></i></div>
     <div class="row"><span data-i18n="host.disk">disk</span><span id="diskV">—</span></div>
     <div class="bar" id="diskBar"><i></i></div>
+    <div class="row"><span data-i18n="host.gpu">gpu</span><span id="gpuV">—</span></div>
+    <div class="bar" id="gpuBar"><i></i></div>
+    <div class="row"><span data-i18n="host.vram">vram</span><span id="vramV">—</span></div>
+    <div class="bar warm" id="vramBar"><i></i></div>
+    <div class="muted" id="gpuExtra">—</div>
     <div class="muted" id="hostExtra">—</div>
   </div>
 
@@ -361,8 +377,9 @@ PANEL_HTML = """<!doctype html>
       <span class="muted" id="micNote">—</span>
     </div>
     <div class="muted" style="margin-top:8px" data-i18n="mic.hint">
-      The panel's microphone feeds the same ear as the phone: silence floor,
-      salience and the sleep gate all apply. One second of sound per request.
+      The panel's microphone feeds the same ear as the phone: room tone is
+      heard like everything else, and the memory gate decides what is kept.
+      One second of sound per request.
     </div>
   </div>
 
@@ -422,6 +439,8 @@ const I18N = {
     "knobs.hint": "主机参数下一次观测即生效；设备参数会转发给手机，下次轮询生效（分辨率需重新 Start）。",
     "host": "主机", "host.cpu": "CPU", "host.proc": "本进程",
     "host.mem": "内存", "host.disk": "磁盘", "host.cores": "核数 ",
+    "host.gpu": "GPU", "host.vram": "显存", "host.gpu.none": "未检测到 GPU",
+    "team": "Team Daydream",
     "host.up": "已开机 ",
     "mic": "麦克风", "mic.start": "开始收音", "mic.stop": "停止（静音）",
     "mic.on": "正在收音 · ", "mic.off": "已静音",
@@ -429,7 +448,7 @@ const I18N = {
     "mic.insecure": "这个页面不是安全上下文，浏览器禁止开麦。用 tailscale serve 开 HTTPS，或从 localhost 打开。",
     "mic.kept": "这一秒被记住了", "mic.silence": "安静，没到门槛",
     "mic.dull": "收到了，但没值得记的", "mic.failed": "发送失败：",
-    "mic.hint": "面板的麦克风接进同一只耳朵：静音门、显著度、睡眠门全都照常生效，每秒一段。",
+    "mic.hint": "面板的麦克风接进同一只耳朵：底噪也照样被听见，是否留下由记忆闸门决定，每秒一段。",
     "actions": "操作", "btn.wake": "唤醒", "btn.restart": "重启", "btn.stop": "停止",
     "raw": "原始状态", "token.ph": "控制令牌",
     "token.save": "记住",
@@ -477,6 +496,8 @@ const I18N = {
     "knobs.hint": "host knobs apply on the next observation; device knobs are forwarded to the phone and apply on its next poll (frame size needs a restart).",
     "host": "host", "host.cpu": "cpu", "host.proc": "this process",
     "host.mem": "memory", "host.disk": "disk", "host.cores": "cores ",
+    "host.gpu": "gpu", "host.vram": "vram", "host.gpu.none": "no GPU detected",
+    "team": "Team Daydream",
     "host.up": "up ",
     "mic": "microphone", "mic.start": "Start listening",
     "mic.stop": "Stop (mute)", "mic.on": "listening at ", "mic.off": "muted",
@@ -484,7 +505,7 @@ const I18N = {
     "mic.insecure": "Not a secure context: the browser will not open the microphone over plain HTTP. Use tailscale serve for HTTPS, or open the panel from localhost.",
     "mic.kept": "that second was kept", "mic.silence": "quiet, below the floor",
     "mic.dull": "heard, nothing worth keeping", "mic.failed": "send failed: ",
-    "mic.hint": "The panel's microphone feeds the same ear as the phone: silence floor, salience and the sleep gate all apply. One second of sound per request.",
+    "mic.hint": "The panel's microphone feeds the same ear as the phone: room tone is heard like everything else, and the memory gate decides what is kept. One second of sound per request.",
     "actions": "actions", "btn.wake": "Wake", "btn.restart": "Restart", "btn.stop": "Stop",
     "raw": "raw status", "token.ph": "control token",
     "token.save": "Remember",
@@ -680,6 +701,25 @@ function fill(j) {
     const d = h.disk || {};
     $("diskV").textContent = (d.free_gb ?? 0) + " GB free";
     setBar("diskBar", (d.percent ?? 0) / 100);
+    const g = j.gpu || {};
+    if (g.available) {
+      $("gpuV").textContent = g.name + "  " + (g.util_percent ?? 0).toFixed(0) + "%";
+      setBar("gpuBar", (g.util_percent ?? 0) / 100);
+      const used = (g.memory_used_mb ?? 0) / 1024;
+      const total = (g.memory_total_mb ?? 0) / 1024;
+      $("vramV").textContent = used.toFixed(1) + " / " + total.toFixed(1) + " GB";
+      setBar("vramBar", (g.memory_percent ?? 0) / 100);
+      const bits = [];
+      if (g.temperature_c != null) bits.push(g.temperature_c + " °C");
+      if (g.power_w != null) bits.push(g.power_w + " W");
+      $("gpuExtra").textContent = bits.join(" · ");
+    } else {
+      $("gpuV").textContent = t("host.gpu.none");
+      $("vramV").textContent = "—";
+      setBar("gpuBar", 0);
+      setBar("vramBar", 0);
+      $("gpuExtra").textContent = "";
+    }
     $("hostExtra").textContent =
       "proc " + (p.rss_mb ?? 0) + " MB · " + (p.threads ?? 0) + " threads · " +
       t("host.cores") + (h.cpu_count ?? "?") + " · " + t("host.up") +
@@ -913,6 +953,20 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.server.control_status())
             except Exception as exc:        # noqa: BLE001 - a panel must not crash the bot
                 return self._send(500, {"ok": False, "error": str(exc)})
+        if path == TEAM_LOGO:
+            try:
+                with open(os.path.join(ASSET_ROOT, "team-daydream.png"),
+                          "rb") as handle:
+                    blob = handle.read()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(blob)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                self.wfile.write(blob)
+                return
+            except OSError:
+                return self._send(404, {"ok": False, "error": "not found"})
         return self._send(404, {"ok": False, "error": "not found"})
 
     # -- POST --------------------------------------------------------------

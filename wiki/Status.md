@@ -1,0 +1,214 @@
+# Status
+
+## Phase
+
+The project is inside `STEP-1` — *an AI bot that keeps improving itself* — on
+the memory half of it. Both halves of `STEP-2` are in: the capability part (an
+HTTP uplink other devices feed senses through) on 2026-10-01, and the input
+part (perception reaching learning) on 2026-10-28. What `STEP-2` still owes is
+running for real, long enough for the data to mean anything.
+
+## Done
+
+- **Sensory loop** — see → hear → memorise → sleep when due, one cycle a
+  second, persisted across restarts.
+- **Three-layer memory** with a soft capacity: focus (6) / recent (65) /
+  long-term episodes (20,000, a disk budget rather than a shelf), availability
+  recomputed rather than stored.
+- **Event segmentation** by a 30-second window plus a content shock
+  (`OPEN-16`).
+- **Sleep** with selective transfer, real forgetting across all five stores,
+  and a **rhythm with no schedule in it** — 16 h awake / 8 h asleep,
+  phase-locked, proven by a test that integrates it for two weeks.
+- **Sleeping but still sensing**, with a severe observation able to startle the
+  agent awake (`PIPE-4`).
+- **Parameter provenance** — every number in `core/parameters.py` sits next to
+  the paper it came from (`OPEN-13`, `DATA-6`).
+- **Capability part** — an HTTP uplink other devices feed vision and hearing
+  through (`CAP-1`–`CAP-8`): raw bytes on the wire, perception and the gate on
+  the host. Both channels are now travelled end to end by a test that starts at
+  the device's `push` and ends in the host's `deliver` — until 2026-10-29 every
+  device test either turned the senses off or exercised a failure, so "a device
+  feeds the host" was asserted from the host's side only. `CAP-4` (linking
+  devices rather than only collecting from them) is not built.
+- **Input part** (`STEP-2`, `OPEN-10`) — the loop learns. An observation is
+  learned from only when it was memorised, so the one salience gate decides
+  both and there is no second threshold anywhere. What is learned is the
+  ledger keys the frame's regions joined, in the order they caught the eye;
+  a key holds no content (`OPEN-21 C`), so a pattern is "this, then that"
+  with a name for neither.
+- **Hearing** (`OPEN-22`) — the ear now hears instead of counting loudness.
+  PCM is cut into streams by frequency distance, each stream described by
+  four bounded numbers, filed by the *same* Barsalou rule vision uses
+  (`core/categories.py`, extracted so there is one copy), memorised behind
+  the same gate and learned from by the same `learn_from`. Memory is handed
+  `{"what": [...]}` rather than a `volume_band` integer, with no name in it.
+  Stream segregation follows the cue that needs no cut-off (Calcus 2024 L9),
+  and since 2026-10-31 it also follows temporal coherence: bands whose
+  envelopes rise and fall together are one stream even when they are far
+  apart (Shamma 2011; Teki 2013), with a band too flat to modulate left to the
+  frequency rule. Attention then decides two things: what gets in — the
+  admission bar drops while the same band keeps catching the ear (Sussman
+  2017 L40) — and what counts as an event of its own, because an
+  unattended change does not break the event it sits in (Sussman 2017
+  L43/L46). Vision passes no attention at all: nobody has measured that
+  for sight, and gating vision on an auditory result would be a second
+  inference rather than a citation.
+- **`IO-6` drawn** — the line between a perceptual state and a signal.
+  What may be stored is the category's simulation, the `what` of one act of
+  perception, and how often a thing has been met. What may not is anything
+  still acting as a signal: cochlear bands, V1/V2/V4 features, brightness,
+  raw samples — spent in the hearing of them. The word-keyed hearing
+  ledgers went with that line, because they broke this clause and `DATA-7`
+  at once, and so did the text path feeding them, a
+  `process_sensory_input` whose only writer called a method that no longer
+  exists, and `objects_recognized`, which nothing had appended to since the
+  detector was removed. Net −392 lines (167 added, 559 removed), plus a
+- **`DATA-5` on the ledgers** — what the senses keep as *numbers*.
+  `memory_strength` is gone: `episodes.py` had already called it an
+  engineering parameter, and `OPEN-19` deleted the same field from patterns
+  for the same reason. What replaces it is familiarity, which is what a
+  person has and is called `times_seen` — so seeing's ledger now evicts by a
+  budget kept exactly the way hearing's does, and the pass whose whole job
+  was lowering the number went with it. The body's own state stays
+  (`awareness_level`, `sensory_load`, `fatigue_level`, `visual_acuity`,
+  `hearing_sensitivity`): that is the half of `IO-6` which asks the bot to be
+  able to perceive itself, and it is not a memory.
+- **A body of its own** (`OPEN-23`) — fatigue that rises with the time spent
+  *working* rather than with the number of observations (a video feed and a
+  phone at 0.1 fps must tire it at the same wall-clock rate), boredom when
+  nothing is worth looking at, arousal and valence, and six emotions read off
+  the numbers the ear already produces. It lives in `core/body.py`.
+- **A vocabulary that forgets** — a word template is pruned by the same curve
+  and the same floor as an episode, with `last_heard` as its rehearsal clock,
+  so a word nobody says stops being a word (about 112 days unloaded, no load).
+- **A mouth that hears itself** (`CAP-11`, stage three) — the bot's own call
+  comes back through the room; formants close enough to what it emitted drift
+  the template instead of being filed as something it met.
+- **The phone** — `android/` is the same dumb sense organ for a handset:
+  Camera2 frames and raw PCM, no dependencies at all, and a screen that says
+  COLLECTING or IDLE rather than showing what it saw (`CAP-7`). Built and
+  signed; not yet run on a real handset.
+- **Every number has a level** — the constants that carry `# ASSUMPTION` are
+  graded: direct from an algorithm's own default, direct from a measurement,
+  measured on this project's own material, indirect, theoretical, engineering,
+  or unverified. A paper containing a number is not a paper measuring *this*
+  number, and the grading is where that distinction is written down.
+- **Licence** — AGPL-3.0 for the repository (`OPEN-20`), which also reserves a
+  permissive slot for anything fetched in from outside. The detector that slot
+  was written for has been removed; nothing is fetched any more.
+- **Test suite with CI.**
+
+## Perception: the rewrite is in
+
+The clause that drove it is `DATA-7` — *the format of consciousness must be
+generated by the agent itself, at runtime*. It rules out naming frames with an
+externally supplied label set, and it rules out vocabulary structures. `IO-7`
+independently requires the senses to stay within the pre-attentive layer.
+
+[Perception](Perception.md) describes it: region proposal by three-source
+conjunction, pre-attentive descriptors, and category induction that follows
+Barsalou's match-or-construct algorithm — with `what` holding an ordered
+sequence of representations rather than labels. That is now what the code
+does: there is no detector, no vocabulary anywhere along the path, and the
+ledger's keys are internal indices that never enter `what`.
+
+The other half of `DATA-7` has landed with it. `core/pure_learning.py` no
+longer holds a word list, a word-to-definition table, or a network whose
+input and output are word indices — none of which a person keeps. What is
+left in the learning system is what a person has: sequential pattern
+learning. (The human-like state that used to sit beside it lives in
+`core/body.py` now, and `core/human_like.py` itself is gone.) Two files went with them under
+`OPEN-9`: `core/pure_network.py`, which nothing referenced any more, and
+`core/baby_brain.py` with its test — a standalone prototype that never
+joined the pipeline, the same shape as the first `OPEN-9` deletion.
+
+Event segmentation moved with it. The early cut is no longer a distance from
+the frame the event started on — it is a prediction error running above the
+running event model's own baseline (Kurby & Zacks 2008). What that buys is
+specific: a slow drift is followed instead of cut, frame-to-frame noise sits
+in the baseline as much as in the error, and only an abrupt jump lifts the
+error above both.
+
+Three background questions shaped it, all settled by reading the literature
+rather than by opinion:
+
+- **How human memory stores its content** — which is why integer ids are
+  abandoned in favour of perceptual representations.
+- **When and how humans record** — gist before detail, which sets the priority
+  order inside `what`.
+- **How an event is delimited** — a running model and a relative criterion,
+  not a frozen snapshot and an absolute number.
+
+A fourth settled how focus affects fidelity: concentrating on one thing raises
+its resolution and lowers the threshold at which a weak signal is detected,
+which is what allows a noisy image to be remembered at all.
+
+## Next
+
+1. The numbers that are still `UNVERIFIED` after the source hunt — the 0.6
+   replay cut-off, the shock ratio that cuts an event, the floor under an
+   error vector, the startle threshold, the label floor above which an emotion
+   is named, and the arousal decay/effect sizes. Each has a direction in the
+   literature and no measurement, and the event-model constants are the same
+   story: the shape of the rule is Zacks' (2020), the time constants are ours.
+   They are graded rather than guessed at, and the list is kept where the
+   numbers are.
+2. A day with it, for real. A simulated one now runs in the suite
+   (`test_one_day.py`: two hundred observations through both senses, the
+   gate, sleep twice, and then every content clause checked against the
+   bytes actually on disk). It found one thing worth knowing — the soft
+   cache empties by promotion, not by the curve, because the floor takes
+   about 112 days to reach. What no test can stand in for is the thing
+   itself: a camera, a microphone, and the day `DATA-1` asks for.
+3. A human voice, for real. The formant and category work was measured on
+   synthetic vowels, which proves the algorithm and not the ear. It has now
+   been run on both: a 25.7 s VOCALOID4 / Miku V4 render (four vowel
+   categories, F1 500-880 Hz, F2 999-2724 Hz), and then on four minutes of
+   Chinese film dialogue from a Bilibili clip fed through the uplink at real
+   time. The bot's vocabulary went from 4 to 15 categories and then stopped
+   growing for the second half of the clip — the same vowels kept matching
+   existing categories instead of opening new ones — while its auditory
+   ledger went from 5 to 23. The two things that clip exposed have since been
+   fixed: a window with no measurable second formant no longer opens a
+   category of its own (19 of 1,093 windows on that clip), and a cluster at
+   F1 = 1693 Hz — the film score, not a voice — is now refused by a measured
+   ceiling on F1 rather than filed as a vowel.
+
+**Hearing is in.** Speech recognition stays excluded by `DATA-7` — its
+output is natural language — and hearing never got near it: the ear takes
+samples and leaves categories, with no word anywhere along the path. Since
+2026-10-30 it hears vowels by their formants (F1/F2, per stream, on the ERB
+scale), decides categories by a boundary between prototypes rather than by a
+similarity threshold, can say a learned sound back as a source-filter vowel,
+and carries eleven descriptors rather than six so that sound which is *not*
+speech has somewhere to live: flux, onset rate, harmonicity, pitch and a
+voiced flag. Four taught words come back as four categories; four minutes of
+film dialogue grew the vocabulary from 4 to 15 and then stopped; and sixty
+seconds of that clip took the body's arousal from 0.0 to 0.996 with no
+startle, which is what "feeling the music" means in an agent that stores
+shapes and not words.
+
+## Still open
+
+- The three constants the running event model still needs: how long it
+  integrates the recent past, how long its error baseline is, and how far the
+  error must rise before a cut. The literature gives the shape of the rule and
+  the name of the first of them — Zacks (2020) calls it the time constant of
+  integration of the prediction error signal — and no value for any of them.
+- The same for focus, three of them now: how long attention has to hold
+  before it counts as held, how fast it is released, and how far the peak may
+  travel and still be the same hold. The literature gives the shape of each
+  (sustained against transient, a focus about one degree across) and no value
+  for any. How far the lowered threshold drops was settled the same day and
+  left this list: 0.33, from the measured 50% contrast gain.
+
+## The longer arc
+
+| Clause | Direction |
+| --- | --- |
+| `ROAD-1` | near term: just run on **multiple devices** |
+| `ROAD-2` | next: act inside a **virtual environment** — the big challenge for the spine |
+| `ROAD-3` | form: **spider-like, eight legs** |
+| `ROAD-4` | last: **interact with reality** and complete the picture |
+| `STEP-3` | only after capability and input are done does the **vertebral pipeline** really begin |

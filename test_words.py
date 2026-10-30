@@ -292,6 +292,64 @@ def test_four_vowels_stay_four_units():
     assert len(words.units) == 4
 
 
+def test_a_continuum_flips_between_two_categories_and_never_lands_between():
+    """
+    Categorical perception (Liberman et al. 1957; Pisoni 1973): between two
+    neighbouring categories the answer changes once, at a boundary, and a
+    token in between is heard as one or the other - not as a third sound.
+    Under a single global threshold every middle token opened a category.
+
+    The continuum is /e/-/i/, which are neighbours: across a *wide* gap the
+    middle really is another vowel, and a third category there is correct.
+    """
+    words = Words()
+    for step in range(4):
+        words.observe(vowel(530, 1840, ms=240 + 10 * step,
+                            f0=120 + 5 * step), RATE, "cup")
+        words.observe(vowel(270, 2290, ms=240 + 10 * step,
+                            f0=120 + 5 * step), RATE, "cup")
+
+    labels = []
+    for step in range(9):
+        t = step / 8.0
+        labels += words.observe(
+            vowel(530 + (270 - 530) * t, 1840 + (2290 - 1840) * t),
+            RATE, "cup")
+
+    assert set(labels) == {0, 1}          # never a third sound in between
+    assert labels == sorted(labels)       # one flip, not flapping
+    assert len(words.templates) == 2
+
+
+def test_a_category_widens_as_it_hears_variation():
+    """
+    The perceptual magnet (Kuhl 1991; Feldman et al. 2009): once a category
+    has heard variation, a shifted token is still that category.  A category
+    that has only ever heard one rendering is narrower.
+    """
+    fresh = Words()
+    fresh.observe(vowel(500, 1500), RATE, "cup")
+    assert fresh.observe(vowel(650, 1950), RATE, "cup") == [1]
+
+    heard = Words()
+    for f1, f2 in [(500, 1500), (530, 1600)] * 4:
+        heard.observe(vowel(f1, f2), RATE, "cup")
+    assert len(heard.templates) == 1, "small variation is still one vowel"
+    assert heard.observe(vowel(650, 1950), RATE, "cup") == [0]
+
+
+def test_a_sound_outside_the_known_ones_is_a_new_category():
+    """Novelty: a 3000 Hz tone is not a bad /a/ or a bad /i/."""
+    words = Words()
+    words.observe(vowel(730, 1090), RATE, "cup")
+    words.observe(vowel(270, 2290), RATE, "cup")
+
+    units = words.observe(word(3000), RATE, "cup")
+
+    assert units == [2]
+    assert len(words.templates) == 3
+
+
 def test_stats_report_what_it_heard():
     words = Words()
     words.observe(word(440), RATE, "cup")

@@ -48,8 +48,37 @@ RELATIVE_FLOOR = 0.25        # a unit has to reach a quarter of the peak
 BANDS = 8
 BAND_LOW_HZ = 100.0
 BAND_HIGH_HZ = 7000.0
-SAME_UNIT = 0.95            # mean absolute difference, formants weighted 3x
-FORMANT_WEIGHT = 3.0
+# Categorical perception (2026-10-30)
+# -----------------------------------
+# A single similarity threshold for the whole vocabulary is not how a vowel
+# is heard.  What a person has is categories with a *boundary* between them:
+# identification flips sharply once a token crosses it (Liberman et al.
+# 1957), while tokens on the same side are pulled toward the prototype and
+# become hard to tell apart (Kuhl 1991's perceptual magnet; Feldman,
+# Griffiths & Morgan 2009 show that the pull is what optimal inference under
+# category noise produces).  So the decision is made *between* prototypes -
+# nearest wins, and the boundary is wherever two of them are equally close -
+# and a new category is built only when the token falls outside what the
+# nearest category has actually contained.
+#
+# That last part needs a number, and one is not in the literature: how far
+# outside counts as a different sound.  It is the ordinary outlier rule here
+# (three spreads), and the spread is learned from the category's own members
+# rather than set by hand.
+# # ASSUMPTION: three spreads, and a floor under a category that has only
+#               been heard once.  The floor comes from measurement, not
+#               taste: the widest same-vowel difference between voices
+#               (pitch 105-135 Hz, 220-280 ms) was 0.018 on this scale,
+#               while every cross-vowel difference was at least 0.10, so
+#               0.05 is 2.7x the widest within-vowel difference and half the
+#               narrowest between-vowel one.
+CATEGORY_SIGMAS = 3.0
+MIN_SPREAD = 0.05
+# Measured across the same voices: weighting the formants 10x widens the
+# gap between the widest within-vowel difference and the narrowest
+# between-vowel one from 0.062 to 0.084.  Peterson & Barney 1952 is why the
+# formants get to dominate at all - they are what places a vowel.
+FORMANT_WEIGHT = 10.0
 
 
 def _frames(samples, rate):
@@ -159,21 +188,73 @@ class Words:
 
     def __init__(self):
         self.templates = []                  # [np.ndarray]
+        self.spreads = []                    # [float] how varied each has been
         self.pairs = collections.Counter()   # (unit, scene) -> count
         self.scenes = collections.Counter()  # scene -> count
         self.units = collections.Counter()   # unit -> count
         self.seen = 0
 
     def _unit_for(self, vector):
-        best, best_sim = None, 0.0
+        """
+        Which category this token falls in - or none, and then it makes one.
+
+        The choice is made between prototypes (nearest wins), so the
+        boundary is sharp without a threshold: crossing the midpoint between
+        two categories changes the answer completely, which is the stair-step
+        identification function category perception means.  A token that is
+        farther than `CATEGORY_SIGMAS` spreads from the nearest category is
+        not a bad example of it; it is a new sound.
+        """
+        best, best_distance = None, float("inf")
         for index, template in enumerate(self.templates):
-            sim = similarity(vector, template)
-            if sim > best_sim:
-                best, best_sim = index, sim
-        if best is not None and best_sim >= SAME_UNIT:
+            distance = 1.0 - similarity(vector, template)
+            if distance < best_distance:
+                best, best_distance = index, distance
+
+        if best is None:
+            self.templates.append(vector)
+            self.spreads.append(0.0)
+            return 0
+
+        tolerance = CATEGORY_SIGMAS * self.spreads[best] + MIN_SPREAD
+        if len(self.templates) > 1:
+            # Between two categories, a token is an instance of the nearer
+            # one - a person hears an /a/ at the middle of an /a/-/i/
+            # continuum as one or the other, never as a third sound.  New
+            # categories come from outside the region the known ones span,
+            # and half the distance to the nearest other prototype is
+            # exactly that region.
+            tolerance = max(tolerance, 0.5 * self._spacing(best))
+        if best_distance <= tolerance:
+            self._assimilate(best, vector, best_distance)
             return best
+
         self.templates.append(vector)
+        self.spreads.append(0.0)
         return len(self.templates) - 1
+
+    def _spacing(self, index):
+        """Distance from this prototype to the nearest other one."""
+        template = self.templates[index]
+        return min(1.0 - similarity(template, other)
+                   for other_index, other in enumerate(self.templates)
+                   if other_index != index)
+
+    def _assimilate(self, index, vector, distance):
+        """
+        Drift the prototype toward the token that matched it, and widen by
+        how far that token was.
+
+        Barsalou's rule for a simulation that matches (drift toward the
+        instance), and the reason a category that has heard variation is
+        easier to join - the perceptual magnet is the same fact seen from
+        the listener's side.
+        """
+        count = max(1, self.units.get(index, 0))
+        self.templates[index] = (self.templates[index] * count + vector) / (
+            count + 1)
+        self.spreads[index] = (self.spreads[index] * count + distance) / (
+            count + 1)
 
     def observe(self, samples, rate, scene, now=None):
         """
@@ -261,6 +342,7 @@ class Words:
         return {
             "format": 2,
             "templates": [[float(x) for x in row] for row in self.templates],
+            "spreads": [float(x) for x in self.spreads],
             "pairs": [[unit, scene, count]
                       for (unit, scene), count in self.pairs.items()],
             "scenes": dict(self.scenes),
@@ -281,10 +363,14 @@ class Words:
                 self.templates, self.pairs = [], collections.Counter()
                 self.scenes, self.units = (collections.Counter(),
                                            collections.Counter())
+                self.spreads = []
                 self.seen = 0
                 return
             self.templates = [np.array(row, dtype=np.float64)
                               for row in state.get("templates", [])]
+            self.spreads = [float(x) for x in state.get("spreads", [])]
+            while len(self.spreads) < len(self.templates):
+                self.spreads.append(0.0)
             self.pairs = collections.Counter({
                 (int(unit), scene): int(count)
                 for unit, scene, count in state.get("pairs", [])})
@@ -294,6 +380,7 @@ class Words:
             self.seen = int(state.get("seen", 0))
         except (TypeError, ValueError):
             self.templates, self.pairs = [], collections.Counter()
+            self.spreads = []
 
     def stats(self):
         """

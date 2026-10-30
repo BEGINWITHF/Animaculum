@@ -46,6 +46,8 @@ import argparse
 import json
 import os
 import queue
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -55,6 +57,24 @@ import urllib.request
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(ROOT, "configs", "uplink.json")
 PATH = "/v1/observations"
+AUDIO_RATE = 16000
+
+
+def find_ffmpeg():
+    """The decoder used for the sound track; None when there is none."""
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    for candidate in (
+            r"C:\Program Files\ffmpeg\bin\ffmpeg.exe",
+            os.path.expandvars(
+                r"%LOCALAPPDATA%\Microsoft\WinGet\Packages"
+                r"\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe"
+                r"\ffmpeg-8.1.2-full_build\bin\ffmpeg.exe")):
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
 
 
 def load_config(path=CONFIG):
@@ -79,6 +99,90 @@ def post(host, port, token, device, jpeg, captured_at_ms):
             return response.status == 200
     except (urllib.error.URLError, OSError):
         return False
+
+
+def post_audio(host, port, token, device, pcm, rate, captured_at_ms):
+    request = urllib.request.Request(
+        "http://%s:%d%s" % (host, port, PATH),
+        data=pcm,
+        method="POST",
+        headers={
+            "Authorization": "Bearer %s" % token,
+            "Content-Type": "audio/pcm",
+            "X-Device-Id": device,
+            "X-Sample-Rate": str(rate),
+            "X-Channels": "1",
+            "X-Captured-At": str(captured_at_ms),
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status == 200
+    except (urllib.error.URLError, OSError):
+        return False
+
+
+def stream_audio(ffmpeg, path, start, seconds):
+    """
+    Yield 1-second s16le mono chunks from the clip's sound track.
+
+    ffmpeg is used rather than a Python decoder because the point is to take
+    the audio exactly as the file carries it.  Nothing is transcribed: what
+    leaves here is PCM, and the host is the only thing that hears it (CAP-7).
+    """
+    command = [ffmpeg, "-v", "error", "-nostdin"]
+    if start > 0:
+        command += ["-ss", str(start)]
+    command += ["-i", path, "-vn", "-ac", "1", "-ar", str(AUDIO_RATE),
+                "-f", "s16le", "-"]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL)
+    chunk_bytes = AUDIO_RATE * 2
+    try:
+        while True:
+            chunk = process.stdout.read(chunk_bytes)
+            if not chunk:
+                break
+            yield chunk
+    finally:
+        try:
+            process.kill()
+        except OSError:
+            pass
+
+
+def run_audio(ffmpeg, args, host, port, token, wall_start, stats, deadline):
+    """
+    Send the sound track alongside the frames, at the same starting instant.
+
+    A phone sends one second of audio for every three seconds of video; a
+    file can give every second, and that is nearer to hearing the person
+    rather than sampling them.  The pacing is the clip's own, for the same
+    reason the frames are: the bot's clocks are wall clocks.
+    """
+    started = time.monotonic()
+    index = 0
+    try:
+        for chunk in stream_audio(ffmpeg, args.path, args.start,
+                                  args.seconds):
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+            captured_at = int((wall_start + index) * 1000)
+            ok = post_audio(host, port, token, args.device + "-ear",
+                            chunk, AUDIO_RATE, captured_at)
+            with stats["lock"]:
+                if ok:
+                    stats["audio_sent"] += 1
+                    stats["audio_bytes"] += len(chunk)
+                else:
+                    stats["audio_failed"] += 1
+            index += 1
+            delay = started + index - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+    except Exception as exc:                      # noqa: BLE001 - a bad clip
+        with stats["lock"]:
+            stats["audio_error"] = str(exc)
 
 
 def main():
@@ -106,6 +210,8 @@ def main():
                         help="skip this many seconds of the clip")
     parser.add_argument("--dry-run", action="store_true",
                         help="report what the file is and send nothing")
+    parser.add_argument("--no-audio", action="store_true",
+                        help="send frames only; the sound track is dropped")
     args = parser.parse_args()
 
     import cv2
@@ -144,6 +250,13 @@ def main():
           % (host, port, args.fps, args.scale))
     print("device    %s" % args.device)
 
+    ffmpeg = None if args.no_audio else find_ffmpeg()
+    if not args.no_audio and ffmpeg is None:
+        print("sound     no ffmpeg found - frames only")
+    elif ffmpeg:
+        print("sound     the clip's own track, %d Hz mono, one second at a time"
+              % AUDIO_RATE)
+
     if args.dry_run:
         print("dry run: nothing was sent")
         cap.release()
@@ -170,8 +283,10 @@ def main():
     # without limit.
     workers = max(1, int(args.workers))
     send_queue = queue.Queue(maxsize=workers * 2)
-    stats = {"sent": 0, "failed": 0, "bytes": 0}
-    lock = threading.Lock()
+    stats = {"sent": 0, "failed": 0, "bytes": 0,
+             "audio_sent": 0, "audio_failed": 0, "audio_bytes": 0,
+             "audio_error": None, "lock": threading.Lock()}
+    lock = stats["lock"]
     lagged = False
 
     def worker():
@@ -198,6 +313,15 @@ def main():
                for _ in range(workers)]
     for thread in threads:
         thread.start()
+
+    audio_thread = None
+    if ffmpeg is not None:
+        audio_thread = threading.Thread(
+            target=run_audio,
+            args=(ffmpeg, args, host, port, token, wall_start, stats,
+                  deadline),
+            daemon=True)
+        audio_thread.start()
 
     try:
         index = 0
@@ -250,6 +374,12 @@ def main():
           % (sent, stats["bytes"] / 1e6, stats["failed"], elapsed))
     if elapsed > 0:
         print("rate %.1f frames/s" % (sent / elapsed))
+    if audio_thread is not None:
+        print("sent %d s of sound (%.1f MB), %d failed"
+              % (stats["audio_sent"], stats["audio_bytes"] / 1e6,
+                 stats["audio_failed"]))
+        if stats["audio_error"]:
+            print("sound stopped: %s" % stats["audio_error"])
     print()
     print("Now look at the ledger: `python memory_report.py` on the host, or "
           "the operator panel.  Categories added means it learned from the "

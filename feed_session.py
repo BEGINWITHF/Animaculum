@@ -20,6 +20,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CLIPS = [
+    os.path.join(os.environ.get("TEMP", "."), "opencode", "clean", "zoo.avi"),
     os.path.join(os.environ.get("TEMP", "."), "opencode", "clean", "minecraft.avi"),
     os.path.join(os.environ.get("TEMP", "."), "opencode", "clean", "train2.avi"),
     os.path.join(os.environ.get("TEMP", "."), "opencode", "clean", "train.avi"),

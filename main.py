@@ -14,7 +14,7 @@ from datetime import datetime
 from core.sensory import SensorySystem
 from core.pure_learning import PureLearningSystem
 from core.memory_pipeline import MemoryPipeline, visual_salience, audio_salience
-from core.parameters import SILENCE_FLOOR, VOICE_TTL_S
+from core.parameters import VOICE_TTL_S
 from core import parameters as P
 from core.host_ingest import HostIngest
 from core.uplink import ObservationServer, API_VERSION
@@ -203,7 +203,12 @@ def sense_once(camera, mic):
         # 2. HEAR - Microphone captures sounds
         if mic.available:
             sound = mic.listen(duration=1)
-            if sound and sound["volume"] > SILENCE_FLOOR:  # above room tone
+            # A real room always has a noise floor and the bot cannot avoid
+            # hearing it (2026-10-31).  Only a digitally silent buffer is
+            # skipped; whether the room tone is worth remembering is the
+            # gate's decision below, not this branch's.
+            if sound and sound.get("data") is not None and \
+                    np.any(sound.get("data")):
                 # OPEN-22: hear the samples, not a volume number.  The old
                 # line handed `hear_sound("sound")` a constant string that
                 # was never audio, and wrote {"volume_band": ...} - one

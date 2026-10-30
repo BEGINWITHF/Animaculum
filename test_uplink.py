@@ -400,6 +400,25 @@ def test_room_tone_from_a_remote_mic_is_not_memorised(host):
 
 
 @needs_numpy
+def test_room_tone_reaches_the_ear_and_is_only_the_gate_s_decision(host):
+    """
+    2026-10-31, the author: "杂音也应该是bot所获取的声音的一部分".  A quiet
+    but non-silent buffer is heard - the old SILENCE_FLOOR used to refuse it
+    before perception - and whether it is remembered is the gate's call.
+    """
+    samples = 4410
+    quiet = struct.pack(
+        "<%dh" % samples,
+        *[int(32767 * 0.004 * ((i % 44) - 22) / 22.0) for i in range(samples)])
+
+    result = host("sound", quiet, {"device": DEVICE})
+
+    assert result["recorded"] is True          # permissive gate in this fixture
+    assert host.spy and host.spy[0][1]["what"], "it must have been heard"
+    assert host.spy[0][2] < 0.05               # and it is quiet, by salience
+
+
+@needs_numpy
 def test_a_loud_remote_sample_is_memorised(host):
     result = host("sound", pcm(0.5), {"device": DEVICE})
 

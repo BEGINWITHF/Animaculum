@@ -138,15 +138,14 @@ PROMOTE_MIN_AGE_S = 86400.0    # 1 day
 # What even counts as an observation - the filters before the gate
 # ---------------------------------------------------------------------------
 
-# A microphone reading at or below this is room tone, not a sound.
-# SOURCE: the pre-existing cut in main.py's hearing branch, lifted here so a
-#         local mic and a remote one cannot drift apart - they were about to
-#         be two separate 0.01 literals.
-# # ASSUMPTION: no measurement stands behind 0.01. It is an amplitude
-#               fraction of full scale, i.e. -40 dBFS.
-# SWAP:   a noise-floor reading from a real room; main.py and
-#         core/host_ingest.py both read this one name.
-SILENCE_FLOOR = 0.01
+# REMOVED 2026-10-31 (author: "杂音也应该是bot所获取的声音的一部分。在真实的
+# 环境中它不可能不接收杂音").  SILENCE_FLOOR used to drop anything quieter
+# than -40 dBFS before the ear saw it, which made a fixed amplitude cut the
+# arbiter of what could be heard.  It no longer exists: only a digitally
+# silent buffer is skipped (there is nothing in it to perceive), and whether
+# room tone is worth *remembering* is the gate's decision (PIPE-4).  The old
+# name is kept here only as a comment so a reader of an old log can find out
+# where it went.
 
 
 # ---------------------------------------------------------------------------

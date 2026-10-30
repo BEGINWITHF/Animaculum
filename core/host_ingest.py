@@ -26,7 +26,7 @@ import threading
 import time
 
 from core.memory_pipeline import audio_salience, visual_salience
-from core.parameters import PROMOTE_MIN_AGE_S, SILENCE_FLOOR
+from core.parameters import PROMOTE_MIN_AGE_S
 from core.uplink import UplinkError
 
 
@@ -168,10 +168,13 @@ class HostIngest:
 
         volume = float(np.abs(samples).mean()) / 32768.0
 
-        # Room tone is not an observation.  The device transmits regardless -
-        # CAP-7 forbids it deciding what is worth sending - so the filter
-        # lives here, where the local loop applies it too.
-        if volume <= SILENCE_FLOOR:
+        # A real room has a noise floor, and the author's rule is that the
+        # bot cannot avoid it: room tone is part of what it hears, not
+        # something a filter may throw away before the ear sees it.  Only a
+        # digitally silent buffer is refused - there is literally nothing to
+        # perceive - and whether the room tone is worth *remembering* is the
+        # gate's decision (PIPE-4), not this function's.
+        if not np.any(samples):
             return {"channel": "sound", "recorded": False, "silence": True}
 
         # OPEN-22: the same ear the local loop uses, behind the same gate.

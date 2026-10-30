@@ -130,10 +130,17 @@ def visual_salience(objects, known_objects=None):
 
 
 def audio_salience(volume):
-    """Salience of one audio observation, 0..1: room tone is not a memory."""
+    """
+    Salience of one audio observation, 0..1.
+
+    Room tone is *heard* - the ear takes every non-silent buffer - but it is
+    not remembered: the gain below is what keeps a constant noise floor under
+    the gate.  Perception and memory are separate decisions (PIPE-4), which
+    is the point of the 2026-10-31 change.
+    """
     # # ASSUMPTION (engineering): a gain of 3.0.  Nothing measured it; it
     # makes ordinary speech (volume ~0.05-0.2) clear the 0.25 gate and a
-    # quiet room (below SILENCE_FLOOR, ~0.006) not.
+    # quiet room (~0.006) not.
     return max(0.0, min(1.0, float(volume) * 3.0))
 
 

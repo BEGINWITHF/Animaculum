@@ -15,10 +15,11 @@ from core import emotion
 
 
 def descriptor(pitch=0.5, energy=0.5, speed=0.5, harmonicity=0.5,
-               bright=0.5):
+               bright=0.5, spread=0.5):
     """A descriptor with only the cues these tests care about set."""
     out = [0.0] * 11
     out[0] = bright
+    out[1] = spread
     out[2] = energy
     out[7] = speed
     out[8] = harmonicity
@@ -75,6 +76,21 @@ def test_nothing_distinctive_is_neutral():
 
     assert result["label"] == "neutral"
     assert result["confidence"] < emotion.LABEL_FLOOR
+
+
+def test_low_loud_consonant_wide_with_few_onsets_is_surprise():
+    """
+    Li et al. 2026: surprise = longer duration, lower F0 mean, higher HNR
+    and RMS, wider spectral spread.  Duration is proxied by few onsets and
+    spread by flatness (an act is one second, so neither is measured
+    directly).
+    """
+    result = emotion.assess(
+        descriptor(pitch=0.15, energy=0.8, speed=0.1, harmonicity=0.9,
+                   bright=0.3, spread=0.9),
+        valence=0.5, arousal=0.6, tonality=None)
+
+    assert result["label"] == "surprise"
 
 
 def test_scores_are_kept_and_bounded():

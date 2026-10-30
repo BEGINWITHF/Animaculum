@@ -7,12 +7,14 @@ the paper behind each. What these tests hold down:
 D1 hearing segregates rather than merely noticing change: two tones well
 apart in frequency come back as two streams, one tone as one stream.
 
-D2 segregate before describing - the streams are the units, and the four
+D2 segregate before describing - the streams are the units, and the six
 numbers belong to a stream, not to the window.
 
-D7 exactly four descriptors, each bounded, because the induction rule
+D7 six descriptors, each bounded, because the induction rule
 measures a mean absolute difference and one unbounded dimension would
-swamp the other three.
+swamp the others. Four until 2026-10-30; F1 and F2 were added because a
+centroid collapses them into one number and two vowels merged (Peterson &
+Barney 1952).
 
 D8 nothing in a descriptor or a key names anything. `what` is floats; a
 key is a decimal string. That is DATA-7 and OPEN-21 C, and it is the whole
@@ -93,15 +95,15 @@ def test_two_well_separated_tones_come_back_as_two_streams(tmp_path):
 
 
 @needs_numpy
-def test_a_stream_is_described_by_four_bounded_numbers(tmp_path):
-    """D7: four, and bounded - the induction rule divides, not ranks."""
+def test_a_stream_is_described_by_six_bounded_numbers(tmp_path):
+    """D7: six, and bounded - the induction rule divides, not ranks."""
     hearing = HearingSystem(str(tmp_path))
 
     heard = hearing.hear_samples(_tone((440.0, 1.0), (3000.0, 0.6)), 44100)
 
     assert heard["what"]
     for descriptor in heard["what"]:
-        assert len(descriptor) == 4
+        assert len(descriptor) == 6
         for value in descriptor:
             assert isinstance(value, float)
             assert 0.0 <= value <= 1.0

@@ -21,7 +21,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from core.words import Words, units_in, profile, cosine
+from core.words import Words, units_in, profile, similarity
 
 RATE = 16000
 
@@ -61,7 +61,7 @@ def test_the_same_sound_is_one_unit_and_a_different_one_is_two():
 def test_profiles_of_the_same_word_are_close():
     a = profile(word(440))
     b = profile(word(440))
-    assert cosine(a, b) > 0.99
+    assert similarity(a, b) > 0.99
 
 
 def test_a_word_learns_which_scene_it_belongs_to():
@@ -92,15 +92,15 @@ def test_a_sound_that_happens_everywhere_explains_nothing():
         assert not ranked or ranked[0][0] < 1.5
 
 
-def test_render_gives_partials_that_sum_to_one():
+def test_render_gives_the_two_resonances():
     words = Words()
-    words.observe(word(440), RATE, "cup")
+    words.observe(vowel(500, 1500), RATE, "cup")
+    assert words.templates
 
-    partials = words.render(0)
+    got = words.render(0)
 
-    assert partials and len(partials) == 8
-    assert sum(p[1] for p in partials) == pytest.approx(1.0, abs=0.01)
-    assert all(100 <= p[0] <= 7000 for p in partials)
+    assert got is not None
+    assert got["f1"] > 100 and got["f2"] > got["f1"]
 
 
 def test_nothing_is_said_before_anything_is_learned():
@@ -117,15 +117,15 @@ def test_it_says_the_sound_that_kept_arriving_with_this():
     from core.voice import Voice
     words = Words()
     for _ in range(6):
-        words.observe(word(440), RATE, "cup")
-        words.observe(word(1800), RATE, "table")   # a different scene
+        words.observe(vowel(500, 1500), RATE, "cup")
+        words.observe(vowel(300, 800), RATE, "table")
 
     call = Voice().name(words, "cup", 100.0)
 
     assert call is not None
     assert call["cmd"] == "say"
     assert call["call"] == "name"
-    assert len(call["partials"]) == 8
+    assert call["f1"] > 0 and call["f2"] > call["f1"]
 
 
 def test_a_spoken_name_looks_like_a_call():
@@ -204,6 +204,92 @@ def test_the_vocabulary_survives_a_restart():
     assert restored.scenes == words.scenes
     assert restored.guess("cup") == words.guess("cup")
     assert restored.seen == words.seen
+
+
+def test_a_vocabulary_from_before_the_formant_change_is_dropped(capsys):
+    """
+    Format 1 stored F1/F2 as ratios of 8000 Hz; format 2 stores them on the
+    ERB scale.  A row of the same length with a different meaning is worse
+    than no row, so it is dropped out loud.
+    """
+    words = Words()
+    words.load({
+        "templates": [[0.1] * 10],
+        "pairs": [[0, "cup", 3]],
+        "scenes": {"cup": 3},
+        "units": {"0": 3},
+        "seen": 3,
+    })
+
+    assert words.templates == []
+    assert words.seen == 0
+    assert "dropping 1 template" in capsys.readouterr().out
+
+
+def vowel(f1, f2, rate=16000, ms=250, f0=120.0):
+    """A source-filter vowel: a glottal pulse train through two resonators."""
+    from core.formants import resonator
+    t = np.arange(int(rate * ms / 1000)) / float(rate)
+    pulses = np.zeros(len(t))
+    period = int(rate / f0)
+    pulses[::period] = 1.0
+    voiced = resonator(pulses, rate, f1, 90.0)
+    return resonator(voiced, rate, f2, 110.0)
+
+
+def test_the_formants_of_a_synthetic_vowel_are_found():
+    from core import formants
+    signal = vowel(300, 2200)
+
+    found = formants.estimate(signal, RATE, count=2)
+
+    assert len(found) == 2
+    low, high = found[0][0], found[1][0]
+    assert abs(low - 300) < 90
+    assert abs(high - 2200) < 300
+
+
+def test_two_vowels_with_the_same_brightness_are_told_apart():
+    """
+    The failure that started this: /u/-like and /a/-like merged.  Their band
+    energies overlap; their formants do not.
+    """
+    from core.words import profile, similarity
+    u = profile(vowel(300, 800), RATE)
+    a = profile(vowel(800, 1200), RATE)
+
+    assert u is not None and a is not None
+    assert len(u) == 10                    # 8 bands + F1 + F2
+    assert similarity(u, a) < 0.95
+
+
+def test_a_vowel_is_still_itself_on_repeat():
+    from core.words import profile, similarity
+    first = profile(vowel(400, 1500), RATE)
+    second = profile(vowel(400, 1500), RATE)
+    assert similarity(first, second) > 0.99
+
+
+def test_four_vowels_stay_four_units():
+    """
+    The whole point of D7's revision: four words, four units.  Before the
+    formants there were three, because /a/ and /e/ shared a centroid.
+
+    Each vowel is heard twice in different voices - a woman-ish 105 Hz for
+    220 ms and a man-ish 120 Hz for 250 ms.  Whole-word identity is not
+    pitch, so the same vowel must still be the same unit, and two vowels
+    must not be.
+    """
+    words = Words()
+    corners = [(730, 1090), (270, 2290), (300, 870), (530, 1840)]
+
+    for f1, f2 in corners:
+        words.observe(vowel(f1, f2, ms=250, f0=120.0), RATE, "cup")
+    for f1, f2 in corners:
+        words.observe(vowel(f1, f2, ms=220, f0=105.0), RATE, "cup")
+
+    assert len(words.templates) == 4
+    assert len(words.units) == 4
 
 
 def test_stats_report_what_it_heard():

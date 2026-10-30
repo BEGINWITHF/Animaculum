@@ -88,7 +88,8 @@ class Voice(private val cfg: UplinkConfig) {
             if (kind != "tone") {
                 if (kind != "say") continue
                 // CAP-11: a learned sound, reproduced as partials.
-                say(command.optJSONArray("partials"),
+                say(command.optDouble("f1", 0.0),
+                    command.optDouble("f2", 0.0),
                     command.optInt("ms", 250))
                 continue
             }
@@ -103,17 +104,31 @@ class Voice(private val cfg: UplinkConfig) {
     }
 
     /**
-     * A learned sound: several partials at once, shaped by a soft envelope.
+     * A learned sound, made the way a person makes one.
      *
-     * The host learned which band energies keep arriving with a thing; this
-     * is the mouth that gives them back. It is not speech - it is the vowel
-     * shape of whatever it heard - and that is deliberate: it can only say
-     * what it can imitate (CAP-11).
+     * Not partials at band energies any more: a glottal pulse train through
+     * two resonances at F1 and F2 is the source-filter model of a vowel
+     * (Fant 1960), and it is what the ear that learned the sound expects to
+     * hear back. The numbers come from the host; this class is only the
+     * vocal tract.
      */
-    private fun say(partials: org.json.JSONArray?, milliseconds: Int) {
-        if (partials == null || partials.length() == 0) return
+    private fun say(f1: Double, f2: Double, milliseconds: Int) {
+        if (f1 <= 0 || f2 <= 0) return
         val rate = SAMPLE_RATE
         val count = maxOf(1, rate * milliseconds / 1000)
+        val source = DoubleArray(count)
+        val period = maxOf(1, (rate / 120.0).toInt())
+        var index = 0
+        while (index < count) {
+            source[index] = 1.0
+            index += period
+        }
+        val shaped = resonant(resonant(source, rate, f1, 90.0), rate, f2, 110.0)
+
+        var peak = 0.0
+        for (value in shaped) peak = maxOf(peak, kotlin.math.abs(value))
+        if (peak <= 0.0) return
+
         val samples = ShortArray(count)
         val fade = minOf(count / 4, rate / 100)
         for (k in 0 until count) {
@@ -122,15 +137,26 @@ class Voice(private val cfg: UplinkConfig) {
                 k > count - fade -> (count - k).toDouble() / fade
                 else -> 1.0
             }
-            var value = 0.0
-            for (i in 0 until partials.length()) {
-                val partial = partials.getJSONArray(i)
-                value += sin(2.0 * PI * partial.getDouble(0) * k / rate) *
-                    partial.getDouble(1)
-            }
-            samples[k] = (value * AMPLITUDE * envelope).toInt().toShort()
+            samples[k] = (shaped[k] / peak * AMPLITUDE * 0.8 * envelope)
+                .toInt().toShort()
         }
         write(samples, milliseconds)
+    }
+
+    /** One two-pole resonance, the smallest thing that makes a formant. */
+    private fun resonant(input: DoubleArray, rate: Int, hz: Double,
+                         bandwidth: Double): DoubleArray {
+        val r = kotlin.math.exp(-Math.PI * bandwidth / rate)
+        val theta = 2.0 * Math.PI * hz / rate
+        val a1 = 2.0 * r * kotlin.math.cos(theta)
+        val a2 = -r * r
+        val out = DoubleArray(input.size)
+        for (n in input.indices) {
+            val previous = if (n > 0) out[n - 1] else 0.0
+            val before = if (n > 1) out[n - 2] else 0.0
+            out[n] = input[n] + a1 * previous + a2 * before
+        }
+        return out
     }
 
     private fun write(samples: ShortArray, milliseconds: Int) {

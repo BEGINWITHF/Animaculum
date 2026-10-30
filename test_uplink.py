@@ -413,7 +413,7 @@ def test_a_loud_remote_sample_is_memorised(host):
     descriptors = host.spy[0][1]["what"]
     assert descriptors, "a loud sample must describe at least one stream"
     for descriptor in descriptors:
-        assert len(descriptor) == 4
+        assert len(descriptor) == 6
         for value in descriptor:
             assert 0.0 <= value <= 1.0
     assert host.spy[0][2] == pytest.approx(1.0)

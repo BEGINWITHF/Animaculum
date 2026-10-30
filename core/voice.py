@@ -208,8 +208,8 @@ class Voice:
         del self.log[:-20]
         return {"cmd": "say", "call": "name",
                 "why": "the sound that keeps arriving with this",
-                "partials": partials, "ms": 250}
-
+                "f1": partials["f1"], "f2": partials["f2"], "ms": 250}
+    
     def _record(self, kind, now, body, pipeline):
         """Say it, and keep the receipt: what was said, and from what state."""
         command = self._say(kind, now)

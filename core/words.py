@@ -37,6 +37,8 @@ import time
 
 import numpy as np
 
+from core import formants
+
 # # ASSUMPTION: segmentation parameters.  No paper gives these for a robot;
 # they are the usual values for syllable-sized energy bursts in speech.
 FRAME_MS = 20
@@ -46,7 +48,8 @@ RELATIVE_FLOOR = 0.25        # a unit has to reach a quarter of the peak
 BANDS = 8
 BAND_LOW_HZ = 100.0
 BAND_HIGH_HZ = 7000.0
-SAME_UNIT = 0.90             # cosine similarity to count as the same unit
+SAME_UNIT = 0.95            # mean absolute difference, formants weighted 3x
+FORMANT_WEIGHT = 3.0
 
 
 def _frames(samples, rate):
@@ -92,17 +95,20 @@ def units_in(samples, rate):
     return [(a, b) for a, b in out if max_len >= (b - a) >= min_len]
 
 
-def profile(samples):
+def profile(samples, rate=16000):
     """
-    Eight log-spaced band energies, normalised - a crude syllable identity.
+    What a sound *is*, for the purpose of telling it from another.
 
-    Not a phoneme: there are no formants here.  It is enough to tell one
-    repeated utterance from another, which is all a first count needs.
+    Eight band shares (the shape of the spectrum) plus F1 and F2 on the
+    ERB-rate scale (where its resonances sit).  Both parts are bounded
+    0..1, which is what lets the similarity below be a difference rather
+    than an angle.
     """
     if len(samples) < 64:
         return None
-    spectrum = np.abs(np.fft.rfft(samples.astype(np.float64)))
-    freqs = np.fft.rfftfreq(len(samples), 1.0 / 16000.0)
+    data = np.asarray(samples, dtype=np.float64)
+    spectrum = np.abs(np.fft.rfft(data))
+    freqs = np.fft.rfftfreq(len(data), 1.0 / float(rate))
 
     edges = np.geomspace(BAND_LOW_HZ, BAND_HIGH_HZ, BANDS + 1)
     values = []
@@ -112,14 +118,33 @@ def profile(samples):
     total = sum(values)
     if total <= 0:
         return None
-    return np.array([v / total for v in values], dtype=np.float64)
+    bands = np.array([v / total for v in values], dtype=np.float64)
+
+    f1, f2 = formants.normalised(data, rate)
+    return np.concatenate([bands, np.array([f1, f2], dtype=np.float64)])
 
 
-def cosine(a, b):
-    na, nb = float(np.linalg.norm(a)), float(np.linalg.norm(b))
-    if na <= 0 or nb <= 0:
+def similarity(a, b):
+    """
+    How alike two profiles are: one minus a weighted mean absolute
+    difference, on the same rule vision and hearing use (Barsalou 1999 -
+    a simulation is matched by how close it is, not by its angle).
+
+    Cosine was tried first and was the wrong tool: every component is
+    non-negative, so a weighted-up positive sub-vector drags every pair
+    toward the same direction and four different vowels scored 0.93 with
+    each other.  Formants are weighted up because they are what a person
+    hears a vowel by (Peterson & Barney 1952), and eight coarse bands are
+    nearly the same for every voiced sound.
+    """
+    a = np.asarray(a, dtype=np.float64)
+    b = np.asarray(b, dtype=np.float64)
+    if a.shape != b.shape or not a.size:
         return 0.0
-    return float(np.dot(a, b) / (na * nb))
+    difference = np.abs(a - b)
+    # Bands weigh 1, the two formants weigh FORMANT_WEIGHT each.
+    total = difference[:BANDS].sum() + FORMANT_WEIGHT * difference[BANDS:].sum()
+    return 1.0 - float(total) / (BANDS + 2.0 * FORMANT_WEIGHT)
 
 
 class Words:
@@ -142,7 +167,7 @@ class Words:
     def _unit_for(self, vector):
         best, best_sim = None, 0.0
         for index, template in enumerate(self.templates):
-            sim = cosine(vector, template)
+            sim = similarity(vector, template)
             if sim > best_sim:
                 best, best_sim = index, sim
         if best is not None and best_sim >= SAME_UNIT:
@@ -165,7 +190,7 @@ class Words:
 
         found = []
         for start, end in units_in(samples, rate):
-            vector = profile(samples[start:end])
+            vector = profile(samples[start:end], rate)
             if vector is None:
                 continue
             unit = self._unit_for(vector)
@@ -203,35 +228,38 @@ class Words:
         scored.sort(reverse=True)
         return scored[:top]
 
-    def render(self, unit, ms=250):
+    def render(self, unit):
         """
-        Turn a learned unit into something a mouth could produce.
+        The two resonances of a learned unit - all a mouth needs to say it.
 
-        The template is eight band energies; a crude vocal tract is eight
-        partials at those bands, each at its own loudness. That is not speech
-        and it is not a word in any language - it is a vowel-shaped sound
-        whose *shape* is the one that kept arriving with that thing. A baby
-        does the same thing before it has phonemes: it reproduces the
-        envelope of what it heard.
-
-        Returns [[hz, amplitude], ...] with amplitudes summing to one, or
-        None if there is no such unit.
+        Not partials any more: a person does not emit band energies, they
+        drive a glottal source through a vocal tract, and what makes the
+        vowel is where the tract resonates (Fant 1960).  So the host sends
+        F1 and F2 and the device does the filtering; the sound it makes is
+        the shape of the one it heard.
         """
         if not (0 <= unit < len(self.templates)):
             return None
         template = self.templates[unit]
-        edges = np.geomspace(BAND_LOW_HZ, BAND_HIGH_HZ, BANDS + 1)
-        centres = np.sqrt(edges[:-1] * edges[1:])
-        total = float(template.sum())
-        if total <= 0:
+        if len(template) < 10:
             return None
-        return [[round(float(hz), 1), round(float(amp / total), 3)]
-                for hz, amp in zip(centres, template)]
+        f1 = formants.hz_from_fraction(template[8])
+        f2 = formants.hz_from_fraction(template[9])
+        if f1 <= 0 or f2 <= 0:
+            return None
+        return {"f1": round(f1), "f2": round(f2)}
 
     def state(self):
         """Everything learned, as plain JSON - word learning must survive a
-        restart, or every deploy wipes the vocabulary."""
+        restart, or every deploy wipes the vocabulary.
+
+        `format` 2 (2026-10-30): the last two numbers of a template used to
+        be F1/F2 as ratios of 8000 Hz; they are now positions on the ERB
+        scale.  Same length, different meaning - a format-1 row would be
+        read as the wrong vowel, so `load` drops those and says how many.
+        """
         return {
+            "format": 2,
             "templates": [[float(x) for x in row] for row in self.templates],
             "pairs": [[unit, scene, count]
                       for (unit, scene), count in self.pairs.items()],
@@ -244,6 +272,17 @@ class Words:
         if not isinstance(state, dict):
             return
         try:
+            if state.get("format", 1) < 2:
+                old = len(state.get("templates", []))
+                if old:
+                    print("[words] dropping %d template(s) written when the "
+                          "formants were ratios and not ERB: the numbers "
+                          "changed meaning, not just value" % old)
+                self.templates, self.pairs = [], collections.Counter()
+                self.scenes, self.units = (collections.Counter(),
+                                           collections.Counter())
+                self.seen = 0
+                return
             self.templates = [np.array(row, dtype=np.float64)
                               for row in state.get("templates", [])]
             self.pairs = collections.Counter({

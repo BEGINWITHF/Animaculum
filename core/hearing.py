@@ -15,6 +15,7 @@ import math
 from datetime import datetime
 
 from core import categories
+from core import formants as formant_tools
 
 # Attention's numbers, imported from vision rather than copied.  The hold
 # and release rates were sourced from studies of attention itself, not of
@@ -44,7 +45,7 @@ from core.seeing import (
 # D2 order of work: segregate first, describe afterwards.  Sussman 2017 L37
 # - "Stream segregation occurs first, and then sound events are detected and
 # identified on the already sorted streams."  So a stream is hearing's
-# region, and the four numbers below are its descriptor.
+# region, and the numbers below are its descriptor.
 #
 # D3 the cue that binds bands into one stream is temporal coherence:
 # Calcus 2024 L12 - "binding together coherent acoustic (spectral, spatial,
@@ -54,6 +55,17 @@ from core.seeing import (
 # redundancy rule - 19 objective measures cut to 7 by dropping one of any
 # pair correlating at |r| >= 0.45.  What each of the four is, and the paper
 # that puts it there, sits on `_describe_stream`.
+#
+# D7 revised 2026-10-30 (author's call): four became six, by adding F1 and
+# F2.  Burns 2019 is a study of the timbre of *non-linguistic* sounds, and a
+# centroid is a weighted average - it collapses F1 and F2 into one number,
+# so two vowels with different formants can share a descriptor.  That is
+# what merged two of four taught words into one unit.  Peterson & Barney
+# 1952 (JASA 24:175-184) showed F1 and F2 alone place a vowel; the reason
+# for the revision is that this hearing has to place vowels.  The formants
+# are measured once per stream, on that stream filtered back out of the act
+# (`core/formants.py`, LPC), because a formant belongs to one sound - shared
+# formants made two simultaneous tones look alike.
 #
 # D8 no name for any of it.  A stream gets an index from the shared
 # induction rule (core/categories.py) and nothing else; DATA-7 and IO-7
@@ -86,21 +98,22 @@ STREAM_MIN_SHARE = 0.05
 #
 # # ASSUMPTION: 0.91.  Barsalou offers "similar enough" and no number, so
 # this stays an assumption; what is not assumed is *where the edges are*.
-# Measured on 2026-10-28 against the four cases that matter, using pure
-# tones built by the test file:
+# Re-measured 2026-10-30 after D7 grew to six numbers, pure tones again:
 #
-#   must separate  440 Hz from 3000 Hz, alone and inside a mixture -> 0.9022
-#   must not split the same pitch at two loudnesses (20000 vs 6000) -> 0.9263
+#   must separate  440 Hz from 3000 Hz, alone and inside a mixture -> 0.7488
+#   must not split the same pitch at two loudnesses (20000 vs 6000) -> 0.9509
 #
-# which leaves the window (0.9022, 0.9263], and 0.91 sits in it.  0.90 sat
-# one thousandth below the upper edge and collapsed a mixture's two tones
-# into a single category, which is how the window was found.
-#
-# The window does not stretch to every pair: 3000 Hz against 8000 Hz inside
-# a three-tone mixture reads 0.9565, so those two stay in one category.  The
-# reason is the mean over four components diluting pitch - say so rather
-# than paper over it.
+# which leaves the window (0.7488, 0.9509], and 0.91 sits in it - wider than
+# the four-number window (0.9022, 0.9263] was, because F1 and F2 are per
+# stream now and a stream knows its own pitch.  The old descriptor's
+# documented blind spot is gone with them: 3000 Hz against 8000 Hz used to
+# read 0.9565 and merge, and now reads 0.6578 and separates.
 HEARING_TAU = 0.91
+
+# D7 as revised 2026-10-30: centroid, flatness, level, attack, F1, F2.  A
+# stored simulation of another length was written by the four-number rule
+# and can no longer be matched; `_load_state` drops it and says how many.
+DESCRIPTOR_LENGTH = 6
 
 class HearingSystem:
     """
@@ -175,6 +188,22 @@ class HearingSystem:
                     # every category and the ledger would grow forever.
                     self.auditory_ledger = state.get("auditory_ledger", self.auditory_ledger)
                     self._next_category = int(state.get("next_category", 0))
+                    # D7 revision (2026-10-30): the ledger used to be built
+                    # from four numbers and is now built from six.  An old
+                    # simulation can never be matched again - `induct`
+                    # skips a length mismatch - so keeping it would leave
+                    # categories the ear can no longer meet.  Dropped here,
+                    # out loud, the same way format-1 pattern rows were.
+                    stale = [k for k, entry in self.auditory_ledger.items()
+                             if len(entry.get("simulation") or [])
+                             != DESCRIPTOR_LENGTH]
+                    for key in stale:
+                        del self.auditory_ledger[key]
+                    if stale:
+                        print("[hearing] dropping %d categor%s written by the "
+                              "four-number descriptor: D7 now measures six"
+                              % (len(stale),
+                                 "y" if len(stale) == 1 else "ies"))
             except:
                 pass
     
@@ -222,6 +251,23 @@ class HearingSystem:
             })
         
         return filters
+
+    def _band_masks(self, freqs, nyquist):
+        """
+        One boolean mask per cochlear band, partitioning `freqs`.
+
+        Edges sit at the geometric midpoint between neighbouring centres,
+        which is where two log-spaced bands meet.  Used to lift one stream
+        back out of the mixture for its own formant measurement; the masks
+        together cover 0..Nyquist, so no energy is invented and none lost.
+        """
+        centres = [item["center"] for item in self.cochlea_filters]
+        edges = [0.0]
+        for low, high in zip(centres[:-1], centres[1:]):
+            edges.append(math.sqrt(low * high))
+        edges.append(float(nyquist))
+        return [(freqs >= low) & (freqs < high)
+                for low, high in zip(edges[:-1], edges[1:])]
     
     def get_stats(self):
         """Get hearing statistics"""
@@ -303,11 +349,11 @@ class HearingSystem:
 
         D2 fixes the order (Sussman 2017 L37 - segregate first, describe
         after), so a stream is hearing's region and `_describe_stream`
-        gives it the four numbers.  The shape it returns matches what
+        gives it the six numbers.  The shape it returns matches what
         seeing hands to memory, which is the point: the one gate downstream
         must not have to know which sense arrived.
 
-        D8 again - `what` is a flat list of four floats per stream, in the
+        D8 again - `what` is a flat list of six floats per stream, in the
         order each stream carries the mixture.  Order is priority, the same
         rule vision orders `what` by (OPEN-21 A).
         """
@@ -352,9 +398,26 @@ class HearingSystem:
             1.0 - FOCUS_THRESHOLD_RELAXATION * self.focus_level)
 
         described = []
+        # Formants belong to a sound, and D1/D2 say a stream *is* the sound.
+        # Measuring them once over the mixture would hand every stream the
+        # same F1/F2 - two simultaneous sounds would then look alike in the
+        # two dimensions that were added to tell vowels apart, which is how
+        # 440 Hz and 3000 Hz came back as one category.  So each stream is
+        # filtered back out of the act (the same 24-band partition the
+        # cochlea just made, so the masks add up to the original) and
+        # measured on its own.
+        spectrum = np.fft.rfft(np.asarray(samples, dtype=np.float64))
+        freqs = np.fft.rfftfreq(len(samples), 1.0 / float(sample_rate))
+        band_masks = self._band_masks(freqs, float(sample_rate) / 2.0)
         for stream in self._segregate(bands, bar):
             carried = float(bands[:, list(stream)].sum())
-            descriptor = self._describe_stream(bands, stream, sample_rate)
+            mask = band_masks[0].copy()
+            for index in stream:
+                mask |= band_masks[index]
+            part = np.fft.irfft(spectrum * mask, len(samples))
+            formant_pair = formant_tools.normalised(part, sample_rate)
+            descriptor = self._describe_stream(bands, stream, sample_rate,
+                                               formant_pair)
             if descriptor is not None:
                 described.append((carried, descriptor))
 
@@ -486,9 +549,9 @@ class HearingSystem:
                 streams.append([index])
         return [tuple(group) for group in streams]
 
-    def _describe_stream(self, bands, stream, sample_rate):
+    def _describe_stream(self, bands, stream, sample_rate, formant_pair):
         """
-        The four numbers (D7), and the paper that put each one there.
+        The six numbers (D7, revised 2026-10-30), and the paper behind each.
 
         spectral centroid - Burns 2019 L38, "the best individual descriptor"
             of both naming accuracy and complexity
@@ -501,6 +564,14 @@ class HearingSystem:
             nearer than their raw amplitudes are
         attack - where the envelope peaks inside the window; Ettlinger 2013
             L140 has attack rise-time among the features that track timbre
+        F1, F2 - where the spectral resonances sit, from `core/formants.py`.
+            Burns 2019 is a study of the *timbre of non-linguistic sounds*,
+            and a centroid is a weighted average: it collapses F1 and F2 into
+            one number, so two vowels whose formants differ can land on the
+            same descriptor.  Peterson & Barney 1952 (JASA 24:175-184) found
+            F1 and F2 alone place a vowel, and that is the thing this hearing
+            has to do.  Measured on this stream's own share of the act,
+            because the formants belong to one sound and not to the mixture.
 
         Every one of them is bounded to about 0..1 so that no single
         dimension can swamp the mean absolute difference the induction rule
@@ -564,4 +635,5 @@ class HearingSystem:
         rms = max(0.0, min(1.0, rms))
         level = math.log10(1.0 + 9.0 * rms)
 
-        return [centroid, flatness, level, attack]
+        return [centroid, flatness, level, attack,
+                float(formant_pair[0]), float(formant_pair[1])]

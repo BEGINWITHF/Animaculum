@@ -176,7 +176,7 @@ class HostIngest:
 
         # OPEN-22: the same ear the local loop uses, behind the same gate.
         # A device ships PCM and hears nothing (CAP-7); the host is what
-        # hears it, so the streams, the four descriptors and the category
+        # hears it, so the streams, the six descriptors and the category
         # index are all decided here - and none of them cross back.
         rate = int(meta.get("sample_rate") or 44100)
         # Through the body, not straight into the ear: the wrapper is what

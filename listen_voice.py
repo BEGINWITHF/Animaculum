@@ -58,17 +58,17 @@ def main():
 
         for command in payload.get("commands", []):
             if command.get("cmd") == "say":
-                partials = command.get("partials", [])
-                if not partials:
+                f1 = float(command.get("f1") or 0)
+                f2 = float(command.get("f2") or 0)
+                if f1 <= 0 or f2 <= 0:
                     continue
                 heard += 1
                 stamp = time.strftime("%H:%M:%S")
-                top = max(partials, key=lambda p: p[1])
-                print("[%s] name     %d partials, loudest %.0f Hz"
-                      % (stamp, len(partials), top[0]))
+                print("[%s] name     F1 %.0f Hz, F2 %.0f Hz"
+                      % (stamp, f1, f2))
                 sys.stdout.flush()
                 if args.play and winsound is not None:
-                    winsound.Beep(int(top[0]), int(command.get("ms", 250)))
+                    winsound.Beep(int(f2), int(command.get("ms", 250)))
                 continue
             if command.get("cmd") != "tone":
                 continue

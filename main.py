@@ -21,6 +21,7 @@ from core.uplink import ObservationServer, API_VERSION
 from core import control as control_panel
 from core.body import Body
 from core.voice import Voice
+from core import hardware
 import uplink_config
 
 # Initialize systems
@@ -363,6 +364,7 @@ class Operator:
             "body": body,
             "voice": voice,
             "sleep_recent": recent_sleeps,
+            "hardware": hardware.snapshot(),
             # CAP-10: what the knobs are currently set to, so the panel's
             # sliders show the truth rather than the last thing typed.
             "params": {

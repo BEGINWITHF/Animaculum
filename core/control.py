@@ -337,6 +337,19 @@ PANEL_HTML = """<!doctype html>
     <div class="muted" id="knobNote">—</div>
   </div>
 
+  <div class="card span4" id="hostCard">
+    <h2 data-i18n="host">host</h2>
+    <div class="row"><span data-i18n="host.cpu">cpu</span><span id="cpuV">—</span></div>
+    <div class="bar" id="cpuBar"><i></i></div>
+    <div class="row"><span data-i18n="host.proc">this process</span><span id="procCpuV">—</span></div>
+    <div class="bar" id="procCpuBar"><i></i></div>
+    <div class="row"><span data-i18n="host.mem">memory</span><span id="memV">—</span></div>
+    <div class="bar warm" id="memBar"><i></i></div>
+    <div class="row"><span data-i18n="host.disk">disk</span><span id="diskV">—</span></div>
+    <div class="bar" id="diskBar"><i></i></div>
+    <div class="muted" id="hostExtra">—</div>
+  </div>
+
   <div class="card span12">
     <h2 data-i18n="mic">microphone</h2>
     <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap">
@@ -400,6 +413,9 @@ const I18N = {
     "knob.fatigue": "疲劳影响", "knob.tired": "何时叫累",
     "knob.recent": "近期容量",
     "knobs.hint": "主机参数下一次观测即生效；设备参数会转发给手机，下次轮询生效（分辨率需重新 Start）。",
+    "host": "主机", "host.cpu": "CPU", "host.proc": "本进程",
+    "host.mem": "内存", "host.disk": "磁盘", "host.cores": "核数 ",
+    "host.up": "已开机 ",
     "mic": "麦克风", "mic.start": "开始收音", "mic.stop": "停止（静音）",
     "mic.on": "正在收音 · ", "mic.off": "已静音",
     "mic.denied": "麦克风被拒绝：",
@@ -448,6 +464,9 @@ const I18N = {
     "knob.fatigue": "fatigue gate", "knob.tired": "tired at",
     "knob.recent": "recent capacity",
     "knobs.hint": "host knobs apply on the next observation; device knobs are forwarded to the phone and apply on its next poll (frame size needs a restart).",
+    "host": "host", "host.cpu": "cpu", "host.proc": "this process",
+    "host.mem": "memory", "host.disk": "disk", "host.cores": "cores ",
+    "host.up": "up ",
     "mic": "microphone", "mic.start": "Start listening",
     "mic.stop": "Stop (mute)", "mic.on": "listening at ", "mic.off": "muted",
     "mic.denied": "microphone refused: ",
@@ -628,6 +647,30 @@ function fill(j) {
   });
 
   $("raw").textContent = JSON.stringify(j, null, 2);
+
+  const h = j.hardware;
+  if (!h || !h.available) {
+    $("hostCard").style.display = "none";
+  } else {
+    $("hostCard").style.display = "";
+    const cpu = h.cpu_percent ?? 0;
+    $("cpuV").textContent = cpu.toFixed(1) + "%";
+    setBar("cpuBar", cpu / 100);
+    const p = h.process || {};
+    $("procCpuV").textContent = (p.cpu_percent ?? 0).toFixed(1) + "%";
+    setBar("procCpuBar", (p.cpu_percent ?? 0) / 100);
+    const m = h.memory || {};
+    $("memV").textContent = (m.used_gb ?? 0) + " / " + (m.total_gb ?? 0) + " GB";
+    setBar("memBar", (m.percent ?? 0) / 100);
+    const d = h.disk || {};
+    $("diskV").textContent = (d.free_gb ?? 0) + " GB free";
+    setBar("diskBar", (d.percent ?? 0) / 100);
+    $("hostExtra").textContent =
+      "proc " + (p.rss_mb ?? 0) + " MB · " + (p.threads ?? 0) + " threads · " +
+      t("host.cores") + (h.cpu_count ?? "?") + " · " + t("host.up") +
+      hum(h.host_uptime_s ?? 0);
+  }
+
   syncKnobs(j.params);
 }
 

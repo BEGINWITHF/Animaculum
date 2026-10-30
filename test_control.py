@@ -187,6 +187,54 @@ def test_restart_answers_before_it_leaves():
         server.stop()
 
 
+def test_audio_needs_the_token_and_reaches_the_ear():
+    """The panel's microphone goes through ingest, not around it."""
+    heard = {}
+
+    def audio(body, rate):
+        heard["bytes"] = len(body)
+        heard["rate"] = rate
+        return {"ok": True, "recorded": True, "silence": False,
+                "samples": len(body) // 2}
+
+    from core.control import AUDIO_PATH, ControlServer
+    server = ControlServer(lambda: {}, lambda: {}, lambda: {},
+                           audio=audio, bind="127.0.0.1", port=0,
+                           token=TOKEN)
+    host, port = server.start()
+    url = "http://127.0.0.1:%d%s" % (port, AUDIO_PATH)
+    try:
+        pcm = b"\x00\x01" * 800          # 1600 bytes of s16le
+        request = urllib.request.Request(url, data=pcm, method="POST")
+        request.add_header("Authorization", "Bearer " + TOKEN)
+        request.add_header("Content-Type", "audio/pcm")
+        request.add_header("X-Sample-Rate", "16000")
+        with urllib.request.urlopen(request, timeout=5) as response:
+            answer = json.loads(response.read())
+        assert answer["recorded"] is True
+        assert heard == {"bytes": 1600, "rate": 16000}
+
+        # no token
+        request = urllib.request.Request(url, data=pcm, method="POST")
+        try:
+            urllib.request.urlopen(request, timeout=5)
+            assert False, "should have been refused"
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 401
+
+        # odd byte count is not s16le
+        request = urllib.request.Request(url, data=b"\x00\x01\x02",
+                                         method="POST")
+        request.add_header("Authorization", "Bearer " + TOKEN)
+        try:
+            urllib.request.urlopen(request, timeout=5)
+            assert False, "should have been refused"
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+    finally:
+        server.stop()
+
+
 def test_an_unknown_path_is_not_a_gateway(panel):
     base, _ = panel
     code, _ = request(base + "/api/reboot", method="POST", token=TOKEN)

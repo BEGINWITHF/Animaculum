@@ -61,6 +61,7 @@ STATUS_PATH = "/api/status"
 WAKE_PATH = "/api/wake"
 STOP_PATH = "/api/stop"
 RESTART_PATH = "/api/restart"
+AUDIO_PATH = "/api/audio"
 PARAMS_PATH = "/api/params"
 
 DEFAULTS = {
@@ -337,6 +338,19 @@ PANEL_HTML = """<!doctype html>
   </div>
 
   <div class="card span12">
+    <h2 data-i18n="mic">microphone</h2>
+    <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap">
+      <button id="micBtn" onclick="toggleMic()" data-i18n="mic.start">Start listening</button>
+      <div class="bar" style="flex:1;min-width:180px"><i id="micLevel"></i></div>
+      <span class="muted" id="micNote">—</span>
+    </div>
+    <div class="muted" style="margin-top:8px" data-i18n="mic.hint">
+      The panel's microphone feeds the same ear as the phone: silence floor,
+      salience and the sleep gate all apply. One second of sound per request.
+    </div>
+  </div>
+
+  <div class="card span12">
     <h2 data-i18n="actions">actions</h2>
     <button onclick="act('/api/wake','wake')" data-i18n="btn.wake">Wake</button>
     <button onclick="act('/api/restart','restart')" data-i18n="btn.restart">Restart</button>
@@ -386,6 +400,13 @@ const I18N = {
     "knob.fatigue": "疲劳影响", "knob.tired": "何时叫累",
     "knob.recent": "近期容量",
     "knobs.hint": "主机参数下一次观测即生效；设备参数会转发给手机，下次轮询生效（分辨率需重新 Start）。",
+    "mic": "麦克风", "mic.start": "开始收音", "mic.stop": "停止（静音）",
+    "mic.on": "正在收音 · ", "mic.off": "已静音",
+    "mic.denied": "麦克风被拒绝：",
+    "mic.insecure": "这个页面不是安全上下文，浏览器禁止开麦。用 tailscale serve 开 HTTPS，或从 localhost 打开。",
+    "mic.kept": "这一秒被记住了", "mic.silence": "安静，没到门槛",
+    "mic.dull": "收到了，但没值得记的", "mic.failed": "发送失败：",
+    "mic.hint": "面板的麦克风接进同一只耳朵：静音门、显著度、睡眠门全都照常生效，每秒一段。",
     "actions": "操作", "btn.wake": "唤醒", "btn.restart": "重启", "btn.stop": "停止",
     "raw": "原始状态", "token.ph": "控制令牌",
     "token.save": "记住",
@@ -427,6 +448,13 @@ const I18N = {
     "knob.fatigue": "fatigue gate", "knob.tired": "tired at",
     "knob.recent": "recent capacity",
     "knobs.hint": "host knobs apply on the next observation; device knobs are forwarded to the phone and apply on its next poll (frame size needs a restart).",
+    "mic": "microphone", "mic.start": "Start listening",
+    "mic.stop": "Stop (mute)", "mic.on": "listening at ", "mic.off": "muted",
+    "mic.denied": "microphone refused: ",
+    "mic.insecure": "Not a secure context: the browser will not open the microphone over plain HTTP. Use tailscale serve for HTTPS, or open the panel from localhost.",
+    "mic.kept": "that second was kept", "mic.silence": "quiet, below the floor",
+    "mic.dull": "heard, nothing worth keeping", "mic.failed": "send failed: ",
+    "mic.hint": "The panel's microphone feeds the same ear as the phone: silence floor, salience and the sleep gate all apply. One second of sound per request.",
     "actions": "actions", "btn.wake": "Wake", "btn.restart": "Restart", "btn.stop": "Stop",
     "raw": "raw status", "token.ph": "control token",
     "token.save": "Remember",
@@ -681,6 +709,84 @@ function shutdown() {
   if (confirm(t("confirm"))) act("/api/stop", "stop");
 }
 
+const mic = { stream: null, ctx: null, node: null, buffer: [], length: 0, rate: 44100 };
+
+async function toggleMic() {
+  if (mic.stream) { stopMic(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $("micNote").textContent = t("mic.insecure");
+    return;
+  }
+  try {
+    mic.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: false,
+               noiseSuppression: false, autoGainControl: false },
+    });
+    mic.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    mic.rate = mic.ctx.sampleRate;
+    const source = mic.ctx.createMediaStreamSource(mic.stream);
+    mic.node = mic.ctx.createScriptProcessor(4096, 1, 1);
+    mic.buffer = [];
+    mic.length = 0;
+    mic.node.onaudioprocess = event => {
+      const data = event.inputBuffer.getChannelData(0);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
+      const rms = Math.sqrt(sum / data.length);
+      $("micLevel").style.width = Math.min(100, rms * 400) + "%";
+      mic.buffer.push(new Float32Array(data));
+      mic.length += data.length;
+      if (mic.length >= mic.rate) flushMic();
+    };
+    source.connect(mic.node);
+    mic.node.connect(mic.ctx.destination);
+    $("micBtn").textContent = t("mic.stop");
+    $("micNote").textContent = t("mic.on") + Math.round(mic.rate) + " Hz";
+  } catch (e) {
+    $("micNote").textContent = t("mic.denied") + e;
+  }
+}
+
+function stopMic() {
+  if (mic.node) { mic.node.disconnect(); mic.node.onaudioprocess = null; }
+  if (mic.stream) mic.stream.getTracks().forEach(track => track.stop());
+  if (mic.ctx && mic.ctx.close) mic.ctx.close();
+  mic.stream = null; mic.ctx = null; mic.node = null;
+  mic.buffer = []; mic.length = 0;
+  $("micLevel").style.width = "0%";
+  $("micBtn").textContent = t("mic.start");
+  $("micNote").textContent = t("mic.off");
+}
+
+async function flushMic() {
+  const total = mic.length;
+  const pcm = new Int16Array(total);
+  let offset = 0;
+  for (const chunk of mic.buffer) {
+    for (let i = 0; i < chunk.length && offset < total; i++) {
+      const v = Math.max(-1, Math.min(1, chunk[i]));
+      pcm[offset++] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+  }
+  mic.buffer = [];
+  mic.length = 0;
+  try {
+    const r = await fetch("/api/audio", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token(),
+                 "Content-Type": "audio/pcm",
+                 "X-Sample-Rate": String(Math.round(mic.rate)) },
+      body: pcm.buffer,
+    });
+    const answer = await r.json();
+    if (answer.recorded) $("micNote").textContent = t("mic.kept");
+    else if (answer.silence) $("micNote").textContent = t("mic.silence");
+    else $("micNote").textContent = t("mic.dull");
+  } catch (e) {
+    $("micNote").textContent = t("mic.failed") + e;
+  }
+}
+
 applyLang();
 $("token").value = token();
 tick();
@@ -755,7 +861,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
-        if path not in (WAKE_PATH, STOP_PATH, PARAMS_PATH, RESTART_PATH):
+        if path not in (WAKE_PATH, STOP_PATH, PARAMS_PATH, RESTART_PATH,
+                        AUDIO_PATH):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._bearer_ok():
             return self._send(401, {"ok": False, "error": "unauthorised"})
@@ -775,6 +882,23 @@ class _Handler(BaseHTTPRequestHandler):
                 # it back in five seconds.  Saying "restart" instead of "stop"
                 # is for the operator, not for the process.
                 return self._send(200, self.server.control_restart())
+
+            if path == AUDIO_PATH:
+                # The panel's microphone, fed into the same ear the phone
+                # uses.  It is an observation, not a command: it goes through
+                # host ingest, so the silence floor and the memory gate apply
+                # exactly as they do to a device.
+                if self.server.control_audio is None:
+                    return self._send(404, {"ok": False, "error": "no audio"})
+                try:
+                    rate = int(self.headers.get("X-Sample-Rate") or 44100)
+                except ValueError:
+                    rate = 44100
+                if not body:
+                    return self._send(400, {"ok": False, "error": "empty body"})
+                if len(body) % 2:
+                    return self._send(400, {"ok": False, "error": "odd byte count"})
+                return self._send(200, self.server.control_audio(body, rate))
 
             # CAP-10: the operator changes a parameter while it runs.
             if self.server.control_params is None:
@@ -807,7 +931,8 @@ class ControlServer:
     connection dying under them.
     """
 
-    def __init__(self, status, wake, stop, params=None, restart=None, bind="0.0.0.0",
+    def __init__(self, status, wake, stop, params=None, restart=None,
+                 audio=None, bind="0.0.0.0",
                  port=8766, token=""):
         for name, fn in (("status", status), ("wake", wake), ("stop", stop)):
             if not callable(fn):
@@ -823,6 +948,7 @@ class ControlServer:
         # works; without it, /api/params answers 404.
         self._params = params
         self._restart = restart or stop
+        self._audio = audio
         self.bind = str(bind)
         self.port = int(port)
         self.token = str(token)
@@ -851,6 +977,7 @@ class ControlServer:
         httpd.control_wake = self._wake
         httpd.control_stop = self._stop_after_response
         httpd.control_restart = self._restart_after_response
+        httpd.control_audio = self._audio
         self._httpd = httpd
         self._thread = threading.Thread(
             target=lambda: httpd.serve_forever(poll_interval=0.05),

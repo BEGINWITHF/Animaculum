@@ -271,8 +271,9 @@ def start_uplink():
         print("         the file so a real one gets generated")
         return None
 
+    ingest = HostIngest(senses, pipeline, INGEST_LOCK, learn=brain.learn_from)
     server = ObservationServer(
-        HostIngest(senses, pipeline, INGEST_LOCK, learn=brain.learn_from),
+        ingest,
         bind=cfg["bind"],
         port=cfg["port"],
         token=cfg["token"],
@@ -287,6 +288,7 @@ def start_uplink():
 
     print("Uplink:  %s:%s  POST /%s/observations" % (host, port, API_VERSION))
     print("         set `host` in each device's copy of configs/uplink.json")
+    server.ingest = ingest
     return server
 
 
@@ -316,6 +318,7 @@ class Operator:
         self.brain = brain
         self.body = pipeline.body
         self.voice = None
+        self.ingest = None
         self.started = time.time()
         self.uplink = None
 
@@ -484,6 +487,23 @@ class Operator:
         STOP_EVENT.set()
         return {"ok": True, "restarting": True}
 
+    def hear(self, body, rate):
+        """
+        The panel's microphone, heard through the same ear as a phone's.
+
+        It goes through HostIngest, not around it: silence floor, salience,
+        the sleep gate and learning all apply exactly as they do to a device
+        (CAP-7).  The panel is another sense organ, not a back door.
+        """
+        if self.ingest is None:
+            return {"ok": False, "error": "no ingest"}
+        meta = {"device": "panel", "sample_rate": int(rate), "channels": 1}
+        answer = self.ingest("sound", body, meta) or {}
+        return {"ok": True,
+                "recorded": bool(answer.get("recorded")),
+                "silence": bool(answer.get("silence")),
+                "samples": len(body) // 2}
+
 
 def start_control(operator):
     """
@@ -506,6 +526,7 @@ def start_control(operator):
     server = control_panel.ControlServer(
         operator.status, operator.wake, operator.stop,
         params=operator.set_params, restart=operator.restart,
+        audio=operator.hear,
         bind=cfg["bind"], port=cfg["port"], token=cfg["token"],
     )
     try:
@@ -560,6 +581,7 @@ def main(host_only=False):
     uplink = start_uplink()
     operator = Operator(senses, pipeline, brain)
     operator.voice = voice
+    operator.ingest = uplink.ingest if uplink is not None else None
     operator.uplink = uplink
     control = start_control(operator)
     print()

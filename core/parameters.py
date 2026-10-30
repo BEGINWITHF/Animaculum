@@ -136,8 +136,13 @@ REPLAY_SALIENCE = 0.6
 # SOURCE: Cepeda et al. (2006) meta-analysis of distributed practice -
 #         spacing of at least ~1 day is where the benefit of a second
 #         exposure becomes robust; parameter-values section 3.
+# Revised 2026-10-31 after the first literature review: this is the *shortest
+# candidate age*, not the moment consolidation happens.  Murre & Dros (2015)
+# measured retention at one day but did not show a switch at 24 h, and system
+# consolidation is a process, not a threshold.  The name is kept because the
+# pipeline reads it, the meaning is corrected here.
 # SWAP:   any other published optimal spacing; sleep() reads it once.
-PROMOTE_MIN_AGE_S = 86400.0    # 1 day
+PROMOTE_MIN_AGE_S = 86400.0    # 1 day, shortest candidate
 
 
 # ---------------------------------------------------------------------------

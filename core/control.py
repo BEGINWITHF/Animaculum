@@ -291,6 +291,8 @@ PANEL_HTML = """<!doctype html>
           <th data-i18n="mem.episodes">episodes</th><td id="episodes">—</td></tr>
       <tr><th data-i18n="mem.events">events since sleep</th><td id="events">—</td>
           <th data-i18n="mem.sleeps">sleeps so far</th><td id="sleepCount">—</td></tr>
+      <tr><th data-i18n="mem.load">load</th><td id="load">—</td>
+          <th></th><td></td></tr>
     </table>
   </div>
 
@@ -426,6 +428,7 @@ const I18N = {
     "mem.asleep": "丢弃（睡着）", "mem.recent": "近期缓存 / 容量",
     "mem.focus": "焦点", "mem.episodes": "长期情节",
     "mem.events": "距上次整理的事件", "mem.sleeps": "整理次数",
+    "mem.load": "负载",
     "learn": "学习与感官", "learn.cats": "见过的类别", "learn.patterns": "模式",
     "learn.sounds": "声音类别", "learn.uplink": "上行 收到 / 拒绝",
     "learn.awareness": "警觉", "learn.load": "感官负荷",
@@ -482,6 +485,7 @@ const I18N = {
     "mem.recent": "recent / capacity", "mem.focus": "focus",
     "mem.episodes": "episodes", "mem.events": "events since sleep",
     "mem.sleeps": "sleeps so far",
+    "mem.load": "load",
     "learn": "learning & senses", "learn.cats": "categories seen",
     "learn.patterns": "patterns", "learn.sounds": "sound categories",
     "learn.uplink": "uplink received / rejected",
@@ -655,6 +659,9 @@ function fill(j) {
   $("dropped").textContent = j.total_dropped;
   $("droppedAsleep").textContent = j.total_dropped_asleep;
   $("recent").textContent = j.recent + " / " + j.recent_capacity;
+  const load = j.recent / Math.max(1, j.recent_capacity);
+  $("load").textContent = load.toFixed(1) + "×  (effective age ×" +
+    (1 + load).toFixed(1) + ")";
   $("focus").textContent = j.consciousness + " / " + j.conscious_capacity;
   $("episodes").textContent = j.episodes;
   $("events").textContent = j.events_since_sleep;

@@ -158,6 +158,49 @@ class Voice:
 
         return None
 
+    def name(self, words, scene, now, body=None, minimum_lift=2.0):
+        """
+        Say the sound that keeps arriving with what is in front of it.
+
+        Not naming in the human sense: it emits the learned template, not a
+        word of ours.  That is the point - IO-6 constrains what it stores,
+        not what it emits, so the mouth is free; what it has to say is only
+        what it has heard and can reproduce.
+
+        Same repeat rule as the calls: a creature that repeats one sound
+        every second is a smoke alarm.
+        """
+        if words is None or not scene:
+            return None
+        best = words.guess(scene, top=1)
+        if not best:
+            return None
+        lift, unit, _count = best[0]
+        if lift < minimum_lift:
+            return None
+        if not self._quiet_long_enough("name", now):
+            return None
+
+        partials = words.render(unit)
+        if not partials:
+            return None
+
+        self.last_spoken["name"] = now
+        self.last_call = "name"
+        self.last_call_at = now
+        self.spoken_count += 1
+        self.log.append({
+            "t": round(now, 1), "call": "name",
+            "why": "the sound that keeps arriving with this",
+            "notes": partials, "unit": unit, "lift": lift,
+            "fatigue": round(body.fatigue(now), 3) if body else 0.0,
+            "boredom": round(body.boredom(now), 3) if body else 0.0,
+            "arousal": round(body.arousal(now), 3) if body else 0.0,
+            "asleep": False,
+        })
+        del self.log[:-20]
+        return {"cmd": "say", "call": "name", "partials": partials, "ms": 250}
+
     def _record(self, kind, now, body, pipeline):
         """Say it, and keep the receipt: what was said, and from what state."""
         command = self._say(kind, now)

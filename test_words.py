@@ -92,6 +92,42 @@ def test_a_sound_that_happens_everywhere_explains_nothing():
         assert not ranked or ranked[0][0] < 1.5
 
 
+def test_render_gives_partials_that_sum_to_one():
+    words = Words()
+    words.observe(word(440), RATE, "cup")
+
+    partials = words.render(0)
+
+    assert partials and len(partials) == 8
+    assert sum(p[1] for p in partials) == pytest.approx(1.0, abs=0.01)
+    assert all(100 <= p[0] <= 7000 for p in partials)
+
+
+def test_nothing_is_said_before_anything_is_learned():
+    from core.voice import Voice
+    words = Words()
+    assert Voice().name(words, "cup", 100.0) is None
+
+
+def test_it_says_the_sound_that_kept_arriving_with_this():
+    """
+    Stage two of route A: not a word of ours - the template it heard, given
+    back by a mouth made of sines.  IO-6 constrains storage, not output.
+    """
+    from core.voice import Voice
+    words = Words()
+    for _ in range(6):
+        words.observe(word(440), RATE, "cup")
+        words.observe(word(1800), RATE, "table")   # a different scene
+
+    call = Voice().name(words, "cup", 100.0)
+
+    assert call is not None
+    assert call["cmd"] == "say"
+    assert call["call"] == "name"
+    assert len(call["partials"]) == 8
+
+
 def test_stats_report_what_it_heard():
     words = Words()
     words.observe(word(440), RATE, "cup")

@@ -85,7 +85,13 @@ class Voice(private val cfg: UplinkConfig) {
                 onConfig?.invoke(command.optJSONObject("set"))
                 continue
             }
-            if (kind != "tone") continue
+            if (kind != "tone") {
+                if (kind != "say") continue
+                // CAP-11: a learned sound, reproduced as partials.
+                say(command.optJSONArray("partials"),
+                    command.optInt("ms", 250))
+                continue
+            }
             val notes = command.optJSONArray("notes") ?: continue
             Trace.note("voice: ${command.optString("call")}")
             for (j in 0 until notes.length()) {
@@ -93,6 +99,53 @@ class Voice(private val cfg: UplinkConfig) {
                 play(note.getInt(0), note.getInt(1))
                 if (!running) return
             }
+        }
+    }
+
+    /**
+     * A learned sound: several partials at once, shaped by a soft envelope.
+     *
+     * The host learned which band energies keep arriving with a thing; this
+     * is the mouth that gives them back. It is not speech - it is the vowel
+     * shape of whatever it heard - and that is deliberate: it can only say
+     * what it can imitate (CAP-11).
+     */
+    private fun say(partials: org.json.JSONArray?, milliseconds: Int) {
+        if (partials == null || partials.length() == 0) return
+        val rate = SAMPLE_RATE
+        val count = maxOf(1, rate * milliseconds / 1000)
+        val samples = ShortArray(count)
+        val fade = minOf(count / 4, rate / 100)
+        for (k in 0 until count) {
+            val envelope = when {
+                k < fade -> k.toDouble() / fade
+                k > count - fade -> (count - k).toDouble() / fade
+                else -> 1.0
+            }
+            var value = 0.0
+            for (i in 0 until partials.length()) {
+                val partial = partials.getJSONArray(i)
+                value += sin(2.0 * PI * partial.getDouble(0) * k / rate) *
+                    partial.getDouble(1)
+            }
+            samples[k] = (value * AMPLITUDE * envelope).toInt().toShort()
+        }
+        write(samples, milliseconds)
+    }
+
+    private fun write(samples: ShortArray, milliseconds: Int) {
+        val track = AudioTrack(
+            AudioManager.STREAM_MUSIC, SAMPLE_RATE,
+            AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
+            samples.size * 2, AudioTrack.MODE_STATIC,
+        )
+        try {
+            track.write(samples, 0, samples.size)
+            track.play()
+            Thread.sleep(milliseconds.toLong())
+        } finally {
+            runCatching { track.stop() }
+            track.release()
         }
     }
 

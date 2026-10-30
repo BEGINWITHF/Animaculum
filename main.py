@@ -577,6 +577,12 @@ def main(host_only=False):
             # made here rather than inside the pipeline, because speaking is
             # output and the pipeline is memory.
             call = voice.consider(pipeline, body, time.time())
+            if call is None:
+                # CAP-11 stage 2: the sound that keeps arriving with what is
+                # in front of it.  Said only when the association is strong
+                # and it has not just said it.
+                scene = "|".join(sorted(set(senses.seeing.last_induction or [])))
+                call = voice.name(senses.words, scene, time.time(), body)
             if call is not None and uplink is not None:
                 uplink.queue_command(call)
                 print("\n[voice] %s - %s" % (call["call"], call["why"]))

@@ -182,24 +182,51 @@ class Words:
         """
         The units that co-occurred with this scene more than chance would.
 
-        Ranked by P(unit | scene) over P(unit): a sound that is everywhere
-        says nothing about this particular thing, and that division is what
-        removes it.
+        Scored by pointwise mutual information: P(unit, scene) divided by
+        P(unit) P(scene).  A sound that is everywhere cancels out; a sound
+        that only turns up here gets a score above one.  That division is
+        what makes "kept arriving together" different from "was present".
         """
-        total_scenes = max(1, sum(self.scenes.values()))
-        total_units = max(1, sum(self.units.values()))
-        baseline = float(self.scenes.get(scene, 0)) / total_scenes
+        total = max(1, sum(self.units.values()))
+        if scene not in self.scenes:
+            return []
+        p_scene = self.scenes[scene] / float(total)
 
         scored = []
         for (unit, seen_in), count in self.pairs.items():
             if seen_in != scene or count < minimum:
                 continue
-            p_unit_given_scene = count / float(self.scenes[scene])
-            p_unit = self.units[unit] / float(total_units)
-            lift = p_unit_given_scene * baseline / max(p_unit, 1e-9)
+            p_joint = count / float(total)
+            p_unit = self.units[unit] / float(total)
+            lift = p_joint / max(p_unit * p_scene, 1e-9)
             scored.append((round(lift, 3), unit, count))
         scored.sort(reverse=True)
         return scored[:top]
+
+    def render(self, unit, ms=250):
+        """
+        Turn a learned unit into something a mouth could produce.
+
+        The template is eight band energies; a crude vocal tract is eight
+        partials at those bands, each at its own loudness. That is not speech
+        and it is not a word in any language - it is a vowel-shaped sound
+        whose *shape* is the one that kept arriving with that thing. A baby
+        does the same thing before it has phonemes: it reproduces the
+        envelope of what it heard.
+
+        Returns [[hz, amplitude], ...] with amplitudes summing to one, or
+        None if there is no such unit.
+        """
+        if not (0 <= unit < len(self.templates)):
+            return None
+        template = self.templates[unit]
+        edges = np.geomspace(BAND_LOW_HZ, BAND_HIGH_HZ, BANDS + 1)
+        centres = np.sqrt(edges[:-1] * edges[1:])
+        total = float(template.sum())
+        if total <= 0:
+            return None
+        return [[round(float(hz), 1), round(float(amp / total), 3)]
+                for hz, amp in zip(centres, template)]
 
     def stats(self):
         return {

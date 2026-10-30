@@ -222,7 +222,7 @@ class Body:
             self._arousal = peak
             self._arousal_ts = now
 
-    def heard(self, descriptor, now=None):
+    def heard(self, descriptor, now=None, tonality=None):
         """
         A sound can raise arousal on its own, without being surprising.
 
@@ -257,9 +257,20 @@ class Body:
         # line up and repeat, a rough one does not.
         if len(descriptor) > 8:
             harmonicity = max(0.0, min(1.0, float(descriptor[8])))
+            target = harmonicity
+            if tonality is not None:
+                mode_value, confidence = tonality[0], tonality[1]
+                confidence = max(0.0, min(1.0, float(confidence)))
+                if confidence > 0.0:
+                    # Gu et al. 2026: harmonic complexity *and* mode drive
+                    # valence.  With a confident key the two share the
+                    # answer; with no key the consonance stands alone.
+                    # # ASSUMPTION: half and half - no paper weighs them.
+                    target = (harmonicity * (1.0 - 0.5 * confidence)
+                              + 0.5 * confidence * float(mode_value))
             step = 1.0 - math.exp(-max(0.0, now - self._valence_ts)
                                   / P.TAU_VALENCE_S)
-            self._valence += step * (harmonicity - self._valence)
+            self._valence += step * (target - self._valence)
             self._valence_ts = now
 
     def rest_fully(self, now=None):

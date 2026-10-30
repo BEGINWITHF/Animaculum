@@ -16,6 +16,8 @@ from datetime import datetime
 
 from core import categories
 from core import formants as formant_tools
+from core import parameters as P
+from core import tonality
 
 # Attention's numbers, imported from vision rather than copied.  The hold
 # and release rates were sourced from studies of attention itself, not of
@@ -182,7 +184,17 @@ class HearingSystem:
         self.focus_level = 0.0        # 0 spread over everything, 1 held
         self._attention_band = None   # the band attention was last on
         self._attention_at = None
-        
+
+        # OPEN-24: the key.  Chroma is integrated over the same four seconds
+        # the valence axis uses (measured on film dialogue), because a key is
+        # a property of a passage and not of a one-second act.  Kept only in
+        # memory: a key is not part of an episode (DATA-5).
+        self._chroma = [0.0] * 12
+        self._chroma_ts = None
+        self.mode_value = 0.5         # 1 major, 0 minor, 0.5 unknown
+        self.mode_confidence = 0.0
+        self.tonic = None
+
         self._load_state()
     
     def _load_state(self):
@@ -284,6 +296,10 @@ class HearingSystem:
         return [(freqs >= low) & (freqs < high)
                 for low, high in zip(edges[:-1], edges[1:])]
     
+    def tonality(self):
+        """(mode_value, confidence, tonic): 1 major, 0 minor, 0.5 unknown."""
+        return self.mode_value, self.mode_confidence, self.tonic
+
     def get_stats(self):
         """Get hearing statistics"""
         return {
@@ -294,6 +310,14 @@ class HearingSystem:
             "sound_categories": len(self.auditory_ledger),
             "streams_this_act": len(self.what),
             "focus_level": self.focus_level,
+            # OPEN-24: the key, as a number and a name.  The name is a note
+            # letter, not a word of ours - it is the label the twelve pitch
+            # classes already carry in music notation, and it never reaches
+            # memory (this is a stat, not a record).
+            "mode": ("major" if self.mode_value >= 0.5
+                     else "minor") if self.mode_confidence > 0.0 else None,
+            "mode_confidence": round(self.mode_confidence, 3),
+            "key": tonality.name(self.tonic),
         }
     
     def forget_pass(self, max_auditory=1000):
@@ -453,6 +477,25 @@ class HearingSystem:
 
         self.what = what
         self.last_induction = keys
+        # OPEN-24: where the chroma goes.  A key is a property of the
+        # passage, so it is integrated over the same four seconds as valence
+        # and it is *not* part of any descriptor - a global number repeated
+        # in every stream would make streams look alike, which is the mistake
+        # that once merged two simultaneous tones.
+        vector = tonality.chroma(samples, sample_rate)
+        if vector is not None:
+            if self._chroma_ts is None:
+                self._chroma = list(vector)
+            else:
+                step = 1.0 - math.exp(
+                    -max(0.0, (now - self._chroma_ts).total_seconds())
+                    / P.TONALITY_TAU_S)
+                self._chroma = list(
+                    np.asarray(self._chroma)
+                    + step * (vector - np.asarray(self._chroma)))
+            self._chroma_ts = now
+            (self.mode_value, self.mode_confidence,
+             self.tonic) = tonality.analyse(self._chroma)
         # Improve with use, exactly as seeing does.  This is the only thing
         # that moves `hearing_sensitivity` now - the text path that used to
         # nudge it went out with IO-6.

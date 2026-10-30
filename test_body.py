@@ -266,6 +266,24 @@ def test_valence_returns_to_neutral_when_the_sound_stops():
                                                                      abs=1e-3)
 
 
+def test_a_major_key_lifts_valence_more_than_a_minor_one():
+    """
+    OPEN-24 / Færøvik & Specht 2026: "Major modes typically convey a sense of
+    happiness, while minor modes are linked to feelings of sadness."  Same
+    consonance, only the mode differs.
+    """
+    descriptor = [0.0] * 11
+    descriptor[8] = 0.5
+    major = Body(now=0.0)
+    minor = Body(now=0.0)
+
+    for second in range(20):
+        major.heard(descriptor, float(second), tonality=(1.0, 1.0))
+        minor.heard(descriptor, float(second), tonality=(0.0, 1.0))
+
+    assert major.valence(19.0) > minor.valence(19.0) + 0.2
+
+
 def test_arousal_fades():
     body = Body(now=0.0)
     body.surprise(3 * P.AROUSAL_ERROR_REF, 0.0)

@@ -110,6 +110,43 @@ def test_a_stream_is_described_by_eleven_bounded_numbers(tmp_path):
 
 
 @needs_numpy
+def test_a_major_chord_is_heard_as_major(tmp_path):
+    """OPEN-24: the key comes from chroma against Krumhansl-Kessler."""
+    hearing = HearingSystem(str(tmp_path))
+
+    hearing.hear_samples(_tone((261.63, 1.0), (329.63, 1.0), (392.0, 1.0)),
+                         44100)
+
+    stats = hearing.get_stats()
+    assert stats["mode"] == "major"
+    assert stats["key"] == "C"
+    assert stats["mode_confidence"] > 0.5
+
+
+@needs_numpy
+def test_a_minor_chord_is_heard_as_minor(tmp_path):
+    hearing = HearingSystem(str(tmp_path))
+
+    hearing.hear_samples(_tone((220.0, 1.0), (523.25, 1.0), (659.26, 1.0)),
+                         44100)
+
+    stats = hearing.get_stats()
+    assert stats["mode"] == "minor"
+    assert stats["key"] == "A"
+
+
+@needs_numpy
+def test_a_single_tone_has_no_key(tmp_path):
+    hearing = HearingSystem(str(tmp_path))
+
+    hearing.hear_samples(_tone((440.0, 1.0)), 44100)
+
+    stats = hearing.get_stats()
+    assert stats["mode"] is None
+    assert stats["key"] is None
+
+
+@needs_numpy
 def test_a_tone_is_voiced_and_noise_is_not(tmp_path):
     """
     OPEN-24: F1/F2 exist only where a vocal tract does, so the descriptor

@@ -240,7 +240,8 @@ def sense_once(camera, mic):
                     if what:
                         body_now = getattr(pipeline, "body", None)
                         if body_now is not None:
-                            body_now.heard(what[0])
+                            body_now.heard(what[0],
+                                           tonality=senses.hearing.tonality())
                     if getattr(senses, "words", None) is not None:
                         # CAP-11: learn words only from what was memorised.
                         scene = "|".join(sorted(set(

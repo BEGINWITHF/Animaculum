@@ -470,6 +470,17 @@ AROUSAL_ONSET_GAIN = 1.0
 # (0.05 at 1 s): rhythm is fast, harmony is slow, which is exactly the split
 # Gu et al. 2026 report between arousal and valence.
 TAU_VALENCE_S = 4.0
+# MEASURED 2026-10-30 on the same four minutes: a key estimate integrated
+# over four seconds switched 86 times (mean run 2.3 s), which is a key per
+# scene change at best and noise at worst.  At twenty seconds the same clip
+# switched 24 times with a mean run of 7.7 s and one run of 80 s.  A key is
+# found over a phrase, not over a syllable, so tonality gets the longer
+# window; the film really does change key between cues, so some switching is
+# signal rather than error.
+# # ASSUMPTION: twenty seconds.  The number comes from this clip's stability,
+#               not from a paper - the literature on key finding gives the
+#               profiles, not a time constant.
+TONALITY_TAU_S = 20.0
 
 # SOURCE: Rankin et al. 2009 (Neurobiol Learn Mem 92:135-138) - a response
 #         decrement from repeated stimulation, with spontaneous recovery, and

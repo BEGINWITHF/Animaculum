@@ -350,6 +350,23 @@ def test_a_sound_outside_the_known_ones_is_a_new_category():
     assert len(words.templates) == 3
 
 
+def test_a_sound_above_the_human_first_formant_is_not_a_word():
+    """
+    OPEN-24: F1 above any human vocal tract (Peterson & Barney 1952) is a
+    score or a violin, not a vowel.  On the film clip one cluster at F1
+    1693 Hz held 92 windows.
+    """
+    words = Words()
+    t = np.arange(int(RATE * 0.3)) / float(RATE)
+    signal = (np.sin(2 * np.pi * 1600 * t) + np.sin(2 * np.pi * 2500 * t))
+    signal = (signal / np.abs(signal).max() * 12000).astype("<i2")
+
+    units = words.observe(signal, RATE, "cup")
+
+    assert units == []
+    assert not words.templates
+
+
 def test_a_sound_without_a_second_formant_is_not_a_word():
     """
     OPEN-24: F1/F2 exist only where a vocal tract does.  A pure tone has no

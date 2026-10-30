@@ -157,6 +157,11 @@ def profile(samples, rate=16000):
         # On four minutes of film dialogue 19 of 1,093 windows were like
         # this and each one used to open a category of its own.
         return None
+    if formants.hz_from_fraction(f1) > formants.MAX_F1_HZ:
+        # A "first formant" above any human vocal tract is a film score, a
+        # violin, or a bad fit - not a vowel.  On the same clip one cluster
+        # at F1 1693 Hz held 92 windows and was being stored as a vowel.
+        return None
     return np.concatenate([bands, np.array([f1, f2], dtype=np.float64)])
 
 

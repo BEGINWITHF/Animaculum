@@ -45,6 +45,14 @@ HIGH_HZ = 3600.0
 # true F2 pole sat at 550 Hz wide and was being thrown away while a
 # harmonic at 830 Hz was kept instead.
 MAX_BANDWIDTH_HZ = 400.0
+# SOURCE: Peterson & Barney 1952 (JASA 24:175-184) measured adult male F1
+#         between about 270 and 730 Hz; a woman's is roughly a fifth higher
+#         and a child's can reach about 1100.  So a "first formant" above
+#         1200 Hz is not a vocal tract, whatever produced it.
+# # ASSUMPTION: the exact cut, 1200 Hz, sits above the highest measured
+#               human F1 and below the film-score cluster (1693 Hz) that was
+#               being filed as a vowel.
+MAX_F1_HZ = 1200.0
 # # ASSUMPTION: 0.97.  First-difference pre-emphasis, the usual value in
 # formant work.  Without it the glottal source's own spectral tilt shows up
 # as a pole near F0 (measured: a /i/ pitched at 120 Hz gave F1 = 188 Hz

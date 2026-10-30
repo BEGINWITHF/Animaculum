@@ -400,6 +400,38 @@ def test_room_tone_from_a_remote_mic_is_not_memorised(host):
 
 
 @needs_numpy
+def test_the_body_answers_even_when_the_gate_refuses(tmp_path):
+    """
+    OPEN-24/25: the body answers to hearing, not to memory.  A sound the
+    gate throws away is still felt - the gate decides what is remembered,
+    not what is perceived.
+    """
+    from core.body import Body
+    from core.host_ingest import HostIngest
+    from core.memory_pipeline import MemoryPipeline
+    from core.sensory import SensorySystem
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.99})
+    pipeline.body = Body()
+    ingest = HostIngest(SensorySystem(str(tmp_path / "senses")), pipeline)
+    samples = 4410
+    half = samples // 2
+    values = []
+    for index in range(samples):
+        # Two halves with different spectral content: the change between
+        # frames is what makes flux, and flux is what raises arousal.
+        period = 5 if index < half else 1
+        values.append(2000 if (index // period) % 2 else -2000)
+    loud = struct.pack("<%dh" % samples, *values)
+
+    result = ingest("sound", loud, {"device": DEVICE})
+
+    assert result["recorded"] is False          # the gate said no
+    assert pipeline.body.arousal() > 0.2         # the body heard it anyway
+
+
+@needs_numpy
 def test_room_tone_reaches_the_ear_and_is_only_the_gate_s_decision(host):
     """
     2026-10-31, the author: "杂音也应该是bot所获取的声音的一部分".  A quiet

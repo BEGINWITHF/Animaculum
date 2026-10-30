@@ -189,6 +189,14 @@ class HostIngest:
         sensed = self.senses.hear_samples(samples, rate)
         what = (sensed or {}).get("what") or []
 
+        # OPEN-24/25: the body answers to *hearing*, not to memory.  A quiet
+        # piece that never clears the gate can still move valence and
+        # arousal - the gate is the decision to remember, not the decision
+        # to feel (PIPE-4 governs records, not the body).
+        body = getattr(self.pipeline, "body", None)
+        if body is not None and what:
+            body.heard(what[0], tonality=self.senses.hearing.tonality())
+
         entry = self.pipeline.record(
             "hearing",
             {"what": what},
@@ -205,12 +213,6 @@ class HostIngest:
             # Same rule as the eye above: no memory, no category.
             self.senses.hearing.undo_last()
         else:
-            # OPEN-24: the sound itself can move the body, through the
-            # features Gu et al. 2026 tied to arousal.
-            body = getattr(self.pipeline, "body", None)
-            if body is not None and what:
-                body.heard(what[0],
-                           tonality=self.senses.hearing.tonality())
             # CAP-11: words are learned from what was *memorised*, not from
             # everything that arrived.  Putting this before the gate made the
             # vocabulary grow while the bot was asleep - the same PIPE-4

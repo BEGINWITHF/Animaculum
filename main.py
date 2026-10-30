@@ -211,7 +211,7 @@ def sense_once(camera, mic):
                 # learning system could use.  The path is left in place for
                 # IO-6 to settle; nothing in the loop calls it now.
                 volume = sound["volume"]
-                sensed = senses.hearing.hear_samples(
+                sensed = senses.hear_samples(
                     sound.get("data"), getattr(mic, "rate", 44100))
                 what = (sensed or {}).get("what") or []
 
@@ -359,6 +359,9 @@ class Operator:
             "uptime_s": round(time.time() - self.started, 1),
             "senses": overall,
             "learning": learning,
+            "words": (senses.words.stats()
+                      if senses is not None and getattr(senses, "words", None)
+                      else None),
             "uplink": uplink_stats,
             "commands_pending": pending,
             "body": body,
@@ -609,7 +612,12 @@ def main(host_only=False):
                 call = voice.name(senses.words, scene, time.time(), body)
             if call is not None and uplink is not None:
                 uplink.queue_command(call)
-                print("\n[voice] %s - %s" % (call["call"], call["why"]))
+                # .get, not [.  A command without a reason took the whole
+                # process down on 2026-10-30: one missing key in a print
+                # statement, restarted by the supervisor, a whole teaching
+                # session lost.  Output must never be able to kill the bot.
+                print("\n[voice] %s - %s"
+                      % (call.get("call", "?"), call.get("why", "")))
 
             # The ledger goes to disk on its own schedule, not only when
             # sleep happens to run.  A hard kill used to lose everything

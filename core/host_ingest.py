@@ -179,7 +179,11 @@ class HostIngest:
         # hears it, so the streams, the four descriptors and the category
         # index are all decided here - and none of them cross back.
         rate = int(meta.get("sample_rate") or 44100)
-        sensed = self.senses.hearing.hear_samples(samples, rate)
+        # Through the body, not straight into the ear: the wrapper is what
+        # raises load and awareness and what feeds the word learner
+        # (CAP-11).  Calling `hearing.hear_samples` directly silently skipped
+        # both, which is why a whole teaching session left `auditions` at 0.
+        sensed = self.senses.hear_samples(samples, rate)
         what = (sensed or {}).get("what") or []
 
         entry = self.pipeline.record(

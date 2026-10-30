@@ -128,6 +128,24 @@ def test_it_says_the_sound_that_kept_arriving_with_this():
     assert len(call["partials"]) == 8
 
 
+def test_a_spoken_name_looks_like_a_call():
+    """
+    Same shape, because main prints and queues any command the same way.
+    A missing key here crashed the host mid-session on 2026-10-30.
+    """
+    words = Words()
+    for _ in range(6):
+        words.observe(word(440), RATE, "cup")
+        words.observe(word(1800), RATE, "table")
+
+    from core.voice import Voice
+    call = Voice().name(words, "cup", 100.0)
+
+    assert call is not None
+    assert "why" in call and call["why"]
+    assert "call" in call
+
+
 def test_stats_report_what_it_heard():
     words = Words()
     words.observe(word(440), RATE, "cup")

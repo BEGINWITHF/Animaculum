@@ -119,9 +119,11 @@ class Voice:
 
     def _quiet_long_enough(self, kind, now):
         # # ASSUMPTION: five seconds between different calls, five minutes
-        # before the same call can repeat.  No source; chosen so that a
-        # person in the room can tell calls apart.
-        gap = P.VOICE_REPEAT_S if kind in ("tired", "bored") else P.VOICE_GAP_S
+        # before the same call can repeat.  A name is a call: saying "that
+        # one" every five seconds while the same object sits there is the
+        # smoke alarm again.
+        gap = P.VOICE_REPEAT_S if kind in ("tired", "bored", "name") \
+            else P.VOICE_GAP_S
         return now - self.last_spoken.get(kind, -1e9) >= gap
 
     def consider(self, pipeline, body, now):
@@ -199,7 +201,9 @@ class Voice:
             "asleep": False,
         })
         del self.log[:-20]
-        return {"cmd": "say", "call": "name", "partials": partials, "ms": 250}
+        return {"cmd": "say", "call": "name",
+                "why": "the sound that keeps arriving with this",
+                "partials": partials, "ms": 250}
 
     def _record(self, kind, now, body, pipeline):
         """Say it, and keep the receipt: what was said, and from what state."""

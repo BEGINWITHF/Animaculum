@@ -6,9 +6,11 @@ The AI sees the world through a camera like human eyes
 import json
 import math
 import os
+import sys
 from datetime import datetime
 
 from core import categories
+from core import statefile
 
 # Hue bands over OpenCV's 0-179 hue range, **unnamed**.  A colour NAME is a
 # word, and Q1 (2026-10-02) applied the no-words ban to all three layers at
@@ -412,28 +414,28 @@ class SeeingSystem:
         self._check_camera()
     
     def _load_state(self):
-        """Load seeing state"""
+        """Load seeing state; a corrupt file is quarantined, not ignored."""
         state_file = os.path.join(self.data_dir, "seeing_state.json")
-        if os.path.exists(state_file):
-            try:
-                with open(state_file, "r", encoding="utf-8") as f:
-                    state = json.load(f)
-                    self.visual_acuity = state.get("visual_acuity", 0.2)
-                    self.known_objects = state.get("known_objects", {})
-                    # DATA-5 (2026-10-29): strength went, and a file written
-                    # before that date still carries it inside every entry.
-                    # Strip it on the way in, so the next save is clean and
-                    # nothing downstream can read a number that no longer
-                    # means anything.
-                    for entry in self.known_objects.values():
-                        if isinstance(entry, dict):
-                            entry.pop("memory_strength", None)
-                    self._next_category = state.get("next_category", 0)
-            except:
-                pass
+        state = statefile.load(state_file)
+        if not isinstance(state, dict):
+            return
+        try:
+            self.visual_acuity = state.get("visual_acuity", 0.2)
+            self.known_objects = state.get("known_objects", {})
+            # DATA-5 (2026-10-29): strength went, and a file written
+            # before that date still carries it inside every entry.
+            # Strip it on the way in, so the next save is clean and
+            # nothing downstream can read a number that no longer
+            # means anything.
+            for entry in self.known_objects.values():
+                if isinstance(entry, dict):
+                    entry.pop("memory_strength", None)
+            self._next_category = state.get("next_category", 0)
+        except Exception as exc:            # half-migrated state is not fatal
+            sys.stderr.write("[seeing] state ignored: %r\n" % (exc,))
     
     def _save_state(self):
-        """Save seeing state"""
+        """Save seeing state, atomically."""
         state_file = os.path.join(self.data_dir, "seeing_state.json")
         state = {
             "visual_acuity": self.visual_acuity,
@@ -441,8 +443,7 @@ class SeeingSystem:
             "next_category": self._next_category,
             "last_updated": datetime.now().isoformat()
         }
-        with open(state_file, "w", encoding="utf-8") as f:
-            json.dump(state, f, indent=2, ensure_ascii=False)
+        statefile.save(state_file, state, indent=2)
     
     def _check_camera(self):
         """Check if camera is available"""

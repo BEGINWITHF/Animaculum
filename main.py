@@ -400,6 +400,9 @@ class Operator:
         self.ingest = None
         self.started = time.time()
         self.uplink = None
+        # A new process, a new identity.  The panel compares this instead of
+        # guessing from uptime going backwards (2026-10-31).
+        self.boot_id = os.urandom(6).hex()
 
     def status(self):
         with INGEST_LOCK:
@@ -438,6 +441,12 @@ class Operator:
         payload = dict(stats)
         payload.update({
             "now": datetime.now().isoformat(timespec="seconds"),
+            # What a client can rely on.  Without these, a renamed field shows
+            # up as a silent dash on an old panel; with them, a mismatch is
+            # visible, and a restarted host is recognisable without guessing
+            # from uptime (2026-10-31).
+            "schema_version": 1,
+            "boot_id": self.boot_id,
             "uptime_s": round(time.time() - self.started, 1),
             "senses": overall,
             "learning": learning,

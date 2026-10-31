@@ -12,11 +12,13 @@ Biological auditory processing:
 import json
 import os
 import math
+import sys
 from datetime import datetime
 
 from core import categories
 from core import formants as formant_tools
 from core import parameters as P
+from core import statefile
 from core import tonality
 
 # Attention's numbers, imported from vision rather than copied.  The hold
@@ -218,45 +220,45 @@ class HearingSystem:
         self._load_state()
     
     def _load_state(self):
-        """Load hearing state"""
+        """Load hearing state; a corrupt file is quarantined, not ignored."""
         state_file = os.path.join(self.data_dir, "hearing_state.json")
-        if os.path.exists(state_file):
-            try:
-                with open(state_file, "r", encoding="utf-8") as f:
-                    state = json.load(f)
-                    # IO-6 / DATA-7 (2026-10-29): the word-keyed ledgers
-                    # that used to be read back here - known_sounds,
-                    # words_recognized, auditory_memory, sound_frequencies -
-                    # are neither read nor written now.  A file written
-                    # before that date still carries them; the next save
-                    # drops them.
-                    self.hearing_sensitivity = state.get("hearing_sensitivity", 0.3)
-                    # OPEN-22: without these, every restart would re-open
-                    # every category and the ledger would grow forever.
-                    self.auditory_ledger = state.get("auditory_ledger", self.auditory_ledger)
-                    self._next_category = int(state.get("next_category", 0))
-                    # D7 revision (2026-10-30): the ledger used to be built
-                    # from four numbers and is now built from six.  An old
-                    # simulation can never be matched again - `induct`
-                    # skips a length mismatch - so keeping it would leave
-                    # categories the ear can no longer meet.  Dropped here,
-                    # out loud, the same way format-1 pattern rows were.
-                    stale = [k for k, entry in self.auditory_ledger.items()
-                             if len(entry.get("simulation") or [])
-                             != DESCRIPTOR_LENGTH]
-                    for key in stale:
-                        del self.auditory_ledger[key]
-                    if stale:
-                        print("[hearing] dropping %d categor%s whose "
-                              "simulation is not the %d-number identity "
-                              "vector" % (len(stale),
-                                          "y" if len(stale) == 1 else "ies",
-                                          DESCRIPTOR_LENGTH))
-            except:
-                pass
+        state = statefile.load(state_file)
+        if not isinstance(state, dict):
+            return
+        try:
+            # IO-6 / DATA-7 (2026-10-29): the word-keyed ledgers
+            # that used to be read back here - known_sounds,
+            # words_recognized, auditory_memory, sound_frequencies -
+            # are neither read nor written now.  A file written
+            # before that date still carries them; the next save
+            # drops them.
+            self.hearing_sensitivity = state.get("hearing_sensitivity", 0.3)
+            # OPEN-22: without these, every restart would re-open
+            # every category and the ledger would grow forever.
+            self.auditory_ledger = state.get("auditory_ledger", self.auditory_ledger)
+            self._next_category = int(state.get("next_category", 0))
+            # D7 revision (2026-10-30): the ledger used to be built
+            # from four numbers and is now built from six.  An old
+            # simulation can never be matched again - `induct`
+            # skips a length mismatch - so keeping it would leave
+            # categories the ear can no longer meet.  Dropped here,
+            # out loud, the same way format-1 pattern rows were.
+            stale = [k for k, entry in self.auditory_ledger.items()
+                     if len(entry.get("simulation") or [])
+                     != DESCRIPTOR_LENGTH]
+            for key in stale:
+                del self.auditory_ledger[key]
+            if stale:
+                print("[hearing] dropping %d categor%s whose "
+                      "simulation is not the %d-number identity "
+                      "vector" % (len(stale),
+                                  "y" if len(stale) == 1 else "ies",
+                                  DESCRIPTOR_LENGTH))
+        except Exception as exc:            # half-migrated state is not fatal
+            sys.stderr.write("[hearing] state ignored: %r\n" % (exc,))
     
     def _save_state(self):
-        """Save hearing state"""
+        """Save hearing state, atomically."""
         state_file = os.path.join(self.data_dir, "hearing_state.json")
         state = {
             "hearing_sensitivity": self.hearing_sensitivity,
@@ -268,10 +270,7 @@ class HearingSystem:
             "next_category": self._next_category,
             "last_updated": datetime.now().isoformat()
         }
-        tmp = state_file + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(state, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, state_file)
+        statefile.save(state_file, state, indent=2)
     
     def _init_cochlea(self):
         """

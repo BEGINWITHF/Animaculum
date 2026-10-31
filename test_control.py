@@ -135,14 +135,33 @@ def test_the_page_reloads_itself_when_the_host_restarts(panel):
     """
     An open panel keeps the HTML it loaded, so after a deploy it showed the
     old project name and the old controls until somebody reloaded by hand
-    (found 2026-10-31).  The page watches the host's uptime and reloads when
-    it goes backwards.
+    (found 2026-10-31).  It watches boot_id, with uptime as the fallback for
+    a host from before boot_id existed.
     """
     base, _ = panel
     _, body = request(base + "/")
     page = body.decode("utf-8")
+    assert "bootId" in page
     assert "upAt" in page
     assert "location.reload()" in page
+
+
+def test_audio_over_the_cap_is_refused_not_truncated(panel):
+    """
+    The panel used to read the first 64 KB of a larger body and answer
+    {"ok": true} - audio the host never heard, reported as heard.
+    """
+    base, _ = panel
+    blob = b"\x00" * (65536 + 2)
+    req = urllib.request.Request(
+        base + "/api/audio", data=blob, method="POST",
+        headers={"Authorization": "Bearer " + TOKEN,
+                 "Content-Type": "audio/pcm"})
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        urllib.request.urlopen(req, timeout=5)
+    assert caught.value.code == 413
+    payload = json.loads(caught.value.read().decode("utf-8"))
+    assert payload["max_bytes"] == 65536
 
 
 def test_the_page_has_the_learning_readouts(panel):

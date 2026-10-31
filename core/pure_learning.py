@@ -5,8 +5,10 @@ No text input, no text output - like a real human baby
 
 import json
 import os
+import sys
 from datetime import datetime
 from core import parameters as P
+from core import statefile
 from core.parameters import FORGET_THRESHOLD, accessibility
 
 
@@ -79,53 +81,51 @@ class PureLearningSystem:
         self._load_state()
 
     def _load_state(self):
-        """Load learning state from disk"""
+        """Load learning state from disk; a corrupt file is quarantined."""
         state_file = os.path.join(self.data_dir, "learning_state.json")
-        if os.path.exists(state_file):
-            try:
-                with open(state_file, "r", encoding="utf-8") as f:
-                    state = json.load(f)
-                    # An older ledger may still carry word_to_index,
-                    # index_to_word, word_frequency, vocabulary_size and
-                    # concepts.  They are read past and never assigned: the
-                    # language is not migrated in, it is dropped, and the
-                    # next save is what actually erases it from disk.
-                    # DATA-5: no pattern may carry a score.  Older ledgers
-                    # stored `strength`; dropping it here is what migrates them.
-                    #
-                    # Format 2 (2026-10-29) prefixes keys with the sense they
-                    # belong to.  A format-1 table was written without it, so
-                    # its rows cannot be attributed to the eye or the ear;
-                    # there is nothing to migrate them into and no honest way
-                    # to keep them.  They were 39 rows of "0 -> 1" and
-                    # "0 -> 0"; this drops them and says so.
-                    format_seen = state.get("format", 1)
-                    kept = [
-                        {"from": p["from"], "to": p["to"],
-                         "learned_at": p.get("learned_at")
-                         or datetime.now().isoformat()}
-                        for p in state.get("patterns", [])
-                        if isinstance(p, dict) and "from" in p and "to" in p
-                    ]
-                    if format_seen < 2:
-                        print("[learning] dropping %d pattern row(s) from an "
-                              "older format: they carried no sense" % len(kept))
-                        kept = []
-                    self.patterns = kept
-            except Exception as e:
-                print(f"Error loading state: {e}")
+        state = statefile.load(state_file)
+        if not isinstance(state, dict):
+            return
+        try:
+            # An older ledger may still carry word_to_index,
+            # index_to_word, word_frequency, vocabulary_size and
+            # concepts.  They are read past and never assigned: the
+            # language is not migrated in, it is dropped, and the
+            # next save is what actually erases it from disk.
+            # DATA-5: no pattern may carry a score.  Older ledgers
+            # stored `strength`; dropping it here is what migrates them.
+            #
+            # Format 2 (2026-10-29) prefixes keys with the sense they
+            # belong to.  A format-1 table was written without it, so
+            # its rows cannot be attributed to the eye or the ear;
+            # there is nothing to migrate them into and no honest way
+            # to keep them.  They were 39 rows of "0 -> 1" and
+            # "0 -> 0"; this drops them and says so.
+            format_seen = state.get("format", 1)
+            kept = [
+                {"from": p["from"], "to": p["to"],
+                 "learned_at": p.get("learned_at")
+                 or datetime.now().isoformat()}
+                for p in state.get("patterns", [])
+                if isinstance(p, dict) and "from" in p and "to" in p
+            ]
+            if format_seen < 2:
+                print("[learning] dropping %d pattern row(s) from an "
+                      "older format: they carried no sense" % len(kept))
+                kept = []
+            self.patterns = kept
+        except Exception as exc:            # half-migrated state is not fatal
+            sys.stderr.write("[learning] state ignored: %r\n" % (exc,))
 
     def _save_state(self):
-        """Save learning state to disk"""
+        """Save learning state to disk, atomically."""
         state_file = os.path.join(self.data_dir, "learning_state.json")
         state = {
             "format": 2,
             "patterns": self.patterns,
             "last_updated": datetime.now().isoformat()
         }
-
-        with open(state_file, "w", encoding="utf-8") as f:
-            json.dump(state, f, indent=2, ensure_ascii=False)
+        statefile.save(state_file, state, indent=2)
 
     def learn_pattern(self, sequence, kind=None):
         """

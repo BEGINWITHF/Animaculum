@@ -679,6 +679,37 @@ def test_a_corrupt_episode_store_is_quarantined(tmp_path):
     assert len(list(root.glob("episodes.json.corrupt-*"))) == 1
 
 
+def test_a_corrupt_hearing_ledger_is_quarantined(tmp_path):
+    """The three sensory ledgers used to swallow a parse error silently."""
+    root = tmp_path / "hearing"
+    root.mkdir()
+    (root / "hearing_state.json").write_text("{", encoding="utf-8")
+
+    hearing = HearingSystem(str(root))
+    assert hearing.get_stats()["sound_categories"] == 0
+    assert len(list(root.glob("hearing_state.json.corrupt-*"))) == 1
+
+
+def test_a_corrupt_seeing_ledger_is_quarantined(tmp_path):
+    root = tmp_path / "seeing"
+    root.mkdir()
+    (root / "seeing_state.json").write_text('{"known_objects": ', encoding="utf-8")
+
+    seeing = SeeingSystem(str(root))
+    assert seeing.get_stats()["unique_objects"] == 0
+    assert len(list(root.glob("seeing_state.json.corrupt-*"))) == 1
+
+
+def test_a_corrupt_learning_ledger_is_quarantined(tmp_path):
+    root = tmp_path / "brain"
+    root.mkdir()
+    (root / "learning_state.json").write_text("[", encoding="utf-8")
+
+    brain = PureLearningSystem(str(root))
+    assert brain.get_stats()["patterns_learned"] == 0
+    assert len(list(root.glob("learning_state.json.corrupt-*"))) == 1
+
+
 def test_long_term_forgets_by_the_curve_and_respects_budget(tmp_path):
     store = LongTermEpisodes(str(tmp_path / "mem"), budget=3)
     for i in range(5):

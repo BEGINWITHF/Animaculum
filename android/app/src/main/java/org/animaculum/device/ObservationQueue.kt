@@ -32,6 +32,9 @@ data class Observation(
     val capturedAtMs: Long,
     val sampleRate: Int? = null,
     val channels: Int? = null,
+    // Stable for the life of the item, across retries: the host uses it to
+    // tell "the same observation again" from "a new one" (2026-10-31).
+    val id: String = java.util.UUID.randomUUID().toString(),
 )
 
 class ObservationQueue(val capacityBytes: Long = DEFAULT_CAPACITY_BYTES) {

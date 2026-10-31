@@ -84,7 +84,10 @@ running for real, long enough for the data to mean anything.
   so a word nobody says stops being a word (about 112 days unloaded, no load).
 - **A mouth that hears itself** (`CAP-11`, stage three) — the bot's own call
   comes back through the room; formants close enough to what it emitted drift
-  the template instead of being filed as something it met.
+  the template instead of being filed as something it met. Since 2026-10-31
+  the whole observation is recognised as its own — not written to the auditory
+  ledger, not moved through the body, not memorised — and the window opens when
+  the device takes the command, because that is when playback starts.
 - **The phone** — `android/` is the same dumb sense organ for a handset:
   Camera2 frames and raw PCM, no dependencies at all, and a screen that says
   COLLECTING or IDLE rather than showing what it saw (`CAP-7`). Built and

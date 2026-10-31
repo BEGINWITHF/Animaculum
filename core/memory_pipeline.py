@@ -988,6 +988,11 @@ class MemoryPipeline:
             "recent_capacity": self.policy["recent_capacity"],
             "episodes": self.episodes.count(),
             "events_since_sleep": self.events_since_sleep,
+            # Time in the *current* state, not time since the last pass.  The
+            # old name read as "how long it has been awake", which is wrong
+            # during sleep; it stays for one schema version so an open panel
+            # keeps working (2026-10-31).
+            "state_duration_s": round(self.awake_seconds(now), 1),
             "awake_seconds": round(self.awake_seconds(now), 1),
             "state": "asleep" if self.asleep else "awake",
             "pressure": round(self.pressure, 3),

@@ -418,6 +418,27 @@ class Words:
         now = time.time() if now is None else now
         self._expected = (float(f1), float(f2), float(now), float(window))
 
+    def is_self(self, vector, now=None):
+        """
+        Is this descriptor the bot's own voice, right now?
+
+        Read-only: the window and the formant tolerance only, no drift.
+        `_self_heard` uses it and then calibrates the template; the host ingest
+        uses it to decide that a sound is not an observation of the world at
+        all (2026-10-31).
+        """
+        expected = getattr(self, "_expected", None)
+        if expected is None or vector is None or len(vector) < 10:
+            return False
+        now = time.time() if now is None else now
+        f1, f2, at, window = expected
+        if now - at > window:
+            return False
+        heard_f1 = formants.hz_from_fraction(float(vector[8]))
+        heard_f2 = formants.hz_from_fraction(float(vector[9]))
+        return (abs(heard_f1 - f1) / max(f1, 1.0) <= SELF_TOLERANCE
+                and abs(heard_f2 - f2) / max(f2, 1.0) <= SELF_TOLERANCE)
+
     def _self_heard(self, vector, now):
         """
         If this unit is the bot's own voice, nudge it and return True.
@@ -425,17 +446,10 @@ class Words:
         "Own voice" is formant proximity, not a label: the sound must arrive
         inside the window and within SELF_TOLERANCE of the emitted pair.
         """
-        expected = getattr(self, "_expected", None)
-        if expected is None or vector is None:
-            return False
-        f1, f2, at, window = expected
-        if now - at > window:
-            self._expected = None
-            return False
-        heard_f1 = formants.hz_from_fraction(float(vector[8]))
-        heard_f2 = formants.hz_from_fraction(float(vector[9]))
-        if (abs(heard_f1 - f1) / max(f1, 1.0) > SELF_TOLERANCE
-                or abs(heard_f2 - f2) / max(f2, 1.0) > SELF_TOLERANCE):
+        if not self.is_self(vector, now):
+            expected = getattr(self, "_expected", None)
+            if expected is not None and now - expected[2] > expected[3]:
+                self._expected = None
             return False
         # It is mine: drift the unit toward what actually came out.  The
         # nearest existing unit, never a new one - the mouth is trying to say

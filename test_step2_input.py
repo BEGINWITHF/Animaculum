@@ -47,6 +47,7 @@ except ImportError:
     cv2 = None
 
 needs_cv2 = pytest.mark.skipif(cv2 is None, reason="opencv is not installed")
+needs_numpy = pytest.mark.skipif(np is None, reason="numpy is not installed")
 
 from core.host_ingest import HostIngest
 from core.memory_pipeline import MemoryPipeline
@@ -192,6 +193,67 @@ def test_a_device_frame_reaches_the_learner_the_same_way_a_local_one_does(tmp_pa
     recorded, keys = learned[0]
     assert recorded is True
     assert keys == senses.seeing.last_induction
+
+
+@needs_cv2
+def test_jpeg_dimensions_are_read_before_decoding():
+    """The 12 MP ceiling used to be applied after imdecode - after the memory
+    was already spent (2026-10-31)."""
+    from core.host_ingest import _jpeg_frame_size
+
+    frame = np.zeros((37, 53, 3), dtype=np.uint8)
+    ok, buffer = cv2.imencode(".jpg", frame)
+    assert ok
+    assert _jpeg_frame_size(buffer.tobytes()) == (53, 37)
+    assert _jpeg_frame_size(b"not a jpeg") is None
+
+
+@needs_cv2
+@needs_numpy
+def test_a_jpeg_header_claiming_too_many_pixels_is_refused(tmp_path):
+    from core.host_ingest import MAX_FRAME_PIXELS
+    from core.uplink import UplinkError
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+
+    side = int((MAX_FRAME_PIXELS) ** 0.5) + 100
+    body = (b"\xff\xd8"
+            + b"\xff\xc0" + (17).to_bytes(2, "big") + b"\x08"
+            + side.to_bytes(2, "big") + side.to_bytes(2, "big")
+            + b"\x03" + b"\x01\x11\x00" * 3
+            + b"\xff\xd9")
+    with pytest.raises(UplinkError) as caught:
+        ingest("vision", body, {"device": "cam"})
+    assert caught.value.status == 413
+
+
+@needs_numpy
+def test_my_own_voice_is_not_an_observation(tmp_path):
+    """
+    A person recognises their own voice and does not file it as something the
+    world said.  Until 2026-10-31 only the word learner made that distinction;
+    the sound still reached the auditory ledger and memory.
+    """
+    import time
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+
+    before = len(senses.hearing.auditory_ledger)
+    senses.words.is_self = lambda vector, now=None: True
+    tone = (np.sin(2 * np.pi * 440 * np.arange(3200) / 16000.0) * 8000)
+    answer = ingest("sound", tone.astype("<i2").tobytes(),
+                    {"sample_rate": 16000})
+
+    assert answer.get("self") is True
+    assert answer.get("recorded") is False
+    assert pipeline.total_recorded == 0
+    assert len(senses.hearing.auditory_ledger) == before
 
 
 @needs_cv2

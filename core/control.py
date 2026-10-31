@@ -741,7 +741,7 @@ function fill(j) {
   bar.querySelector('[data-side="lo"]').style.left = pct(j.thresholds[1]) + "%";
   $("pressureHint").textContent = j.state === "asleep"
     ? t("hint.asleep")
-    : t("hint.awake") + hum(j.awake_seconds);
+    : t("hint.awake") + hum(j.state_duration_s ?? j.awake_seconds);
 
   const b = j.body || {};
   $("fatigueV").textContent = (b.fatigue ?? 0).toFixed(2);

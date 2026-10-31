@@ -47,6 +47,21 @@ SAVE_INTERVAL_S = 600.0
 INGEST_LOCK = threading.RLock()
 
 
+def arm_self_voice(senses, commands):
+    """
+    Arm the self-hearing window when a device takes a `say` command.
+
+    CAP-11 stage 3: the mouth should not be filed as something the world
+    said.  The window has to start when playback starts, and that moment is
+    the device's poll - not the host's queue, which can be a whole poll
+    interval earlier (2026-10-31).
+    """
+    for command in commands or []:
+        if command.get("cmd") == "say" and command.get("f1"):
+            senses.words.expect_self(command["f1"], command["f2"],
+                                     time.time())
+
+
 def register_stores(pipeline, senses, brain):
     """
     Attach every long term store to the memory pipeline.
@@ -445,7 +460,7 @@ class Operator:
             # up as a silent dash on an old panel; with them, a mismatch is
             # visible, and a restarted host is recognisable without guessing
             # from uptime (2026-10-31).
-            "schema_version": 1,
+            "schema_version": 2,
             "boot_id": self.boot_id,
             "uptime_s": round(time.time() - self.started, 1),
             "senses": overall,
@@ -684,6 +699,11 @@ def main(host_only=False):
     operator.voice = voice
     operator.ingest = uplink.ingest if uplink is not None else None
     operator.uplink = uplink
+    if uplink is not None:
+        # CAP-11 stage 3: the self-hearing window opens when the device takes
+        # the command, because that is when playback starts.  It used to open
+        # when the host queued it, up to a poll interval too early.
+        uplink.on_commands = lambda commands: arm_self_voice(senses, commands)
     control = start_control(operator)
     print()
 
@@ -708,12 +728,11 @@ def main(host_only=False):
                 call = voice.name(senses.words, scene, time.time(), body)
             if call is not None and uplink is not None:
                 uplink.queue_command(call)
-                # CAP-11 stage 3: remember what the mouth just said, so the
-                # ear can recognise it coming back and calibrate the template
-                # (DIVA's feedback half).
-                if call.get("cmd") == "say" and call.get("f1"):
-                    senses.words.expect_self(call["f1"], call["f2"],
-                                             time.time())
+                # CAP-11 stage 3 used to arm the self-hearing window here.
+                # It is armed when the device *takes* the command now: the
+                # phone polls every couple of seconds, so a window opened at
+                # queue time could expire before the sound was ever played
+                # (found 2026-10-31).
                 # .get, not [.  A command without a reason took the whole
                 # process down on 2026-10-30: one missing key in a print
                 # statement, restarted by the supervisor, a whole teaching

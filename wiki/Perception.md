@@ -216,6 +216,15 @@ train through two resonators at the learned F1/F2 — the source-filter model,
 not a chord of eight partials. `IO-6` constrains what is stored, not what is
 emitted.
 
+**And the ear knows the mouth.** Since 2026-10-31 the self-hearing window opens
+when the device *takes* a `say` command, not when the host queues it (the phone
+polls every couple of seconds, so a window opened at queue time could expire
+before the sound was played). A sound recognised inside that window is not an
+observation of the world: it is not filed in the auditory ledger, it does not
+move the body, and it does not enter memory — it only calibrates the template
+that produced it (`CAP-11`, stage three). A person does not hear their own
+voice and conclude that someone else said it.
+
 ### Sound that is not speech
 
 Hearing is not a word recogniser with a microphone attached. Since 2026-10-30

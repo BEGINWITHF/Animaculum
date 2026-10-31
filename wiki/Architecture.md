@@ -83,6 +83,14 @@ Three properties worth stating explicitly:
 Commands back to a device would come later as a WebSocket stacked on top
 (`CAP-6`).
 
+An observation carries an identity now: `X-Observation-Id`, generated once per
+capture and reused across retries. The host remembers recent ids for ten
+minutes, so a lost acknowledgement cannot turn one event into two; a delivery
+that fails releases the id so the retry still gets through. More observations
+in flight than the host agreed to process at once answer `503 busy` instead of
+growing another thread, and an observation larger than 8 MB is refused before
+its body is read.
+
 ## 5. Code map
 
 Each file owns exactly one thing:

@@ -221,7 +221,7 @@ def test_a_frame_is_handed_to_deliver_verbatim(base, deliveries):
     assert deliveries == [
         ("vision", frame,
          {"device": DEVICE, "captured_at": 1759250000.5,
-          "sample_rate": None, "channels": None}),
+          "sample_rate": None, "channels": None, "observation_id": ""}),
     ]
 
 
@@ -738,3 +738,93 @@ def test_a_device_stamps_every_observation_with_when_it_was_taken():
     # The pipeline windows observations on a clock (OPEN-16), so the host
     # must learn when the sample happened, not when it arrived.
     assert float(headers["X-Captured-At"]) > 0
+
+
+# ---------------------------------------------------------------------------
+# 2026-10-31: identity, duplicates, and too much at once
+# ---------------------------------------------------------------------------
+
+def test_a_retried_observation_is_not_counted_twice(server, base, deliveries):
+    """
+    The device keeps an item until it sees a 200.  If the 200 is lost on the
+    way back it sends the same bytes again - the same observation, not a new
+    one (2026-10-31).
+    """
+    body = pcm(0.2)
+    headers = observation_headers("audio/pcm",
+                                  **{"X-Observation-Id": "phone:1:abc"})
+
+    first = post(base + OBSERVATION_PATH, body, headers)
+    second = post(base + OBSERVATION_PATH, body, headers)
+
+    assert first[0] == 200 and second[0] == 200
+    assert len(deliveries) == 1
+    assert json.loads(second[2])["duplicate"] is True
+
+
+def test_a_failed_delivery_lets_the_retry_through(base):
+    """An id claimed by a delivery that then failed must not block the retry."""
+    calls = []
+
+    def deliver(channel, body, meta):
+        calls.append(meta.get("observation_id"))
+        raise UplinkError(422, "not today")
+
+    instance = ObservationServer(deliver, bind="127.0.0.1", port=0,
+                                 token=TOKEN)
+    instance.start()
+    try:
+        url = "http://127.0.0.1:%s%s" % (instance.address[1], OBSERVATION_PATH)
+        headers = observation_headers("audio/pcm",
+                                      **{"X-Observation-Id": "same-id"})
+        assert post(url, pcm(0.2), headers)[0] == 422
+        assert post(url, pcm(0.2), headers)[0] == 422
+    finally:
+        instance.stop()
+
+    assert calls == ["same-id", "same-id"]      # both attempts reached deliver
+
+
+def test_more_observations_than_slots_is_refused_with_503(deliveries):
+    """One phone sends serially; a burst must not grow a thread per request."""
+    def deliver(channel, body, meta):
+        deliveries.append((channel, body, meta))
+
+    instance = ObservationServer(deliver, bind="127.0.0.1", port=0,
+                                 token=TOKEN, max_concurrent=1)
+    instance.start()
+    base = "http://127.0.0.1:%s" % instance.address[1]
+    slot = instance._httpd.uplink_slots
+    assert slot.acquire(blocking=False)
+    try:
+        code, _headers, body = post(
+            base + OBSERVATION_PATH, pcm(0.2),
+            observation_headers("audio/pcm"))
+    finally:
+        slot.release()
+        instance.stop()
+
+    assert code == 503
+    assert json.loads(body)["error"] == "busy"
+
+
+def test_a_say_command_arms_the_self_hearing_window_when_taken(server, base):
+    """
+    The window must start when the device takes the command (playback), not
+    when the host queued it - the phone polls every couple of seconds
+    (2026-10-31).
+    """
+    seen = []
+    server.on_commands = lambda commands: seen.extend(commands)
+    server.queue_command({"cmd": "say", "call": "name",
+                          "f1": 500.0, "f2": 1500.0, "ms": 250})
+
+    url = base + "/v1/commands"
+    request = urllib.request.Request(
+        url, method="GET", headers={"Authorization": "Bearer %s" % TOKEN})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        body = response.read()
+
+    assert json.loads(body)["commands"]
+    assert seen and seen[0]["cmd"] == "say"
+    assert seen[0]["f1"] == 500.0

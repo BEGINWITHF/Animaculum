@@ -48,6 +48,7 @@ class Uplink(private val cfg: UplinkConfig) {
         capturedAtMs: Long,
         sampleRate: Int? = null,
         channels: Int? = null,
+        observationId: String? = null,
     ): Boolean {
         val url = URL("http://${cfg.host}:${cfg.port}$PATH")
         val connection = url.openConnection() as HttpURLConnection
@@ -67,6 +68,9 @@ class Uplink(private val cfg: UplinkConfig) {
             )
             sampleRate?.let { connection.setRequestProperty("X-Sample-Rate", it.toString()) }
             channels?.let { connection.setRequestProperty("X-Channels", it.toString()) }
+            observationId?.let {
+                connection.setRequestProperty("X-Observation-Id", it)
+            }
             connection.setFixedLengthStreamingMode(body.size)
 
             connection.outputStream.use { it.write(body) }
@@ -95,6 +99,7 @@ class Uplink(private val cfg: UplinkConfig) {
         capturedAtMs = item.capturedAtMs,
         sampleRate = item.sampleRate,
         channels = item.channels,
+        observationId = item.id,
     )
 
     companion object {

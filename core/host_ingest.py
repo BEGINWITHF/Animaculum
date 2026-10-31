@@ -85,6 +85,42 @@ def _capture_time(meta):
     return max(value, now - float(PROMOTE_MIN_AGE_S))
 
 
+def _jpeg_frame_size(body):
+    """
+    Width and height from a JPEG's SOF marker, without decoding it.
+
+    The 12 MP ceiling used to be checked after `imdecode`, which is the
+    moment the memory has already been spent.  Reading two numbers out of the
+    header first makes the refusal cheap (found 2026-10-31).  Returns None
+    when the bytes do not look like a JPEG, and the decoder gets to say so.
+    """
+    body = bytes(body[:64 * 1024])
+    if len(body) < 4 or body[0:2] != b"\xff\xd8":
+        return None
+    index = 2
+    while index + 9 <= len(body):
+        if body[index] != 0xFF:
+            index += 1
+            continue
+        marker = body[index + 1]
+        if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+            index += 2
+            continue
+        length = int.from_bytes(body[index + 2:index + 4], "big")
+        if length < 2:
+            return None
+        # Every SOF except DHT/JPG/DAC (C4, C8, CC) carries the frame size.
+        if (0xC0 <= marker <= 0xCF
+                and marker not in (0xC4, 0xC8, 0xCC)):
+            if index + 9 > len(body):
+                return None
+            height = int.from_bytes(body[index + 5:index + 7], "big")
+            width = int.from_bytes(body[index + 7:index + 9], "big")
+            return width, height
+        index += 2 + length
+    return None
+
+
 def _vision_libs():
     try:
         import cv2
@@ -133,6 +169,12 @@ class HostIngest:
 
     def _vision(self, body, meta):
         cv2, np = _vision_libs()
+        size = _jpeg_frame_size(body)
+        if size is not None and size[0] * size[1] > MAX_FRAME_PIXELS:
+            # Refuse before decoding: the allocation is the attack.
+            raise UplinkError(
+                413, "frame too large: %d x %d (max %.0f MP)"
+                % (size[0], size[1], MAX_FRAME_PIXELS / 1e6))
         frame = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
         if frame is None:
             # A device that ships a truncated frame gets told so, rather than
@@ -235,6 +277,23 @@ class HostIngest:
         # both, which is why a whole teaching session left `auditions` at 0.
         sensed = self.senses.hear_samples(samples, rate)
         what = (sensed or {}).get("what") or []
+
+        # CAP-11 stage 3, extended 2026-10-31.  A person recognises their own
+        # voice and does not file it as something the world said.  Until now
+        # only the word learner made that distinction; the sound still reached
+        # the auditory ledger, the body and memory as an external observation.
+        # The expected formants are set when the device *takes* the command
+        # (core/uplink.py `on_commands`), so the window starts when playback
+        # does, not when the host queued it.
+        words = getattr(self.senses, "words", None)
+        if words is not None and what:
+            own = any(words.is_self(stream) for stream in what)
+            if own:
+                # Perception already wrote the ledger to judge salience; take
+                # it back.  No body, no memory, no word: my own voice is not
+                # news about the room.
+                self.senses.hearing.undo_last()
+                return {"channel": "sound", "recorded": False, "self": True}
 
         # OPEN-24/25: the body answers to *hearing*, not to memory.  A quiet
         # piece that never clears the gate can still move valence and

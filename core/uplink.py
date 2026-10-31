@@ -27,6 +27,7 @@ This module imports the standard library and nothing else, so the transport
 can be exercised without a camera, a microphone or a brain.
 """
 
+import collections
 import hmac
 import json
 import sys
@@ -192,6 +193,22 @@ class _Handler(BaseHTTPRequestHandler):
     # -- POST --------------------------------------------------------------
 
     def do_POST(self):
+        slots = getattr(self.server, "uplink_slots", None)
+        if slots is None:
+            return self._deliver_post()
+        if not slots.acquire(blocking=False):
+            # More observations in flight than the host agreed to run at once.
+            # Saying so is better than growing a thread per connection until
+            # the machine stops answering (found 2026-10-31).
+            return self._send_json(503, {"ok": False, "error": "busy",
+                                         "max_concurrent": self.server.uplink_max},
+                                   close=True)
+        try:
+            return self._deliver_post()
+        finally:
+            slots.release()
+
+    def _deliver_post(self):
         if self.path.split("?", 1)[0] != OBSERVATION_PATH:
             return self._send_json(404, {"ok": False, "error": "not found"},
                                    close=True)
@@ -247,14 +264,28 @@ class _Handler(BaseHTTPRequestHandler):
             "captured_at": _header_float(self.headers, "X-Captured-At"),
             "sample_rate": _header_int(self.headers, "X-Sample-Rate"),
             "channels": _header_int(self.headers, "X-Channels"),
+            "observation_id": (self.headers.get("X-Observation-Id")
+                               or "").strip()[:200],
         }
+
+        # A retried upload is the same observation, not a second one.  Claim
+        # the id first; a delivery that fails releases it so the retry works.
+        observation_id = meta["observation_id"]
+        claimed = bool(observation_id) and self.server.uplink_claim(
+            observation_id)
+        if observation_id and not claimed:
+            return self._send_json(200, {"ok": True, "duplicate": True})
 
         try:
             self.server.uplink_deliver(channel, body, meta)
         except UplinkError as exc:
+            if claimed:
+                self.server.uplink_release(observation_id)
             return self._send_json(exc.status, {"ok": False, "error": exc.message},
                                    close=exc.status >= 500)
         except Exception as exc:            # noqa: BLE001
+            if claimed:
+                self.server.uplink_release(observation_id)
             sys.stderr.write("[uplink] deliver failed: %r\n" % (exc,))
             return self._send_json(500, {"ok": False, "error": "internal error"},
                                    close=True)
@@ -280,7 +311,7 @@ class ObservationServer:
     """
 
     def __init__(self, deliver, bind="0.0.0.0", port=8765, token="",
-                 max_body=DEFAULT_MAX_BODY, ttl_s=60.0):
+                 max_body=DEFAULT_MAX_BODY, ttl_s=60.0, max_concurrent=32):
         if not callable(deliver):
             raise TypeError("deliver must be callable")
         if not token:
@@ -292,12 +323,48 @@ class ObservationServer:
         self.port = int(port)
         self.token = str(token)
         self.max_body = int(max_body)
+        # How many observations the host will process at once.  One phone
+        # sends serially, so this is headroom, not a throughput limit.
+        self.max_concurrent = max(1, int(max_concurrent))
         # CAP-9: a command the device did not collect in time is dropped.
         # The default mirrors VOICE_TTL_S; main passes the parameter through
         # so this module stays free of an import from the brain.
         self.ttl_s = float(ttl_s)
+        # Called with the commands a device just took, before they are
+        # forgotten.  The host uses it to arm the self-hearing window at
+        # playback time instead of queue time (CAP-11, 2026-10-31).
+        self.on_commands = None
+        # A retried observation is not a new one.  The device keeps an item
+        # until it sees a 200; if the 200 is lost on the way back it sends the
+        # same bytes again, and without this the host would count the event
+        # twice.  The client supplies `X-Observation-Id`; the host remembers
+        # recent ids for ten minutes (found 2026-10-31).
+        self.seen_max = 4096
+        self.seen_ttl_s = 600.0
+        self._seen = collections.OrderedDict()
+        self._seen_lock = threading.Lock()
         self._httpd = None
         self._thread = None
+
+    def claim(self, observation_id):
+        """True the first time this id is seen; False for a retry."""
+        now = time.time()
+        with self._seen_lock:
+            stale = [key for key, at in self._seen.items()
+                     if now - at > self.seen_ttl_s]
+            for key in stale:
+                self._seen.pop(key, None)
+            if observation_id in self._seen:
+                return False
+            self._seen[observation_id] = now
+            while len(self._seen) > self.seen_max:
+                self._seen.popitem(last=False)
+            return True
+
+    def release(self, observation_id):
+        """Forget an id whose delivery failed, so the retry is allowed."""
+        with self._seen_lock:
+            self._seen.pop(observation_id, None)
 
     @property
     def running(self):
@@ -332,6 +399,10 @@ class ObservationServer:
         httpd.uplink_commands = []
         httpd.uplink_commands_lock = threading.Lock()
         httpd.control_take = self.take_commands
+        httpd.uplink_claim = self.claim
+        httpd.uplink_release = self.release
+        httpd.uplink_slots = threading.BoundedSemaphore(self.max_concurrent)
+        httpd.uplink_max = self.max_concurrent
         self._httpd = httpd
         self._thread = threading.Thread(
             # A tight poll interval keeps stop() snappy: shutdown() only
@@ -387,6 +458,14 @@ class ObservationServer:
             httpd.uplink_commands = []
         for command in live:
             command.pop("queued_at", None)
+        # The device is about to play these; this is the first moment the host
+        # knows that.  A hook that raises must not lose the delivery.
+        hook = self.on_commands
+        if hook is not None and live:
+            try:
+                hook(live)
+            except Exception:               # noqa: BLE001 - delivery first
+                pass
         return live
 
     @property

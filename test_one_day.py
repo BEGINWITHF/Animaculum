@@ -190,7 +190,7 @@ def test_a_simulated_day_stays_inside_every_clause(tmp_path):
     # curve has had a full day to act on the cache.  Sleeping once tests
     # neither.
     first_night = pipeline.sleep(now=start + 30 * 3600, reason="day one")
-    assert first_night["awake_seconds"] > 0
+    assert first_night["since_last_pass_s"] > 0
     after_first = len(pipeline.recent)
 
     pipeline.sleep(now=start + 54 * 3600, reason="day two")

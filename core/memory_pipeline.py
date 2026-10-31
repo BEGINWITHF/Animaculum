@@ -868,7 +868,7 @@ class MemoryPipeline:
         report = {
             "reason": reason,
             "started": datetime.fromtimestamp(now).isoformat(timespec="seconds"),
-            "awake_seconds": round(now - self.last_sleep_ts, 1),
+            "since_last_pass_s": round(now - self.last_sleep_ts, 1),
             "state_seconds": round(now - self.state_since, 1),
             "state": "asleep" if self.asleep else "awake",
             "transition": transition,

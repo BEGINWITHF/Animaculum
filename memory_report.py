@@ -287,7 +287,7 @@ def show_ledger():
               f"{report.get('reason', '?'):<9} "
               f"{report.get('state', '?'):<7} "
               f"{(report.get('transition') or '-'):<11} "
-              f"awake {report.get('awake_seconds', 0):>6.1f}s  "
+              f"since-last {report.get('since_last_pass_s', 0):>6.1f}s  "
               f"events {report.get('events_processed', 0):>3}  "
               f"focus {report.get('focus_in', 0):>2}  "
               f"recent {report.get('recent_in', 0):>3}->{report.get('recent_out', 0):<3} "

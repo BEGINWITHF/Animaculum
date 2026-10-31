@@ -25,12 +25,12 @@ above it - a fifth of the runs, half the clip's duration - as one one-second
 floor on continuous sound, not the cap.
 
 What was done instead: `words.units_in` cuts a too-long run at the valleys
-inside it, all at once, where a valley is at most `SPLIT_DEPTH` (0.5) of the
-quieter of the two nuclei on either side of it - Mermelstein (1975, JASA
-58:880-883) puts syllabic boundaries at energy minima.  On this clip that took
-the raw run count from 238 to 353 units, median 180 ms, none longer than
-400 ms; through the gate, 221 became 309 (four minutes of film, 241 one-second
-chunks) and the word vocabulary 8 categories became 11, the largest holding 74.
+inside it, all at once, where the valley sits at least `SPLIT_DEPTH` in dB
+below both nuclei beside it (0.794 = 2 dB; Mertens 1987 and de Jong & Wempe
+2009 both use 2 dB, and Mermelstein 1975 reports every result at it).  On this
+clip that took 238 runs to 905 units, median 140 ms, none longer than 400 ms;
+through the gate, 221 units became 396 and the vocabulary stayed at 8
+categories, the largest holding 82 of them.
 It also broke the layer above at first: more, more varied units made one
 category's tolerance grow until it held the whole film (7 categories became
 1), which is why `CATEGORY_CEILING` exists.
@@ -141,10 +141,10 @@ def main(argv):
     print("    dip dB   depth   units   units/s   source")
     original = words.SPLIT_DEPTH
     published = (
-        (6.02, "current value, no source"),
+        (6.02, "the old 0.5 - no source"),
         (4.0, "de Jong & Wempe 2009, filtered sound"),
         (3.0, "Mermelstein 1975: beyond this, points are missed"),
-        (2.0, "Mermelstein 1975 / Mertens 1987 / de Jong & Wempe 2009"),
+        (2.0, "MERTENS 1987 / de Jong & Wempe 2009 / current"),
         (0.30, "Arzbecker et al. 2025 optimum (PD speech)"),
     )
     total_seconds = len(data) / float(rate)

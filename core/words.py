@@ -53,22 +53,35 @@ from core import parameters as P
 #
 # MECHANISM: Mermelstein (1975), "Automatic segmentation of speech into
 #         syllabic units", JASA 58(4):880-883 - syllabic boundaries are taken
-#         at minima of the energy/spectral-change curve.  He supports the
-#         shape, not the depth below.
+#         at minima of the energy/spectral-change curve.
 FRAME_MS = 20
 MIN_UNIT_MS = 80
 MAX_UNIT_MS = 400
 RELATIVE_FLOOR = 0.25        # a unit has to reach a quarter of the peak
 # How deep a valley must be before it separates two syllables inside one long
-# run: the valley has to be at most half of the quieter of the two peaks on
-# either side of it.  A sustained note has no dip that deep anywhere inside it,
-# so it stays whole - and stays dropped, rather than being filed as three
-# words.
-# # ASSUMPTION: the 0.5.  Mermelstein cuts at minima but does not say how deep
-#               a minimum has to be, and nobody labelled the film's syllables,
-#               so the clip cannot settle it.  Re-fit on real phone speech with
-#               syllable counts before trusting it.
-SPLIT_DEPTH = 0.5
+# run.  The rule below is a dip, not a ratio: valley <= SPLIT_DEPTH *
+# min(left_peak, right_peak) says the valley sits at least d dB below *both*
+# adjacent peaks, with d = -20*log10(SPLIT_DEPTH).  0.794 is 2 dB.
+#
+# SOURCE: Mertens (1987), "Automatic segmentation of speech into syllables",
+#         European Conference on Speech Technology, p.881: "If the intensity
+#         difference at the largest dip exceeds the 2 dB threshold" - 25 ms
+#         RMS, 5 ms step, band 500-3000 Hz, Mermelstein's convex-hull method.
+#         de Jong & Wempe (2009), Behav Res Methods 41:385-390, made 2 dB the
+#         default of the Praat syllable-nuclei script (4 dB for filtered
+#         sound).  Mermelstein (1975) reports every result at d = 2 dB and
+#         says d > 3 dB misses significant segmentation points.
+# CANDIDATE: Arzbecker, Stipancic, Greenlee & Tjaden (2025), JASA Express
+#         Letters 5, doi:10.1121/10.0036021, optimised this very dip over 120
+#         recordings by 60 speakers against manual syllable counts: 0.30 dB
+#         (SD 0.36).  Not taken as the default because on this ear's 20 ms
+#         broadband envelope it is already "cut at every local minimum" -
+#         1141 units against a ceiling of 1161 on four minutes of film, and
+#         it doubles the sub-80 ms fragments the length filter throws away.
+#         It is the value to re-fit against real phone speech.
+# SWAP:   any published dB figure; only _split_long reads it.  The effective
+#         range is (0.25, 1.0] - below RELATIVE_FLOOR nothing can qualify.
+SPLIT_DEPTH = 0.794          # 2 dB below both adjacent peaks
 BANDS = 8
 BAND_LOW_HZ = 100.0
 BAND_HIGH_HZ = 7000.0

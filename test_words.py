@@ -69,9 +69,9 @@ def test_a_shallow_wobble_does_not_cut_a_unit_in_two():
 
 
 def test_a_dip_is_judged_against_the_nuclei_on_both_sides():
-    # Quiet syllable, a dip, then a loud one.  The dip is only 0.04 below the
-    # quiet nucleus - not half of it - so it is not a boundary, even though it
-    # is far below the loud nucleus on the other side.  Judging it against the
+    # Quiet syllable, a dip, then a loud one.  The dip is 1.2 dB below the
+    # quiet nucleus - under the 2 dB the literature asks for, and far under
+    # the loud nucleus - so it is not a boundary.  Judging it against the
     # run's loudest point instead of the left nucleus would cut here.
     quiet = (word(440, 300) * 0.30).astype(np.int16)
     dip = (word(440, 80) * 0.26).astype(np.int16)

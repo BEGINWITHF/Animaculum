@@ -30,13 +30,25 @@
 param(
     [string]$Target = "100.116.52.73",
     [string]$User = "Server",
-    [string]$RemoteRoot = "A_Nice_Bot",
+    [string]$RemoteRoot = "Animaculum",
     [switch]$WhatIf
 )
 
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
 $dest = "\\$Target\Users\$User\$RemoteRoot"
+
+# The project was called A_Nice_Bot until 2026-10-31, and the server may still
+# have that folder name on disk.  Renaming it there is a deliberate act - a
+# running process has the old path open - so fall back and say so instead of
+# failing the deploy.
+if (-not (Test-Path $dest) -and $RemoteRoot -eq "Animaculum") {
+    $legacy = "\\$Target\Users\$User\A_Nice_Bot"
+    if (Test-Path $legacy) {
+        Write-Host "Server still has $legacy; using it (rename it when convenient)."
+        $dest = $legacy
+    }
+}
 
 if (-not (Test-Path $dest)) {
     throw "No such place: $dest - is the machine up, and is the share reachable?"

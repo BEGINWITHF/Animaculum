@@ -102,7 +102,7 @@ class _Handler(BaseHTTPRequestHandler):
     `{"ok": true}` no matter what the pipeline decided.
     """
 
-    server_version = "NiceBotUplink/%s" % API_VERSION
+    server_version = "AnimaculumUplink/%s" % API_VERSION
     protocol_version = "HTTP/1.1"
 
     # The default access log would put a line on stdout for every frame, which

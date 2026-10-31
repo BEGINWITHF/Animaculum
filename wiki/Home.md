@@ -1,6 +1,6 @@
-# A_Nice_Bot Wiki
+# Animaculum Wiki
 
-**A_Nice_Bot is an embodied agent that learns the world the way a baby does —
+**Animaculum is an embodied agent that learns the world the way a baby does —
 through a camera and a microphone. No text input, no text output, no
 pre-trained chat model.**
 

@@ -1,4 +1,4 @@
-package org.anicebot.device
+package org.animaculum.device
 
 import android.media.AudioFormat
 import android.media.AudioManager

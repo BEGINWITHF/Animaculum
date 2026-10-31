@@ -1,4 +1,4 @@
-package org.anicebot.device
+package org.animaculum.device
 
 import android.content.Context
 import android.graphics.ImageFormat

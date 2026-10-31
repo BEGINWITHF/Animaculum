@@ -144,7 +144,7 @@ PANEL_HTML = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>A_Nice_Bot</title>
+<title>Animaculum</title>
 <style>
 :root {
   --bg: #080a0e;
@@ -320,7 +320,7 @@ pre {
 <div class="top">
   <img class="brand" src="/assets/team-daydream.png" alt="Team Daydream"
        title="Team Daydream">
-  <h1>A_Nice_Bot <span class="muted" style="font-size:11px;font-weight:400" data-i18n="subtitle">operator panel</span>
+  <h1>Animaculum <span class="muted" style="font-size:11px;font-weight:400" data-i18n="subtitle">operator panel</span>
     <span class="muted" style="font-size:10px;font-weight:400;display:block" data-i18n="team">Team Daydream</span></h1>
   <span class="pill" id="state">—</span>
   <span class="muted" id="uptime">—</span>
@@ -504,8 +504,8 @@ pre {
 </footer>
 
 <script>
-const KEY = "anicebot.control.token";
-const LANG_KEY = "anicebot.lang";
+const KEY = "animaculum.control.token";
+const LANG_KEY = "animaculum.lang";
 const $ = id => document.getElementById(id);
 const history = [];
 
@@ -1010,7 +1010,7 @@ setInterval(tick, 2000);
 # --- the server ------------------------------------------------------------
 
 class _Handler(BaseHTTPRequestHandler):
-    server_version = "NiceBotControl/1"
+    server_version = "AnimaculumControl/1"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):

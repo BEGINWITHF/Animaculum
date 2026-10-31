@@ -1,4 +1,4 @@
-package org.anicebot.device
+package org.animaculum.device
 
 import java.net.HttpURLConnection
 import java.net.URL

@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "org.anicebot.device"
+    namespace = "org.animaculum.device"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "org.anicebot.device"
+        applicationId = "org.animaculum.device"
         minSdk = 26
         targetSdk = 34
         versionCode = 2

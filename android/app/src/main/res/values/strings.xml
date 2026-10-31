@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">A_Nice_Bot</string>
+    <string name="app_name">Animaculum</string>
     <string name="team_line">device · Team Daydream</string>
     <string name="team">Team Daydream</string>
     <string name="state_idle">IDLE</string>

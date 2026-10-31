@@ -338,7 +338,7 @@ def show_files():
 
 def main():
     print("=" * 68)
-    print("A_Nice_Bot - what the mind currently holds")
+    print("Animaculum - what the mind currently holds")
     print("=" * 68)
     show_pipeline()
     show_seeing()

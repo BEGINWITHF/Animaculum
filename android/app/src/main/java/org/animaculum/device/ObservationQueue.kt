@@ -1,4 +1,4 @@
-package org.anicebot.device
+package org.animaculum.device
 
 /**
  * What the phone holds while the host is off.

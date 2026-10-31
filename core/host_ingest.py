@@ -29,6 +29,19 @@ from core.memory_pipeline import audio_salience, visual_salience
 from core.parameters import PROMOTE_MIN_AGE_S
 from core.uplink import UplinkError
 
+# What a decoded frame may cost.  The body limit is 8 MB of JPEG, and a JPEG
+# compresses about 10:1, so an 8 MB file can decode to a 100-megapixel array -
+# roughly 300 MB of RGB, before any of the seeing code runs on it.  A 4K frame
+# is 8.3 MP, so 12 MP keeps every honest camera and refuses the bomb.
+MAX_FRAME_PIXELS = 12_000_000
+
+# Rates a compression/decimation stage can actually produce.  A missing header
+# used to default to 44.1 kHz; the same default is kept for old clients, but a
+# rate that is present and not on this list is refused instead of silently
+# detuning every formant.
+PLAUSIBLE_RATES = (8000, 11025, 12000, 16000, 22050, 32000, 44100, 48000)
+DEFAULT_RATE = 44100
+
 
 def _capture_time(meta):
     """
@@ -125,6 +138,11 @@ class HostIngest:
             # A device that ships a truncated frame gets told so, rather than
             # having its failure recorded as a memory of nothing.
             raise UplinkError(400, "not a decodable jpeg frame")
+        pixels = int(frame.shape[0]) * int(frame.shape[1])
+        if pixels > MAX_FRAME_PIXELS:
+            raise UplinkError(
+                413, "frame too large after decoding: %.1f MP (max %.0f MP)"
+                % (pixels / 1e6, MAX_FRAME_PIXELS / 1e6))
 
         device = meta.get("device") or "unnamed"
         result = self.senses.see_frame(frame, source="camera:%s" % device)
@@ -175,6 +193,20 @@ class HostIngest:
         if samples.size == 0:
             raise UplinkError(400, "empty audio body")
 
+        # The header said how many channels the bytes have; until 2026-10-31
+        # nothing read it, so a stereo client was analysed as if its
+        # interleaved samples were mono - every frequency doubled, every
+        # formant wrong, and no error anywhere.  One or two channels are
+        # accepted and two are mixed down here, on the host, where perception
+        # lives (CAP-7).
+        channels = int(meta.get("channels") or 1)
+        if channels not in (1, 2):
+            raise UplinkError(400, "unsupported channel count: %r" % (channels,))
+        if channels == 2:
+            if samples.size % 2:
+                raise UplinkError(400, "stereo body is not whole frames")
+            samples = samples.reshape(-1, 2).mean(axis=1).astype("<i2")
+
         volume = float(np.abs(samples).mean()) / 32768.0
 
         # A real room has a noise floor, and the author's rule is that the
@@ -190,7 +222,13 @@ class HostIngest:
         # A device ships PCM and hears nothing (CAP-7); the host is what
         # hears it, so the streams, the eleven descriptors and the category
         # index are all decided here - and none of them cross back.
-        rate = int(meta.get("sample_rate") or 44100)
+        rate = int(meta.get("sample_rate") or DEFAULT_RATE)
+        if rate not in PLAUSIBLE_RATES:
+            # A 16 kHz client that forgot its header used to be analysed at
+            # 44.1 kHz: every pitch and formant off by 2.75x, silently.
+            raise UplinkError(
+                400, "unsupported sample rate: %r (one of %s)"
+                % (rate, ", ".join(str(r) for r in PLAUSIBLE_RATES)))
         # Through the body, not straight into the ear: the wrapper is what
         # raises load and awareness and what feeds the word learner
         # (CAP-11).  Calling `hearing.hear_samples` directly silently skipped

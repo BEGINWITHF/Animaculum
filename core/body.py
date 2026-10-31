@@ -96,10 +96,13 @@ class Body:
     """
     Three scalars that change what the bot does, computed from the clock.
 
-    None of them is stored: each is derived from the last event and the time
-    since it, the same way sleep pressure is.  A restart is a night's sleep as
-    far as this module is concerned, which is wrong in detail and harmless in
-    practice - and it means no new field can drift out of date on disk.
+    Valence, arousal and fatigue are derived from the last event and the time
+    since it, the same way sleep pressure is - nothing is recomputed into a
+    stored score.  What *is* stored (since 2026-10-31) is the event and its
+    timestamp: without that, a restart was a free night's sleep and a deploy
+    healed every ache, while sleep pressure and the memory it costs both
+    survived.  The curve does the rest: five minutes of downtime and the body
+    wakes up five minutes fresher, as it should.
     """
 
     def __init__(self, now=None):
@@ -121,6 +124,52 @@ class Body:
         self._valence_ts = now
         self._emotion = {"label": "neutral", "scores": {}, "score": 0.0,
                          "confidence": 0.0}
+
+    # -- persistence ----------------------------------------------------
+
+    def state(self):
+        """
+        What a restart needs: the clocks behind each curve, never the scores.
+
+        A value plus its timestamp is enough because every reading is
+        `value * exp(-dt/tau)`; storing the decayed number instead would make
+        the body fresher every time it was saved.
+        """
+        return {
+            "fatigue": self._fatigue,
+            "fatigue_ts": self._fatigue_ts,
+            "engaged_ts": self._engaged_ts,
+            "arousal": self._arousal,
+            "arousal_ts": self._arousal_ts,
+            "valence": self._valence,
+            "valence_ts": self._valence_ts,
+            "work_units": self.work_units,
+            "engaged_count": self.engaged_count,
+            "emotion": self._emotion,
+            "errors": list(self._errors),
+        }
+
+    def load(self, state):
+        """Restore `state()`, letting the curves catch up with the downtime."""
+        if not isinstance(state, dict):
+            return
+        self._fatigue = float(state.get("fatigue", self._fatigue))
+        self._fatigue_ts = float(state.get("fatigue_ts", self._fatigue_ts))
+        self._engaged_ts = float(state.get("engaged_ts", self._engaged_ts))
+        self._arousal = float(state.get("arousal", self._arousal))
+        self._arousal_ts = float(state.get("arousal_ts", self._arousal_ts))
+        self._valence = float(state.get("valence", self._valence))
+        self._valence_ts = float(state.get("valence_ts", self._valence_ts))
+        self.work_units = float(state.get("work_units", self.work_units))
+        self.engaged_count = int(state.get("engaged_count",
+                                           self.engaged_count))
+        emotion = state.get("emotion")
+        if isinstance(emotion, dict):
+            self._emotion = emotion
+        errors = state.get("errors")
+        if isinstance(errors, list):
+            self._errors = collections.deque(
+                [float(x) for x in errors], maxlen=P.CURIOSITY_HISTORY)
 
     # -- state ----------------------------------------------------------
 

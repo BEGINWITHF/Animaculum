@@ -105,6 +105,13 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = "AnimaculumUplink/%s" % API_VERSION
     protocol_version = "HTTP/1.1"
 
+    # A client that connects and then says nothing holds its thread for ever:
+    # ThreadingHTTPServer starts one per connection and the handler had no
+    # read timeout at all (found 2026-10-31).  Thirty seconds is far longer
+    # than any gap between a phone's frames and short enough that a phone
+    # that walked out of range releases its thread.
+    timeout = 30
+
     # The default access log would put a line on stdout for every frame, which
     # is noise in a 24/7 bot (GOAL-2).  Failures still get one short line,
     # because CAP-8 addresses are typed by hand and get mistyped.
@@ -121,11 +128,12 @@ class _Handler(BaseHTTPRequestHandler):
         # A phone that drops off the network mid-request used to print a
         # traceback from http.server's own error path.  On a link that is
         # expected to come and go (CAP-1: a device collects with the host
-        # off) this is routine, not an incident.
+        # off) this is routine, not an incident.  A timeout is the same story
+        # from the other side: the client connected and then stopped talking.
         try:
             super().handle_one_request()
         except (ConnectionResetError, ConnectionAbortedError,
-                BrokenPipeError):
+                BrokenPipeError, TimeoutError):
             self.close_connection = True
 
     def _send_json(self, status, payload, headers=None, close=False):

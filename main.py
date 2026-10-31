@@ -20,6 +20,7 @@ from core import parameters as P
 from core.host_ingest import HostIngest
 from core.uplink import ObservationServer, API_VERSION
 from core import control as control_panel
+from core import statefile
 from core.body import Body
 from core.voice import Voice
 from core import hardware
@@ -648,8 +649,12 @@ def main(host_only=False):
 
     # OPEN-23 (2026-10-30): the body.  Fatigue, boredom and arousal live
     # outside the memory on purpose - they are the cost of using it, not part
-    # of what is stored (DATA-5).
+    # of what is stored (DATA-5) - but they are still *this* bot's state, so
+    # they survive a restart like sleep pressure and the memory do (2026-10-31).
     body = Body()
+    body_path = os.path.join("data", "body_state.json")
+    os.makedirs(os.path.dirname(body_path), exist_ok=True)
+    body.load(statefile.load(body_path))
     pipeline.body = body
 
     # CAP-9: the voice.  Decides whether to say anything, and what.
@@ -723,6 +728,8 @@ def main(host_only=False):
                     # minutes applies to them, and to nothing shorter - they
                     # used to write on every frame (2026-10-31).
                     senses._save_state(force=True)
+                    # The body's clocks travel with the mind's.
+                    statefile.save(body_path, body.state())
                 last_saved = time.time()
 
             # 4. REST - Brief pause between sensing
@@ -758,6 +765,7 @@ def main(host_only=False):
             pipeline.sleep(reason="shutdown")
             senses._save_state(force=True)
             brain._save_state()
+            statefile.save(body_path, body.state())
 
 if __name__ == "__main__":
     main(host_only="--host-only" in sys.argv)

@@ -208,3 +208,60 @@ def test_a_host_ingest_with_no_learner_left_in_place_still_works(tmp_path):
 
     assert answer["channel"] == "vision"
     assert answer["recorded"] is True
+
+
+@needs_cv2
+def test_a_frame_that_decodes_too_large_is_refused(tmp_path):
+    """
+    The body limit is 8 MB of JPEG; a JPEG compresses roughly 10:1, so one
+    can decode into hundreds of megabytes of pixels before any of the seeing
+    code runs (found 2026-10-31).
+    """
+    from core.host_ingest import MAX_FRAME_PIXELS
+    from core.uplink import UplinkError
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+
+    # just over the cap, and cheap to encode because it is flat
+    side = int((MAX_FRAME_PIXELS / 3) ** 0.5) + 8
+    frame = np.zeros((side, side * 3, 3), dtype=np.uint8)
+    ok, buffer = cv2.imencode(".jpg", frame)
+    assert ok
+    with pytest.raises(UplinkError) as caught:
+        ingest("vision", buffer.tobytes(), {"device": "cam"})
+    assert caught.value.status == 413
+
+
+def test_stereo_audio_is_mixed_down_and_a_wrong_rate_is_refused(tmp_path):
+    """
+    `X-Channels` was parsed and never read, so a stereo client was analysed as
+    mono (every frequency doubled); and a missing or odd sample rate was taken
+    as 44.1 kHz (found 2026-10-31).
+    """
+    from core.uplink import UplinkError
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+
+    frames = np.zeros((200, 2), dtype="<i2")
+    frames[:, 0] = 4000
+    frames[:, 1] = -4000
+    # opposite channels cancel: the host hears silence, which is the proof
+    # that it mixed them instead of reading 400 interleaved samples as mono
+    answer = ingest("sound", frames.tobytes(),
+                    {"sample_rate": 44100, "channels": 2})
+    assert answer.get("silence") is True
+
+    tone = np.full(400, 3000, dtype="<i2")
+    with pytest.raises(UplinkError) as caught:
+        ingest("sound", tone.tobytes(), {"sample_rate": 11000})
+    assert caught.value.status == 400
+
+    with pytest.raises(UplinkError) as caught:
+        ingest("sound", tone.tobytes(), {"sample_rate": 16000, "channels": 3})
+    assert caught.value.status == 400

@@ -31,6 +31,29 @@ def new_pipeline(tmp_path, **policy):
     return MemoryPipeline(data_dir=str(tmp_path / "mem"), policy=policy or None)
 
 
+def test_the_body_survives_a_restart_with_its_clocks():
+    """
+    A restart used to be a free night's sleep: sleep pressure and the memory
+    survived, but fatigue, boredom and valence did not (found 2026-10-31).
+    What crosses the boundary is the value *and its timestamp*, so the curves
+    catch up with the downtime instead of freezing it.
+    """
+    was = Body(now=1000.0)
+    was.work(now=1010.0, amount=10.0)
+    was.engaged(now=1010.0)
+    was.heard([0.5] * 11, now=1010.0, tonality=(1.0, 1.0, 0))
+    state = was.state()
+
+    later = Body(now=1000.0 + 3600.0)
+    later.load(state)
+
+    # the fatigue is the old value decayed over the hour, not restored as-is
+    assert 0.0 < later.fatigue(now=1000.0 + 3600.0) < was.fatigue(now=1010.0)
+    assert later.work_units == pytest.approx(was.work_units)
+    assert later.engaged_count == 1
+    assert later.emotion()["label"] == was.emotion()["label"]
+
+
 def tire(body, seconds=600.0, step=1.0, amount=2.0, start=0.0):
     """Work the body for a while.  Fatigue is per second now, not per call."""
     t = start

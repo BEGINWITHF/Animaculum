@@ -18,6 +18,7 @@ Run:
 
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -113,6 +114,30 @@ def test_a_wrong_token_is_refused(panel):
     code, _ = request(base + STATUS_PATH, token="not-the-token")
     assert code == 401
     assert calls["status"] == 0
+
+
+def test_every_element_id_on_the_page_is_unique(panel):
+    """
+    A repeated id is a silent bug: getElementById returns the first one, so the
+    second read-out is written into the first one's row.  That happened to the
+    panel's two "load" rows on 2026-10-31 - the memory load was overwritten by
+    the sensory load every refresh - and nothing failed.
+    """
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    ids = re.findall(r'\bid="([^"]+)"', page)
+    duplicates = sorted({name for name in ids if ids.count(name) > 1})
+    assert duplicates == []
+
+
+def test_the_page_has_the_learning_readouts(panel):
+    """The vocabulary and the key are in the status payload; show them."""
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    for element in ("wordUnits", "wordPairs", "keyV", "streams", "senseLoad"):
+        assert 'id="%s"' % element in page
 
 
 def test_an_empty_token_would_open_the_panel():

@@ -397,8 +397,12 @@ pre {
           <th data-i18n="learn.patterns">patterns</th><td id="patterns">—</td></tr>
       <tr><th data-i18n="learn.sounds">sound categories</th><td id="sounds">—</td>
           <th data-i18n="learn.uplink">uplink received / rejected</th><td id="uplink">—</td></tr>
+      <tr><th data-i18n="learn.words">word units</th><td id="wordUnits">—</td>
+          <th data-i18n="learn.pairs">word links</th><td id="wordPairs">—</td></tr>
+      <tr><th data-i18n="learn.key">key</th><td id="keyV">—</td>
+          <th data-i18n="learn.streams">streams, this act</th><td id="streams">—</td></tr>
       <tr><th data-i18n="learn.awareness">awareness</th><td id="awareness">—</td>
-          <th data-i18n="learn.load">sensory load</th><td id="load">—</td></tr>
+          <th data-i18n="learn.load">sensory load</th><td id="senseLoad">—</td></tr>
     </table>
   </div>
 
@@ -532,6 +536,9 @@ const I18N = {
     "mem.load": "负载",
     "learn": "学习与感官", "learn.cats": "见过的类别", "learn.patterns": "模式",
     "learn.sounds": "声音类别", "learn.uplink": "上行 收到 / 拒绝",
+    "learn.words": "词单元", "learn.pairs": "词配对",
+    "learn.key": "调性", "learn.streams": "本次声流",
+    "mode.major": "大调", "mode.minor": "小调",
     "learn.awareness": "警觉", "learn.load": "感官负荷",
     "sleep": "睡眠账本", "sleep.reason": "原因", "sleep.state": "当时状态",
     "sleep.pressure": "睡压", "sleep.replayed": "重放",
@@ -590,6 +597,9 @@ const I18N = {
     "learn": "learning & senses", "learn.cats": "categories seen",
     "learn.patterns": "patterns", "learn.sounds": "sound categories",
     "learn.uplink": "uplink received / rejected",
+    "learn.words": "word units", "learn.pairs": "word links",
+    "learn.key": "key", "learn.streams": "streams, this act",
+    "mode.major": "major", "mode.minor": "minor",
     "learn.awareness": "awareness", "learn.load": "sensory load",
     "sleep": "sleep ledger", "sleep.reason": "reason", "sleep.state": "state",
     "sleep.pressure": "pressure", "sleep.replayed": "replayed",
@@ -775,11 +785,18 @@ function fill(j) {
   $("categories").textContent = j.senses?.seeing?.unique_objects ?? "—";
   $("patterns").textContent = j.learning?.patterns_learned ?? "—";
   $("sounds").textContent = j.senses?.hearing?.sound_categories ?? "—";
+  $("wordUnits").textContent = j.words?.units ?? "—";
+  $("wordPairs").textContent = j.words?.associations ?? "—";
+  const hearing = j.senses?.hearing || {};
+  $("keyV").textContent = (hearing.mode && hearing.key)
+    ? t("mode." + hearing.mode) + " " + hearing.key
+    : "—";
+  $("streams").textContent = hearing.streams_this_act ?? "—";
   $("uplink").textContent = j.uplink
     ? j.uplink.received + " / " + j.uplink.rejected
     : "off";
   $("awareness").textContent = (j.senses?.awareness_level ?? 0).toFixed(2);
-  $("load").textContent = (j.senses?.sensory_load ?? 0).toFixed(2);
+  $("senseLoad").textContent = (j.senses?.sensory_load ?? 0).toFixed(2);
 
   const table = $("sleepTable");
   while (table.rows.length > 1) table.deleteRow(1);

@@ -725,7 +725,11 @@ function fill(j) {
   $("boredomV").textContent = (b.boredom ?? 0).toFixed(2);
   $("arousalV").textContent = (b.arousal ?? 0).toFixed(2);
   $("valenceV").textContent = (b.valence ?? 0.5).toFixed(2);
-  $("emotionV").textContent = b.emotion ? t("emotion." + b.emotion) : "—";
+  $("emotionV").textContent = b.emotion
+    ? t("emotion." + b.emotion) +
+      (typeof b.emotion_confidence === "number"
+        ? " (" + b.emotion_confidence.toFixed(2) + ")" : "")
+    : "—";
   setBar("fatigueBar", b.fatigue ?? 0);
   setBar("boredomBar", b.boredom ?? 0);
   setBar("arousalBar", b.arousal ?? 0);

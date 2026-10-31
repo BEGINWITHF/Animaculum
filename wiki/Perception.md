@@ -341,12 +341,19 @@ direction anywhere in that review.
 The arithmetic is ours: every cue counts as 0..1 evidence, each emotion
 averages its cues, and the winner has to clear `LABEL_FLOOR = 0.55` or the
 answer is "calm". The **scores are kept**, not just the label — "joy 0.41 /
-anger 0.38" is honest where "joy" alone would not be. Labels are for the panel
-and the log; they never enter memory (`DATA-5`, `IO-6`).
+anger 0.38" is honest where "joy" alone would not be — and since 2026-10-31
+the read-out carries two different numbers: the winner's **score**, and its
+**lead over the runner-up**. They are not the same question. On four minutes
+of film the winner scored 0.60 (median) while leading by 0.05, and 56% of acts
+led by less than that: a read-out reporting only the score would have dressed
+a coin flip as a decision. Labels are for the panel and the log; they never
+enter memory (`DATA-5`, `IO-6`).
 
-On the same film clip the bot reads **fear (0.651)** with arousal 0.958,
+On the same film clip the bot scores **fear 0.651** with arousal 0.958,
 valence 0.5 and F minor — high arousal, rough, negative, minor, which is
-exactly the row above.## 7. Categorical perception: a boundary, not a threshold
+exactly the row above.
+
+## 7. Categorical perception: a boundary, not a threshold
 
 A single similarity threshold ("is this the same sound?") is not how a
 category works in a listener. Three findings, one mechanism:

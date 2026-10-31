@@ -75,7 +75,32 @@ def test_nothing_distinctive_is_neutral():
         descriptor(), valence=0.5, arousal=0.5, tonality=(0.5, 0.0, None))
 
     assert result["label"] == "neutral"
-    assert result["confidence"] < emotion.LABEL_FLOOR
+    assert result["score"] < emotion.LABEL_FLOOR
+
+
+def test_confidence_is_the_lead_over_the_runner_up_not_the_winner_score():
+    """
+    Measured on four minutes of film (2026-10-31): the winner scores about
+    0.60 and leads by 0.05, so a "confidence" equal to the score would claim
+    0.60 on a near-tie.  The lead is the honest number.
+    """
+    result = emotion.assess(
+        descriptor(pitch=0.8, energy=0.8, speed=0.8, harmonicity=0.9),
+        valence=0.8, arousal=0.8, tonality=(1.0, 1.0, 0))
+
+    scores = sorted(result["scores"].values(), reverse=True)
+    assert result["confidence"] == round(scores[0] - scores[1], 3)
+    assert result["confidence"] < result["score"]
+
+
+def test_a_close_call_has_a_near_zero_confidence():
+    # Everything mid: the top two are within a hair of each other, and the
+    # read-out must say so rather than dress the winner up as a decision.
+    result = emotion.assess(
+        descriptor(pitch=0.5, energy=0.5, speed=0.5, harmonicity=0.5),
+        valence=0.5, arousal=0.5, tonality=(0.5, 0.0, None))
+
+    assert result["confidence"] <= 0.05
 
 
 def test_low_loud_consonant_wide_with_few_onsets_is_surprise():

@@ -43,7 +43,14 @@ scores are kept so the panel can show how sure it is.
 
 # # ASSUMPTION: the label needs this much evidence before it is said out
 #               loud.  Below it the answer is "neutral", because a weak
-#               winner is not a feeling.
+#               winner is not a feeling.  This compares the winner with an
+#               absolute line; it says nothing about the runner-up, which is
+#               why the read-out also carries the lead (see assess()).
+#               Measured 2026-10-31 on four minutes of film: the winner
+#               cleared this line in 201 of 241 acts while the median lead
+#               over the runner-up was 0.05 - so the floor is not what makes
+#               a label earned, and no published threshold exists for either
+#               question.
 LABEL_FLOOR = 0.55
 
 # The author's extension rule, 2026-10-31, superseding the earlier "same
@@ -95,9 +102,13 @@ def cues(descriptor, valence, arousal, tonality=None):
 
 def assess(descriptor, valence, arousal, tonality=None):
     """
-    Scores for the five emotions, and the label the strongest one earns.
+    Scores for the six emotions, and the label the strongest one earns.
 
-    Returns {"label": str, "scores": {emotion: 0..1}, "confidence": 0..1}.
+    Returns {"label": str, "scores": {emotion: 0..1}, "score": 0..1,
+    "confidence": 0..1}.  `score` is the winner's own evidence; `confidence`
+    is how far it leads the runner-up, which is what makes the label safe to
+    say.  A strong but closely contested reading has a high score and a low
+    confidence, and that is the honest report.
     """
     cue = cues(descriptor, valence, arousal, tonality)
 
@@ -126,6 +137,16 @@ def assess(descriptor, valence, arousal, tonality=None):
 
     label = max(scores, key=scores.get)
     top = scores[label]
+    runner_up = max(value for name, value in scores.items() if name != label)
     if top < LABEL_FLOOR:
         label = "neutral"
-    return {"label": label, "scores": scores, "confidence": round(top, 3)}
+    # `score` is how strong the evidence is; `confidence` is how safe the
+    # *choice* is.  They are not the same number, and until 2026-10-31 this
+    # reported the first as if it were the second: on four minutes of film the
+    # winner scored 0.60 (median) while leading its runner-up by 0.05, so the
+    # panel said "surprise" with confidence 0.60 on what was close to a tie.
+    # The lead is the honest answer, and it needs no new threshold - it is read
+    # off the scores that were already computed.
+    return {"label": label, "scores": scores,
+            "score": round(top, 3),
+            "confidence": round(top - runner_up, 3)}

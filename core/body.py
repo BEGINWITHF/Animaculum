@@ -119,7 +119,8 @@ class Body:
         # groups); the scale is ours.
         self._valence = 0.5
         self._valence_ts = now
-        self._emotion = {"label": "neutral", "scores": {}, "confidence": 0.0}
+        self._emotion = {"label": "neutral", "scores": {}, "score": 0.0,
+                         "confidence": 0.0}
 
     # -- state ----------------------------------------------------------
 
@@ -141,7 +142,11 @@ class Body:
 
     def emotion(self):
         """
-        The current discrete read-out: {"label", "scores", "confidence"}.
+        The current discrete read-out: {"label", "scores", "score",
+        "confidence"}.  `score` is how much evidence the winner has;
+        `confidence` is how far it leads the runner-up, which is how safe the
+        name is.  A contested act has a respectable score and a near-zero
+        confidence, and the panel shows both.
 
         Labels are for the panel and the log, not for memory: nothing is
         stored (DATA-5) and no category key ever carries one (IO-6).  The

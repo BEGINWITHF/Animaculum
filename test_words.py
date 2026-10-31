@@ -68,6 +68,17 @@ def test_a_shallow_wobble_does_not_cut_a_unit_in_two():
     assert units_in(utterance(tone, dip, tone), RATE) == []
 
 
+def test_a_dip_is_judged_against_the_nuclei_on_both_sides():
+    # Quiet syllable, a dip, then a loud one.  The dip is only 0.04 below the
+    # quiet nucleus - not half of it - so it is not a boundary, even though it
+    # is far below the loud nucleus on the other side.  Judging it against the
+    # run's loudest point instead of the left nucleus would cut here.
+    quiet = (word(440, 300) * 0.30).astype(np.int16)
+    dip = (word(440, 80) * 0.26).astype(np.int16)
+    loud = word(440, 300)
+    assert units_in(utterance(quiet, dip, loud), RATE) == []
+
+
 def test_the_same_sound_is_one_unit_and_a_different_one_is_two():
     words = Words()
     words.observe(vowel(500, 1500), RATE, "cup")

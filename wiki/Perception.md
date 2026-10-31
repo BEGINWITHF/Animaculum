@@ -344,8 +344,8 @@ answer is "calm". The **scores are kept**, not just the label — "joy 0.41 /
 anger 0.38" is honest where "joy" alone would not be — and since 2026-10-31
 the read-out carries two different numbers: the winner's **score**, and its
 **lead over the runner-up**. They are not the same question. On four minutes
-of film the winner scored 0.60 (median) while leading by 0.05, and 56% of acts
-led by less than that: a read-out reporting only the score would have dressed
+of film the winner scored 0.60 (median) while leading by 0.05, and about half
+the acts led by less than that: a read-out reporting only the score would have dressed
 a coin flip as a decision. Labels are for the panel and the log; they never
 enter memory (`DATA-5`, `IO-6`).
 

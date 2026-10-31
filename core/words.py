@@ -159,7 +159,13 @@ def _split_long(energy, start, stop, size, rate):
     if (stop - start) * size <= max_len or stop - start < 5:
         return [(start, stop)]
 
-    left_peak = float(energy[start:stop].max())
+    # Both sides of a candidate valley are measured where they actually are.
+    # The first version of this used the run's overall maximum as the left
+    # peak, which is not a left peak at all: it made the quieter side decide
+    # every cut, and a sound that only decays could be chopped into pieces
+    # with no two nuclei in it.
+    prefix = np.maximum.accumulate(energy[start:stop])
+    suffix = np.maximum.accumulate(energy[start:stop][::-1])[::-1]
     cuts = []
     for index in range(start + 1, stop - 1):
         value = float(energy[index])
@@ -170,7 +176,8 @@ def _split_long(energy, start, stop, size, rate):
             if value < float(energy[cuts[-1]]):
                 cuts[-1] = index
             continue
-        right_peak = float(energy[index + 1:stop].max())
+        left_peak = float(prefix[index - start - 1])
+        right_peak = float(suffix[index - start + 1])
         if value <= SPLIT_DEPTH * min(left_peak, right_peak):
             cuts.append(index)
 

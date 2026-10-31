@@ -26,13 +26,14 @@ floor on continuous sound, not the cap.
 
 What was done instead: `words.units_in` cuts a too-long run at the valleys
 inside it, all at once, where a valley is at most `SPLIT_DEPTH` (0.5) of the
-peaks on both sides - Mermelstein (1975, JASA 58:880-883) puts syllabic
-boundaries at energy minima.  On this clip that took the units from 238 to
-429, median 160 ms, none longer than 400 ms.  It also broke the layer above
-at first: more, more varied units made one category's tolerance grow until it
-held the whole film (7 categories became 1), which is why `CATEGORY_CEILING`
-exists.  With both in place the clip gives 7 categories again, the largest
-holding 96 of 429 units.
+quieter of the two nuclei on either side of it - Mermelstein (1975, JASA
+58:880-883) puts syllabic boundaries at energy minima.  On this clip that took
+the raw run count from 238 to 353 units, median 180 ms, none longer than
+400 ms; through the gate, 221 became 309 (four minutes of film, 241 one-second
+chunks) and the word vocabulary 8 categories became 11, the largest holding 74.
+It also broke the layer above at first: more, more varied units made one
+category's tolerance grow until it held the whole film (7 categories became
+1), which is why `CATEGORY_CEILING` exists.
 
 No constant is changed by this script.  It measures.
 

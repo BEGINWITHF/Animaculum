@@ -98,9 +98,11 @@ def main(argv):
         return 2
 
     chunk = int(rate * chunk_seconds)
+    chunks = [data[start:start + chunk]
+              for start in range(0, len(data) - chunk + 1, chunk)]
     durations = []
-    for start in range(0, len(data) - chunk + 1, chunk):
-        durations.extend(runs_in_chunk(data[start:start + chunk], rate))
+    for piece in chunks:
+        durations.extend(runs_in_chunk(piece, rate))
 
     if not durations:
         print("no runs: the file is silent or shorter than one chunk")
@@ -129,6 +131,31 @@ def main(argv):
           % (chunk_seconds, spanning, 100.0 * spanning / d.size))
     print("  those are continuous sound, not long syllables: raising the cap")
     print("  would file each of them as one unit")
+
+    # The splitter's constant is a dip in disguise: valley <= depth *
+    # min(left_peak, right_peak) is "the valley sits at least -20log10(depth)
+    # dB below *both* adjacent peaks", which is the quantity de Jong & Wempe
+    # (2009) call the minimum dip near peak.  So the published numbers can be
+    # read straight off this table (2026-10-31).
+    print("\n  the split decision in the units the literature uses:")
+    print("    dip dB   depth   units   units/s   source")
+    original = words.SPLIT_DEPTH
+    published = (
+        (6.02, "current value, no source"),
+        (4.0, "de Jong & Wempe 2009, filtered sound"),
+        (3.0, "Mermelstein 1975: beyond this, points are missed"),
+        (2.0, "Mermelstein 1975 / Mertens 1987 / de Jong & Wempe 2009"),
+        (0.30, "Arzbecker et al. 2025 optimum (PD speech)"),
+    )
+    total_seconds = len(data) / float(rate)
+    try:
+        for db, source in published:
+            words.SPLIT_DEPTH = 10 ** (-db / 20.0)
+            n = sum(len(words.units_in(piece, rate)) for piece in chunks)
+            print("    %5.2f    %.3f   %5d   %5.1f     %s"
+                  % (db, words.SPLIT_DEPTH, n, n / total_seconds, source))
+    finally:
+        words.SPLIT_DEPTH = original
     return 0
 
 

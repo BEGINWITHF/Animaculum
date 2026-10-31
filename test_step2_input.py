@@ -172,6 +172,32 @@ def _frame():
     return frame
 
 
+@needs_numpy
+def test_a_wrong_clock_is_counted_not_stored(tmp_path):
+    """
+    The host has to pick a time when a device's clock is wrong, but a memory
+    should not carry the device's claim and the correction beside it: a person
+    remembers when something happened, not what a device said it was
+    (Friedman 1993; DATA-5).  The correction is a count for the operator.
+    """
+    import time
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+
+    tone = (np.sin(2 * np.pi * 440 * np.arange(3200) / 16000.0) * 8000)
+    now = time.time()
+    ingest("sound", tone.astype("<i2").tobytes(),
+           {"sample_rate": 16000, "captured_at": now + 86400})
+
+    assert ingest.clock_adjustments == 1
+    entry = pipeline.consciousness[0] if pipeline.consciousness else pipeline.recent[0]
+    assert entry["when_first"] <= time.time() + 1
+    assert "captured_at_raw" not in entry
+
+
 @needs_cv2
 def test_a_device_frame_reaches_the_learner_the_same_way_a_local_one_does(tmp_path):
     pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),

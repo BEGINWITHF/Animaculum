@@ -43,32 +43,24 @@ PLAUSIBLE_RATES = (8000, 11025, 12000, 16000, 22050, 32000, 44100, 48000)
 DEFAULT_RATE = 44100
 
 
-def _capture_time(meta):
+def _capture_time_detail(meta):
     """
-    When the observation actually happened, for a device that ships late.
+    When the observation actually happened, and whether it had to be moved.
 
-    A phone that has been offline all day keeps what it saw and sends it
-    when the host comes back.  That backlog is the point of having devices
-    at all (CAP-1), and the protocol already carries `X-Captured-At` for
-    it.  So an entry is stamped with when it was *seen*, not when it
-    *arrived*: OPEN-15 transfers an entry to long term once it is a day
-    old, and this morning's frame is not that no matter when it reached us.
-
-    Two guards, both about clocks rather than about taste.  A device
-    claiming the future has a wrong clock, so it is taken as now.  A
-    device claiming longer ago than a day is clamped to that edge - by
-    then the observation is already past what the working layers call
-    "recent", and letting it in from whenever would mean those layers
-    hold things from a week ago under a name that says they do not.  The
-    bound is not a new number: PROMOTE_MIN_AGE is the same one that says
-    how old an entry must be before it may leave the working layers.
+    Returns `(effective_seconds, adjusted)`.  `adjusted` is true when the
+    claim was clamped (a clock in the future, or older than the bound) - the
+    device's clock was wrong and the host had to choose.  The number is not
+    stored on the memory: a person remembers when something happened, not
+    what a device claimed and what the host corrected it to (Friedman 1993:
+    time is reconstructed from order and context, not read off a stamp;
+    DATA-5).  What is kept is a count, for the operator.
     """
     value = meta.get("captured_at")
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
+        return None, False
     value = float(value)
     if value != value or value in (float("inf"), float("-inf")):
-        return None
+        return None, False
 
     # Epoch seconds are ~1.7e9 and epoch milliseconds ~1.7e12, so the unit is
     # unambiguous.  The Android client sent milliseconds for a month while
@@ -81,8 +73,16 @@ def _capture_time(meta):
 
     now = time.time()
     if value > now:
-        return now
-    return max(value, now - float(PROMOTE_MIN_AGE_S))
+        return now, True
+    oldest = now - float(PROMOTE_MIN_AGE_S)
+    if value < oldest:
+        return oldest, True
+    return value, False
+
+
+def _capture_time(meta):
+    """The effective capture time alone (the detail is in _capture_time_detail)."""
+    return _capture_time_detail(meta)[0]
 
 
 def _jpeg_frame_size(body):
@@ -158,6 +158,9 @@ class HostIngest:
         # memorised - otherwise a frame from a device would be remembered
         # and never learned from, and the bot would learn only from itself.
         self.learn = learn
+        # How many observations arrived with a clock the host had to correct.
+        # A count, not a field on the memory (Friedman 1993; DATA-5).
+        self.clock_adjustments = 0
 
     def __call__(self, channel, body, meta):
         with self.lock:
@@ -195,6 +198,9 @@ class HostIngest:
 
         # CAP-7: the gate is here, on the host, in the same place a frame
         # from the local camera meets it.  The device never sees the result.
+        captured_at, adjusted = _capture_time_detail(meta)
+        if adjusted:
+            self.clock_adjustments += 1
         entry = self.pipeline.record(
             "seeing",
             {"what": what},
@@ -206,7 +212,7 @@ class HostIngest:
             # _capture_time.  A device that was offline all day ships a
             # backlog, and that backlog has to remain a day of events
             # rather than one crowded moment.
-            now=_capture_time(meta),
+            now=captured_at,
         )
         # STEP-2 input half (OPEN-10): learn from what was memorised, and
         # from nothing else - the same gate decides both.  A device frame
@@ -303,6 +309,9 @@ class HostIngest:
         if body is not None and what:
             body.heard(what[0], tonality=self.senses.hearing.tonality())
 
+        captured_at, adjusted = _capture_time_detail(meta)
+        if adjusted:
+            self.clock_adjustments += 1
         entry = self.pipeline.record(
             "hearing",
             {"what": what},
@@ -313,7 +322,7 @@ class HostIngest:
             attention=self.senses.hearing.focus_level,
             # Stamped by when it was heard, not when it arrived - the same
             # backlog rule the eye above follows, and the same bound.
-            now=_capture_time(meta),
+            now=captured_at,
         )
         if entry is None:
             # Same rule as the eye above: no memory, no category.

@@ -346,7 +346,10 @@ def test_rejected_requests_are_counted(base, server):
     post(base + OBSERVATION_PATH, b"x", {"Content-Type": "image/jpeg"})
     post(base + OBSERVATION_PATH, b"x", observation_headers("image/jpeg"))
 
-    assert server.stats == {"received": 1, "rejected": 1}
+    stats = server.stats
+    assert stats["received"] == 1
+    assert stats["rejected"] == 1
+    assert set(stats["devices"]) == {"desk-eye"}
 
 
 # ---------------------------------------------------------------------------
@@ -806,6 +809,22 @@ def test_more_observations_than_slots_is_refused_with_503(deliveries):
 
     assert code == 503
     assert json.loads(body)["error"] == "busy"
+
+
+def test_the_host_keeps_one_record_per_device(server, base):
+    """
+    `received` was global, so two devices looked like one and a silent phone
+    could not be told from a quiet room (found 2026-10-31).
+    """
+    for name in ("phone-a", "phone-b"):
+        post(base + OBSERVATION_PATH, pcm(0.2),
+             observation_headers("audio/pcm", **{"X-Device-Id": name}))
+
+    stats = server.stats
+    assert set(stats["devices"]) == {"phone-a", "phone-b"}
+    assert stats["devices"]["phone-a"]["received"] == 1
+    assert stats["devices"]["phone-b"]["received"] == 1
+    assert stats["devices"]["phone-a"]["last_seen"] > 0
 
 
 def test_a_say_command_arms_the_self_hearing_window_when_taken(server, base):

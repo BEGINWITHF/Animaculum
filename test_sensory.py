@@ -7,6 +7,7 @@ overwrote the real brain state in data/senses/ - while contributing zero
 tests. It is now behind a __main__ guard; pytest only sees the test.
 """
 
+import json
 import os
 import sys
 
@@ -166,6 +167,44 @@ def test_a_corrupt_sensory_state_is_quarantined_not_swallowed(tmp_path, monkeypa
     assert 0.0 <= senses.awareness_level <= 1.0        # defaults, not a crash
     kept = list(root.glob("sensory_state.json.corrupt-*"))
     assert len(kept) == 1                              # the evidence survives
+
+
+def test_a_vision_descriptor_is_bounded_in_every_dimension(tmp_path, monkeypatch):
+    """
+    The induction rule is a mean absolute difference, so a dimension that can
+    reach 5 decides the similarity almost alone.  `texture` could: it was the
+    standard deviation of the Laplacian divided by 64, not clamped.  Every
+    dimension is now 0..1 - the invariant the module's docstring promises
+    (normalisation: Heeger 1992; Carandini & Heeger 2012).
+    """
+    monkeypatch.setattr(SeeingSystem, "_check_camera", lambda self: None)
+    rng = np.random.default_rng(7)
+    frame = rng.integers(0, 256, size=(160, 160, 3), dtype=np.uint8)
+
+    seeing = SeeingSystem(str(tmp_path / "seeing"))
+    result = seeing.see_frame(frame)
+    what = (result or {}).get("analysis", {}).get("what") or []
+    assert what, "a noisy frame should still propose regions"
+    for descriptor in what:
+        assert all(0.0 <= value <= 1.0 for value in descriptor)
+
+
+def test_a_format_one_vision_ledger_is_dropped_with_a_reason(tmp_path, monkeypatch):
+    """A format-1 simulation was built with an unbounded texture dimension."""
+    monkeypatch.setattr(SeeingSystem, "_check_camera", lambda self: None)
+    root = tmp_path / "seeing"
+    root.mkdir()
+    (root / "seeing_state.json").write_text(json.dumps({
+        "known_objects": {"0": {"simulation": [0.5] * 19, "times_seen": 3}},
+        "next_category": 1,
+    }), encoding="utf-8")
+
+    seeing = SeeingSystem(str(root))
+    assert seeing.known_objects == {}
+    assert seeing._next_category == 1          # keys are not reused
+    seeing._save_state()
+    saved = json.loads((root / "seeing_state.json").read_text(encoding="utf-8"))
+    assert saved["format"] == 2
 
 
 def test_sensory_load_stays_a_ratio(tmp_path, monkeypatch):

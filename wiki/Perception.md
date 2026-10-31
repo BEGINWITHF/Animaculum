@@ -149,6 +149,15 @@ descriptor fixes that for a region by measuring colour, texture, brightness
 and orientation *inside* the region and nowhere else. What is still missing is
 the other half: which region gets measured, and how finely.
 
+Every one of the nineteen numbers is bounded 0..1 as of 2026-10-31. `texture`
+was not: it could reach 5 while the rest reached 1, and the induction rule is a
+mean absolute difference, so that one dimension decided the similarity almost
+alone. The bound is the mechanism visual cortex uses — responses are normalised
+by a local pool (Heeger 1992; Carandini & Heeger 2012), not left raw — with the
+saturation at 1 as the engineering half. The sensory ledger carries a `format`
+number now, and a format-1 category is dropped on load rather than kept as a
+simulation the eye can never meet again.
+
 **How the three are wired.** Attention now runs *before* the describing rather
 than after it — it used to be computed once IT had already described every
 region, by which point there was nothing left for it to guide — and it reads the

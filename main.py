@@ -460,7 +460,7 @@ class Operator:
             # up as a silent dash on an old panel; with them, a mismatch is
             # visible, and a restarted host is recognisable without guessing
             # from uptime (2026-10-31).
-            "schema_version": 2,
+            "schema_version": 3,
             "boot_id": self.boot_id,
             "uptime_s": round(time.time() - self.started, 1),
             "senses": overall,
@@ -469,6 +469,9 @@ class Operator:
                       if senses is not None and getattr(senses, "words", None)
                       else None),
             "uplink": uplink_stats,
+            # How many observations arrived with a clock the host had to
+            # correct.  A count, not a field on a memory (Friedman 1993).
+            "clock_adjustments": int(getattr(self.ingest, "clock_adjustments", 0)),
             "commands_pending": pending,
             "body": body,
             "voice": voice,

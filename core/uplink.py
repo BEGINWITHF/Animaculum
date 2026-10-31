@@ -270,6 +270,15 @@ class _Handler(BaseHTTPRequestHandler):
 
         # A retried upload is the same observation, not a second one.  Claim
         # the id first; a delivery that fails releases it so the retry works.
+        with self.server.uplink_stats_lock:
+            device = self.server.uplink_devices.setdefault(
+                meta["device"],
+                {"received": 0, "last_seen": 0.0, "last_capture_at": None})
+            device["received"] += 1
+            device["last_seen"] = round(time.time(), 1)
+            if meta.get("captured_at"):
+                device["last_capture_at"] = meta["captured_at"]
+
         observation_id = meta["observation_id"]
         claimed = bool(observation_id) and self.server.uplink_claim(
             observation_id)
@@ -381,8 +390,13 @@ class ObservationServer:
     @property
     def stats(self):
         if self._httpd is None:
-            return {"received": 0, "rejected": 0}
-        return dict(self._httpd.uplink_stats)
+            return {"received": 0, "rejected": 0, "devices": {}}
+        httpd = self._httpd
+        with httpd.uplink_stats_lock:
+            out = dict(httpd.uplink_stats)
+            out["devices"] = {name: dict(entry)
+                              for name, entry in httpd.uplink_devices.items()}
+        return out
 
     def start(self):
         if self._httpd is not None:
@@ -394,6 +408,9 @@ class ObservationServer:
         httpd.uplink_max_body = self.max_body
         httpd.uplink_stats = {"received": 0, "rejected": 0}
         httpd.uplink_stats_lock = threading.Lock()
+        # One record per device, so a silent phone can be told from a quiet
+        # room (found 2026-10-31).  Diagnostics only - nothing here is memory.
+        httpd.uplink_devices = {}
         # CAP-9: what the host wants the device to do.  A list plus its lock,
         # because the sensing loop queues and the HTTP thread takes.
         httpd.uplink_commands = []

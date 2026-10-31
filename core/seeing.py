@@ -55,6 +55,12 @@ def _color_fractions(image):
 MAX_REGIONS = 8
 MIN_REGION_AREA = 200
 
+# What the nineteen numbers mean.  Format 2 (2026-10-31) is the first one in
+# which *every* dimension is bounded 0..1: `texture` was allowed past 1 and
+# could dominate the mean absolute difference the induction rule uses.  A
+# format-1 simulation is not comparable and is dropped on load, out loud.
+DESCRIPTOR_FORMAT = 2
+
 # The two induction numbers live with the rule they belong to:
 # core/categories.py, which vision and hearing now share (OPEN-22 D8).
 
@@ -323,8 +329,15 @@ def _describe_region(gray, hsv, saliency, mask, box, gabors, precision=0.0):
     laplacian = cv2.Laplacian(roi_gray, cv2.CV_64F)
     lap_region = laplacian[region]
     lap_mean = float(np.sum(weight * lap_region) / count)
-    texture = float(np.sqrt(
-        np.sum(weight * (lap_region - lap_mean) ** 2) / count)) / 64.0
+    # Clamped, like every other dimension.  The induction rule is a mean
+    # absolute difference, so a dimension that can reach 5 while the rest
+    # reach 1 decides the similarity almost alone - and the module's own
+    # docstring promises they are bounded.  Divisive normalisation is the
+    # mechanism behind that promise (Heeger 1992; Carandini & Heeger 2012:
+    # responses are scaled by a local pool); the saturation at 1 is the
+    # engineering half (2026-10-31).
+    texture = min(1.0, float(np.sqrt(
+        np.sum(weight * (lap_region - lap_mean) ** 2) / count)) / 64.0)
     brightness = float(np.sum(weight * pixels) / count) / 255.0
 
     descriptor = list(bands)
@@ -420,8 +433,19 @@ class SeeingSystem:
         if not isinstance(state, dict):
             return
         try:
+            format_seen = int(state.get("format", 1))
             self.visual_acuity = state.get("visual_acuity", 0.2)
             self.known_objects = state.get("known_objects", {})
+            # A format-1 simulation was built with an unbounded `texture`,
+            # so the same object no longer lands where it did; keeping it
+            # would leave categories the eye can never meet again.  Dropped
+            # here, out loud, the way the ear drops its format-1 rows.
+            if format_seen < DESCRIPTOR_FORMAT and self.known_objects:
+                dropped = len(self.known_objects)
+                self.known_objects = {}
+                print("[seeing] dropping %d categor%s built before the "
+                      "descriptor was bounded" % (
+                          dropped, "y" if dropped == 1 else "ies"))
             # DATA-5 (2026-10-29): strength went, and a file written
             # before that date still carries it inside every entry.
             # Strip it on the way in, so the next save is clean and
@@ -438,6 +462,7 @@ class SeeingSystem:
         """Save seeing state, atomically."""
         state_file = os.path.join(self.data_dir, "seeing_state.json")
         state = {
+            "format": DESCRIPTOR_FORMAT,
             "visual_acuity": self.visual_acuity,
             "known_objects": self.known_objects,
             "next_category": self._next_category,

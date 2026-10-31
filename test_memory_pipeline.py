@@ -26,6 +26,7 @@ from core.memory_pipeline import (
 )
 from core.parameters import accessibility
 from core import parameters as P
+from core.body import Body
 from core.episodes import LongTermEpisodes
 from core.hearing import HearingSystem
 from core.seeing import SeeingSystem
@@ -290,6 +291,57 @@ def test_the_trough_is_at_six_in_the_morning_here_not_in_utc():
     """
     assert P.circadian_signal(local_epoch(6)) == pytest.approx(-1.0, abs=1e-9)
     assert P.circadian_signal(local_epoch(14)) != pytest.approx(-1.0, abs=0.1)
+
+
+def test_sleep_pressure_is_charged_per_event_not_per_observation(tmp_path):
+    """
+    Found 2026-10-31.  `record()` runs for every passing frame, and pressure
+    was charged on all of them, so it followed the device's frame rate rather
+    than the day: one frame a second of ever-changing film put the bot to
+    sleep in 5.5 minutes, and the live ledger shows four sleeps and two
+    startle-wakes in the two hours it was fed.
+    """
+    p = new_pipeline(tmp_path)
+    p.body = Body(now=0.0)
+    p.pressure = 0.2
+    p.pressure_ts = 0.0
+
+    before = p.pressure
+    for second in range(10):          # ten observations, one 30 s window
+        p.record("hearing", {"what": [[0.1] * 11]}, salience=1.0,
+                 now=float(second))
+    one_event = p.pressure - before
+    assert one_event == pytest.approx(P.PRESSURE_PER_EVENT * 1.5, rel=0.02)
+
+    # crossing the window opens a second event, and that one is charged
+    p.record("hearing", {"what": [[0.2] * 11]}, salience=1.0, now=31.0)
+    assert p.pressure - before == pytest.approx(
+        2 * P.PRESSURE_PER_EVENT * 1.5, rel=0.02)
+
+
+def test_a_busy_four_hours_do_not_halve_the_day(tmp_path):
+    """
+    Two new events a minute (the 30 s window), every one of them novel, for
+    four hours: pressure must stay in nudge territory rather than saturate.
+    """
+    p = new_pipeline(tmp_path)
+    p.body = Body(now=0.0)
+    p.pressure = P.H_SLEEP
+    p.pressure_ts = 0.0
+    p.last_sleep_ts = 0.0
+    p.state_since = 0.0
+
+    slept = None
+    for event in range(4 * 60 * 2):
+        now = event * 30.0 + 1.0
+        p.record("hearing", {"what": [[0.001 * (event + 1)] * 11]},
+                 salience=1.0, now=now)
+        if p.transition(now) == "fell_asleep":
+            slept = now
+            break
+
+    assert slept is None
+    assert p.pressure < P.H_WAKE
 
 
 def test_it_falls_asleep_when_pressure_passes_the_upper_threshold(tmp_path):

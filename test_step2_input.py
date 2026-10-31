@@ -54,6 +54,26 @@ from core.pure_learning import PureLearningSystem
 from core.sensory import SensorySystem
 
 
+def test_a_millisecond_capture_time_is_read_as_milliseconds():
+    """
+    The Android client sent epoch milliseconds while the host read seconds,
+    so every phone frame looked like a clock from the future and was clamped
+    to "now" - the offline backlog feature was switched off without a word
+    (found 2026-10-31).  Both units are accepted now, and the client sends
+    seconds.
+    """
+    from core.host_ingest import _capture_time
+
+    now = datetime.now().timestamp()
+    claimed = now - 3600
+    from_seconds = _capture_time({"captured_at": claimed})
+    from_millis = _capture_time({"captured_at": claimed * 1000.0})
+    assert abs(from_seconds - claimed) < 2
+    assert abs(from_millis - claimed) < 2
+    # a clock claiming the future is still taken as now, not trusted
+    assert _capture_time({"captured_at": (now + 3600) * 1000.0}) > now - 1
+
+
 def _brain(tmp_path):
     return PureLearningSystem(str(tmp_path / "pure"))
 

@@ -2,6 +2,7 @@ package org.animaculum.device
 
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /**
  * CAP-5, in full: HTTP/REST over TCP, one POST per observation.
@@ -58,7 +59,12 @@ class Uplink(private val cfg: UplinkConfig) {
             connection.setRequestProperty("Authorization", "Bearer ${cfg.token}")
             connection.setRequestProperty("Content-Type", contentType)
             connection.setRequestProperty("X-Device-Id", cfg.deviceId)
-            connection.setRequestProperty("X-Captured-At", capturedAtMs.toString())
+            // Seconds, not milliseconds: the host reads this as epoch seconds
+            // (found 2026-10-31 - every frame was arriving "from the future"
+            // and being clamped to now, which switched the backlog off).
+            connection.setRequestProperty(
+                "X-Captured-At", String.format(Locale.US, "%.3f", capturedAtMs / 1000.0)
+            )
             sampleRate?.let { connection.setRequestProperty("X-Sample-Rate", it.toString()) }
             channels?.let { connection.setRequestProperty("X-Channels", it.toString()) }
             connection.setFixedLengthStreamingMode(body.size)

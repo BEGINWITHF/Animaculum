@@ -57,6 +57,15 @@ def _capture_time(meta):
     if value != value or value in (float("inf"), float("-inf")):
         return None
 
+    # Epoch seconds are ~1.7e9 and epoch milliseconds ~1.7e12, so the unit is
+    # unambiguous.  The Android client sent milliseconds for a month while
+    # this side read seconds; every phone frame then looked like a clock from
+    # the future and was clamped to "now", which quietly switched the whole
+    # backlog feature off (found 2026-10-31).  The client sends seconds now,
+    # and this still accepts both so an older APK keeps working.
+    if value > 1e11:
+        value /= 1000.0
+
     now = time.time()
     if value > now:
         return now

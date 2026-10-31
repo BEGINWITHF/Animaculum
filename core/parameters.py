@@ -516,9 +516,17 @@ TAU_HABITUATION_RECOVERY_S = 10 * 60
 
 # SOURCE: the direction is the synaptic homeostasis account (Tononi & Cirelli):
 #         sleep need tracks waking plasticity, not only wall time.
-# # ASSUMPTION: the amount.  Small enough that experience nudges the rhythm
-#         and the circadian term still owns it.
-PRESSURE_PER_EVENT = 0.0008
+# # ASSUMPTION: the amount, and the size of an "event".  One event is one
+#         segmented episode (WINDOW_S = 30 s in continuous input, so at most
+#         ~120 an hour, ~1900 in a 16 h day).  At 0.0001 each, a full day of
+#         unbroken, always-new experience advances the night by about three
+#         hours (measured 2026-10-31: 12.9 h from H- instead of 16 h), and the
+#         contribution is now independent of frame rate - 1, 5 and 30 fps of
+#         the same wall-clock hour all leave pressure at 0.2435.  It used to
+#         be 0.0008 charged per *observation* instead of per event, which let
+#         a 1 fps feed add 2.9 an hour: the bot fell asleep after 5.5 minutes
+#         of film.
+PRESSURE_PER_EVENT = 0.0001
 
 # SOURCE: Schultz, Dayan & Montague 1997 (Science 275:1593-1599) - learning is
 #         driven by changes in expectation; a fully predicted outcome updates

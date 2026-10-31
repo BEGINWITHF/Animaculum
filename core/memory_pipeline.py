@@ -498,7 +498,7 @@ class MemoryPipeline:
             entry["payload"] = _merge_payload(entry["payload"], payload)
             self._rehearse(entry, now)      # a repeat is a rehearsal
             self.events_since_sleep += 1
-            self._after_encoding(now, amount)
+            self._after_encoding(now, amount, new_event=False)
             return entry
 
         entry = {
@@ -513,24 +513,31 @@ class MemoryPipeline:
         self._to_focus(entry)
         self.total_recorded += 1
         self.events_since_sleep += 1
-        self._after_encoding(now, amount)
+        self._after_encoding(now, amount, new_event=True)
         return entry
 
-    def _after_encoding(self, now, amount):
+    def _after_encoding(self, now, amount, new_event=True):
         """
         What a memorised observation costs the body.
 
         Being engaged ends boredom.  It also adds to sleep pressure, because
         sleep need tracks waking plasticity and not only wall time (Tononi &
-        Cirelli's synaptic homeostasis; PRESSURE_PER_EVENT is the ASSUMPTION
-        that turns that direction into a number).  This is the coupling the
-        author asked about on 2026-10-29 - whether a full memory should make
-        the night come sooner - except that nothing here is a choice.
+        Cirelli's synaptic homeostasis).
+
+        Pressure is charged **once per event**, not once per observation.
+        Found on 2026-10-31: `record()` is called for every passing frame, and
+        this charged on all of them, so pressure followed the *device's frame
+        rate* rather than the day.  One frame a second of ever-changing film
+        put the bot to sleep in 5.5 minutes, and the live bot's ledger shows
+        four sleeps and two startle-wakes in the two hours it was being fed
+        (00:39-02:46).  A repeat inside the same event is the same event; only
+        opening a new one is new experience.  The body's own `work()` was
+        split off this way on 2026-10-30 for exactly the same reason.
         """
         if self.body is None:
             return
         self.body.engaged(now)
-        if not self.asleep:
+        if not self.asleep and new_event:
             self.pressure = min(1.0, self.pressure
                                 + P.PRESSURE_PER_EVENT * amount)
 

@@ -719,6 +719,10 @@ def main(host_only=False):
             if time.time() - last_saved >= SAVE_INTERVAL_S:
                 with INGEST_LOCK:
                     pipeline.save()
+                    # The senses carry the word vocabulary; the same ten
+                    # minutes applies to them, and to nothing shorter - they
+                    # used to write on every frame (2026-10-31).
+                    senses._save_state(force=True)
                 last_saved = time.time()
 
             # 4. REST - Brief pause between sensing
@@ -752,7 +756,7 @@ def main(host_only=False):
             uplink.stop()
         with INGEST_LOCK:
             pipeline.sleep(reason="shutdown")
-            senses._save_state()
+            senses._save_state(force=True)
             brain._save_state()
 
 if __name__ == "__main__":

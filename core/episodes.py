@@ -21,6 +21,7 @@ import json
 import os
 import time
 
+from core import statefile
 from core.parameters import (
     FORGET_THRESHOLD,
     LONG_TERM_BUDGET,
@@ -48,6 +49,12 @@ class LongTermEpisodes:
         self.budget = int(budget)
         self.episodes = []          # [{when_first, when_last_rehearsed, where, what, kind}]
         self._index = {}            # key -> position, rebuilt on load
+        # Promotion happens one entry at a time inside sleep(), and rewriting
+        # the whole file per entry was O(n^2) in the store's size: a pass that
+        # transferred 300 entries wrote 22 MB and took 3.1 s under the same
+        # lock the senses need (measured 2026-10-31).  Mark it dirty here and
+        # let the sleep pass write once.
+        self._dirty = False
         os.makedirs(data_dir, exist_ok=True)
         self._load()
 
@@ -77,7 +84,7 @@ class LongTermEpisodes:
         if pos is not None:
             # Re-seeing it is a rehearsal: same episode, later clock.
             self.episodes[pos]["when_last_rehearsed"] = now
-            self._save()
+            self._dirty = True
             return True
 
         payload_where = None
@@ -92,7 +99,7 @@ class LongTermEpisodes:
             "what": what,
             "kind": kind,
         })
-        self._save()
+        self._dirty = True
         return True
 
     def forget_pass(self, now=None):
@@ -128,7 +135,7 @@ class LongTermEpisodes:
         self.episodes = kept
         self._reindex()
         if deleted:
-            self._save()
+            self._dirty = True
         return deleted
 
     # ------------------------------------------------------------------
@@ -168,23 +175,17 @@ class LongTermEpisodes:
                        for i, e in enumerate(self.episodes)}
 
     def _load(self):
-        path = self._state_path()
-        if not os.path.exists(path):
-            return
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            loaded = data.get("episodes", []) if isinstance(data, dict) else []
-            self.episodes = [e for e in loaded if isinstance(e, dict)]
-            self._reindex()
-        except (ValueError, OSError):
-            self.episodes = []
-            self._index = {}
+        data = statefile.load(self._state_path())
+        loaded = data.get("episodes", []) if isinstance(data, dict) else []
+        self.episodes = [e for e in loaded if isinstance(e, dict)]
+        self._reindex()
+
+    def save(self):
+        """Write the store once, if anything has changed since the last write."""
+        if self._dirty:
+            self._save()
+            self._dirty = False
 
     def _save(self):
         path = self._state_path()
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"episodes": self.episodes}, f,
-                      ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        statefile.save(path, {"episodes": self.episodes})

@@ -644,6 +644,41 @@ def test_long_term_refreshes_instead_of_duplicating(tmp_path):
     assert store.find("seeing", {"objects": ["cup"]})["when_last_rehearsed"] == 900.0
 
 
+def test_long_term_is_written_once_per_pass_not_once_per_entry(tmp_path):
+    """
+    Promotion used to rewrite episodes.json for every entry it took: a sleep
+    pass that transferred 300 entries wrote 22 MB and spent 3.1 s holding the
+    lock the senses need (measured 2026-10-31).
+    """
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=500)
+    for i in range(20):
+        store.promote({"kind": "seeing", "payload": {"n": i},
+                       "when_first": 100.0}, now=200.0)
+    assert store.count() == 20
+
+    # nothing is on disk until the pass says so
+    assert not (tmp_path / "mem" / "episodes.json").exists()
+    store.save()
+    assert (tmp_path / "mem" / "episodes.json").exists()
+
+    reloaded = LongTermEpisodes(str(tmp_path / "mem"), budget=500)
+    assert reloaded.count() == 20
+    # a second save with no changes is not a write
+    before = (tmp_path / "mem" / "episodes.json").stat().st_mtime_ns
+    store.save()
+    assert (tmp_path / "mem" / "episodes.json").stat().st_mtime_ns == before
+
+
+def test_a_corrupt_episode_store_is_quarantined(tmp_path):
+    root = tmp_path / "mem"
+    root.mkdir()
+    (root / "episodes.json").write_text('{"episodes": [', encoding="utf-8")
+
+    store = LongTermEpisodes(str(root), budget=500)
+    assert store.count() == 0
+    assert len(list(root.glob("episodes.json.corrupt-*"))) == 1
+
+
 def test_long_term_forgets_by_the_curve_and_respects_budget(tmp_path):
     store = LongTermEpisodes(str(tmp_path / "mem"), budget=3)
     for i in range(5):

@@ -51,10 +51,12 @@ import hashlib
 import json
 import math
 import os
+import sys
 import time
 from datetime import datetime
 
 from core import parameters as P
+from core import statefile
 from core.episodes import LongTermEpisodes
 
 # ---------------------------------------------------------------------------
@@ -945,6 +947,9 @@ class MemoryPipeline:
         # --- phase 6: long term forgets by the same curve (OPEN-14) --------
         report["episodes_forgotten"] = self.episodes.forget_pass(now=now)
         report["episodes"] = self.episodes.count()
+        # One write for the whole pass: everything promote() and forget_pass()
+        # did is on disk now, instead of once per transferred entry.
+        self.episodes.save()
 
         # --- phase 7: bookkeeping ------------------------------------------
         self.last_sleep_ts = now
@@ -1022,11 +1027,10 @@ class MemoryPipeline:
 
     def _load(self):
         path = self._state_path()
-        if not os.path.exists(path):
+        state = statefile.load(path)
+        if not isinstance(state, dict):
             return
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                state = json.load(f)
             self.last_sleep_ts = state.get("last_sleep_ts", self.last_sleep_ts)
             self.total_recorded = state.get("total_recorded", 0)
             self.total_dropped = state.get("total_dropped", 0)
@@ -1101,8 +1105,8 @@ class MemoryPipeline:
                     self.state_since = now
                     continue
                 break
-        except Exception:
-            pass
+        except Exception as exc:            # a half-migrated state is still not fatal
+            sys.stderr.write("[memory] state ignored: %r\n" % (exc,))
 
     def _save(self):
         path = self._state_path()
@@ -1126,7 +1130,4 @@ class MemoryPipeline:
             "sleep_reports": self.sleep_reports,
             "last_updated": datetime.now().isoformat(),
         }
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(state, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        statefile.save(path, state)

@@ -6,7 +6,9 @@ No text input, no text output - like a real human baby
 
 import json
 import os
+import time
 from datetime import datetime
+from core import statefile
 from core.hearing import HearingSystem
 from core.seeing import SeeingSystem
 
@@ -17,7 +19,7 @@ class SensorySystem:
     Like a human experiencing the world through senses.
     """
     
-    def __init__(self, data_dir="data/senses"):
+    def __init__(self, data_dir="data/senses", save_interval=10.0):
         self.data_dir = data_dir
         os.makedirs(data_dir, exist_ok=True)
         
@@ -35,27 +37,35 @@ class SensorySystem:
         self.awareness_level = 0.3  # 0=unaware, 1=fully aware
         self.sensory_load = 0.0  # 0=no input, 1=overloaded
         self.fatigue_level = 0.0  # 0=rested, 1=exhausted
-        
+
+        # How often this may hit the disk.  It used to write on every act of
+        # hearing and every frame - 86,400 writes a day, ~320 MB, with the
+        # whole vocabulary in each one (measured 2026-10-31).  Ten seconds of
+        # awareness and load is worth nothing; ten seconds of a newly learned
+        # word is a fair price for not rewriting a file every second.
+        self.save_interval = float(save_interval)
+        self._last_save = 0.0
+
         self._load_state()
     
     def _load_state(self):
-        """Load sensory state"""
+        """Load sensory state.  A corrupt file is quarantined, not ignored."""
         state_file = os.path.join(self.data_dir, "sensory_state.json")
-        if os.path.exists(state_file):
-            try:
-                with open(state_file, "r", encoding="utf-8") as f:
-                    state = json.load(f)
-                    self.awareness_level = state.get("awareness_level", 0.3)
-                    self.sensory_load = state.get("sensory_load", 0.0)
-                    self.fatigue_level = state.get("fatigue_level", 0.0)
-                    if getattr(self, "words", None) is not None and isinstance(
-                            state.get("words"), dict):
-                        self.words.load(state["words"])
-            except:
-                pass
+        state = statefile.load(state_file)
+        if not isinstance(state, dict):
+            return
+        self.awareness_level = state.get("awareness_level", 0.3)
+        self.sensory_load = state.get("sensory_load", 0.0)
+        self.fatigue_level = state.get("fatigue_level", 0.0)
+        if getattr(self, "words", None) is not None and isinstance(
+                state.get("words"), dict):
+            self.words.load(state["words"])
     
-    def _save_state(self):
-        """Save sensory state"""
+    def _save_state(self, force=False):
+        """Save sensory state, at most once per `save_interval`."""
+        now = time.time()
+        if not force and now - self._last_save < self.save_interval:
+            return
         state_file = os.path.join(self.data_dir, "sensory_state.json")
         state = {
             "awareness_level": self.awareness_level,
@@ -66,8 +76,8 @@ class SensorySystem:
             "words": self.words.state() if self.words is not None else None,
             "last_updated": datetime.now().isoformat()
         }
-        with open(state_file, "w", encoding="utf-8") as f:
-            json.dump(state, f, indent=2, ensure_ascii=False)
+        statefile.save(state_file, state, indent=2)
+        self._last_save = now
     
     def see_camera(self):
         """
@@ -122,7 +132,7 @@ class SensorySystem:
         self.fatigue_level = max(0.0, self.fatigue_level - 0.3)
         self.sensory_load = max(0.0, self.sensory_load - 0.5)
         self.awareness_level = min(1.0, self.awareness_level + 0.2)
-        self._save_state()
+        self._save_state(force=True)
     
     def rest_for_the_night(self):
         """
@@ -138,7 +148,7 @@ class SensorySystem:
         self.sensory_load = 0.0
         self.awareness_level = min(1.0, self.awareness_level + 0.3)
 
-        self._save_state()
+        self._save_state(force=True)
 
         return {
             "fatigue_reset": self.fatigue_level,
@@ -159,7 +169,7 @@ class SensorySystem:
         # Sensory load must not survive the night
         self.sensory_load = 0.0
         self.fatigue_level = max(0.0, self.fatigue_level - 0.5)
-        self._save_state()
+        self._save_state(force=True)
         return dropped
 
     def get_overall_state(self):

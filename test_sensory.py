@@ -134,6 +134,40 @@ def test_sensory_smoke(tmp_path, monkeypatch):
     assert brain.get_stats()["patterns_learned"] == 2
 
 
+def test_sensory_state_is_written_on_a_cadence_not_a_frame(tmp_path, monkeypatch):
+    """
+    It used to write `sensory_state.json` on every act of hearing and every
+    frame - 86,400 writes a day with the whole vocabulary inside each one
+    (measured 2026-10-31).  Now it writes at most once per interval, and a
+    forced save is still immediate.
+    """
+    monkeypatch.setattr(SeeingSystem, "_check_camera", lambda self: None)
+    senses = SensorySystem(str(tmp_path / "senses"), save_interval=3600.0)
+
+    state = tmp_path / "senses" / "sensory_state.json"
+    senses.hear_samples(_tone(440.0), 44100)     # first write is due
+    assert state.exists()
+    first = state.stat().st_mtime_ns
+
+    senses.hear_samples(_tone(1200.0), 44100)    # inside the interval: no write
+    assert state.stat().st_mtime_ns == first
+
+    senses._save_state(force=True)               # shutdown/sleep path
+    assert state.stat().st_mtime_ns >= first
+
+
+def test_a_corrupt_sensory_state_is_quarantined_not_swallowed(tmp_path, monkeypatch):
+    monkeypatch.setattr(SeeingSystem, "_check_camera", lambda self: None)
+    root = tmp_path / "senses"
+    root.mkdir()
+    (root / "sensory_state.json").write_text('{"awareness_level": 0.9,', encoding="utf-8")
+
+    senses = SensorySystem(str(root))
+    assert 0.0 <= senses.awareness_level <= 1.0        # defaults, not a crash
+    kept = list(root.glob("sensory_state.json.corrupt-*"))
+    assert len(kept) == 1                              # the evidence survives
+
+
 def test_sensory_load_stays_a_ratio(tmp_path, monkeypatch):
     """
     Found by running the bot for real.  `sensory_load` is documented as

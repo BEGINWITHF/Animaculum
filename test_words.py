@@ -21,7 +21,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from core.words import Words, units_in, profile, similarity
+from core.words import (CATEGORY_CEILING, CATEGORY_SIGMAS, Words, profile,
+                        similarity, units_in)
 
 RATE = 16000
 
@@ -46,6 +47,25 @@ def test_the_envelope_finds_the_bursts():
 
 def test_silence_has_no_units():
     assert units_in(silence(500), RATE) == []
+
+
+def test_a_long_continuous_run_is_cut_at_its_valleys():
+    # Three 300 ms nuclei with 100 ms dips to 40% between them: 1100 ms of
+    # sound whose energy never leaves the top quarter of the chunk's peak, so
+    # the first pass sees one run.  The two valleys are at 40% of the peaks on
+    # both sides, so the second pass cuts there and three syllables come out.
+    tone = word(440, 300)
+    dip = (word(440, 100) * 0.4).astype(np.int16)
+    pieces = units_in(utterance(tone, dip, tone, dip, tone), RATE)
+    assert len(pieces) == 3
+
+
+def test_a_shallow_wobble_does_not_cut_a_unit_in_two():
+    # A 10% wobble through 900 ms is not a syllable boundary: no dip reaches
+    # half of its neighbours, so the run stays one - and one is too long.
+    tone = word(440, 420)
+    dip = (word(440, 60) * 0.9).astype(np.int16)
+    assert units_in(utterance(tone, dip, tone), RATE) == []
 
 
 def test_the_same_sound_is_one_unit_and_a_different_one_is_two():
@@ -293,6 +313,37 @@ def vowel(f1, f2, rate=16000, ms=250, f0=120.0):
     pulses[::period] = 1.0
     voiced = resonator(pulses, rate, f1, 90.0)
     return resonator(voiced, rate, f2, 110.0)
+
+
+def test_a_vocabulary_does_not_swallow_everything_into_one_category():
+    # The failure of 2026-10-31: a category that has heard variation keeps
+    # admitting tokens farther away, so on four minutes of film one category
+    # ended up holding the whole clip.  A token as far from the prototype as
+    # two different vowels are from each other must start its own category
+    # instead - the ceiling is that measured distance, not a new number.
+    def token(**shift):
+        vector = np.full(10, 0.05)
+        vector[8], vector[9] = 0.5, 0.6
+        for key, amount in shift.items():
+            vector[int(key[1:])] += amount
+        return vector
+
+    base = token()
+    far = token(f8=0.4)
+
+    store = Words()
+    store._unit_for(base)
+    # Ten tokens each side of the prototype: the prototype stays put and the
+    # spread widens to what a varied category really has, so the old rule's
+    # tolerance is already past the ceiling.
+    for _ in range(10):
+        store._unit_for(token(f8=0.10))
+        store._unit_for(token(f8=-0.10))
+    assert store.spreads[0] > CATEGORY_CEILING / CATEGORY_SIGMAS
+
+    assert 1.0 - similarity(far, base) > CATEGORY_CEILING
+    store._unit_for(far)
+    assert len(store.templates) == 2
 
 
 def test_the_formants_of_a_synthetic_vowel_are_found():

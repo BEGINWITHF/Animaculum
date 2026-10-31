@@ -365,8 +365,13 @@ chosen by hand.
 So the word vocabulary now decides **between prototypes** (nearest wins; the
 boundary is wherever two are equally close), **drifts its prototype toward
 every token that matches** (the pull), and widens by **how varied the category
-has actually been** (three spreads). A new category is built only for a token
-falling outside the region the known ones span.
+has actually been** (three spreads) — up to a ceiling. The ceiling is the
+measured distance between two different sounds: `MIN_SPREAD` is half of it, so
+twice `MIN_SPREAD` is it, and past that a token is as far from the prototype
+as another sound is. Without that bound the widening feeds itself, and on
+2026-10-31 it did: a more finely segmented clip made one category hold the
+whole film. A new category is built only for a token falling outside the
+region the known ones span.
 
 Measured: an /e/-/i/ continuum of nine steps is heard as two categories with
 one flip and nothing in between; the same for /u/-/o/; a 3000 Hz tone is a new

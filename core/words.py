@@ -42,10 +42,33 @@ from core import parameters as P
 
 # # ASSUMPTION: segmentation parameters.  No paper gives these for a robot;
 # they are the usual values for syllable-sized energy bursts in speech.
+#
+# Revised 2026-10-31: a run longer than MAX_UNIT_MS is no longer thrown away
+# whole.  Measured on four minutes of film dialogue, a fifth of the runs span a
+# whole one-second chunk - continuous sound whose energy never falls below a
+# quarter of the chunk's own peak - and dropping them meant "cannot hear words
+# while somebody is talking".  A bigger cap is not the fix (400 -> 600 rescues
+# 5% of the runs and would file a second of speech as one word); a cut at the
+# valley between two nuclei is.
+#
+# MECHANISM: Mermelstein (1975), "Automatic segmentation of speech into
+#         syllabic units", JASA 58(4):880-883 - syllabic boundaries are taken
+#         at minima of the energy/spectral-change curve.  He supports the
+#         shape, not the depth below.
 FRAME_MS = 20
 MIN_UNIT_MS = 80
 MAX_UNIT_MS = 400
 RELATIVE_FLOOR = 0.25        # a unit has to reach a quarter of the peak
+# How deep a valley must be before it separates two syllables inside one long
+# run: the valley has to be at most half of the quieter of the two peaks on
+# either side of it.  A sustained note has no dip that deep anywhere inside it,
+# so it stays whole - and stays dropped, rather than being filed as three
+# words.
+# # ASSUMPTION: the 0.5.  Mermelstein cuts at minima but does not say how deep
+#               a minimum has to be, and nobody labelled the film's syllables,
+#               so the clip cannot settle it.  Re-fit on real phone speech with
+#               syllable counts before trusting it.
+SPLIT_DEPTH = 0.5
 BANDS = 8
 BAND_LOW_HZ = 100.0
 BAND_HIGH_HZ = 7000.0
@@ -75,6 +98,23 @@ BAND_HIGH_HZ = 7000.0
 #               narrowest between-vowel one.
 CATEGORY_SIGMAS = 3.0
 MIN_SPREAD = 0.05
+# How wide a category is ever allowed to get.  Found 2026-10-31: the rule above
+# is unbounded in one direction, and the bound it needs is already measured.
+# A category's spread is the mean distance of its members from its prototype,
+# so absorbing a distant token widens the category, which raises the tolerance,
+# which admits still more distant tokens - with a single category there is no
+# nearest neighbour to stop it, and on four minutes of film dialogue it grew
+# from 0.16 to 0.29 while two different vowels are only 0.10 apart.  One
+# category then swallowed the entire clip.
+#
+# The ceiling is the same measurement that set MIN_SPREAD: MIN_SPREAD is *half*
+# the narrowest distance between two different sounds, so twice it is that
+# distance itself.  Past that, a token is as far from the prototype as another
+# sound is - by measurement, not by taste - and it gets a category of its own.
+# # ASSUMPTION: that a vowel's between-sound distance is the right ceiling for
+#               every sound a robot hears.  Vowels are what was measured; music
+#               and noise are not in that sample.
+CATEGORY_CEILING = 2.0 * MIN_SPREAD
 # Measured across the same voices: weighting the formants 10x widens the
 # gap between the widest within-vowel difference and the narrowest
 # between-vowel one from 0.062 to 0.084.  Peterson & Barney 1952 is why the
@@ -97,6 +137,50 @@ def _frames(samples, rate):
     return samples[:usable * size].reshape(usable, size), size
 
 
+def _split_long(energy, start, stop, size, rate):
+    """
+    Cut a run that is too long at the valleys between its syllable nuclei.
+
+    The floor that found the run was `RELATIVE_FLOOR` of the *chunk's* peak,
+    which is why a run can be a whole second of speech: every frame in it is
+    above that line.  Inside such a run the energy falls between nuclei -
+    Mermelstein (1975) puts syllabic boundaries exactly at those minima - and
+    every minimum that is at most `SPLIT_DEPTH` of the peaks on both sides of
+    it is taken as a boundary, all at once.
+
+    All at once, not one at a time: cutting at the deepest valley first would
+    leave each half holding that same valley on its edge, whose neighbour on
+    that side is the valley itself - so the halves could never be cut again.
+
+    A sustained note has no minimum that deep anywhere inside it, so it comes
+    back whole: still too long, still dropped.
+    """
+    max_len = int(rate * MAX_UNIT_MS / 1000)
+    if (stop - start) * size <= max_len or stop - start < 5:
+        return [(start, stop)]
+
+    left_peak = float(energy[start:stop].max())
+    cuts = []
+    for index in range(start + 1, stop - 1):
+        value = float(energy[index])
+        if value > float(energy[index - 1]) or value > float(energy[index + 1]):
+            continue
+        if cuts and index - cuts[-1] <= 2:
+            # One dip, several flat frames: keep the lower of the two.
+            if value < float(energy[cuts[-1]]):
+                cuts[-1] = index
+            continue
+        right_peak = float(energy[index + 1:stop].max())
+        if value <= SPLIT_DEPTH * min(left_peak, right_peak):
+            cuts.append(index)
+
+    if not cuts:
+        return [(start, stop)]
+
+    edges = [start] + cuts + [stop]
+    return [(a, b) for a, b in zip(edges[:-1], edges[1:])]
+
+
 def units_in(samples, rate):
     """
     Cut one stretch of audio into syllable-like runs, by energy only.
@@ -104,6 +188,12 @@ def units_in(samples, rate):
     Returns a list of (start_sample, end_sample).  Loudness alone decides
     where a unit begins and ends, which is why a word it has never heard is
     still cut the same way a word it knows is.
+
+    A run begins and ends where the energy crosses a quarter of the whole
+    stretch's peak; a run that comes out too long to be a syllable is cut
+    again at the valleys inside it.  On four minutes of film dialogue the
+    second cut is what recovered the syllables inside continuous speech, which
+    the single scale threw away whole (2026-10-31).
     """
     frames, size = _frames(samples, rate)
     if frames is None:
@@ -115,21 +205,26 @@ def units_in(samples, rate):
         return []
     floor = peak * RELATIVE_FLOOR
 
-    out = []
+    runs = []
     start = None
     for index, value in enumerate(energy):
         loud = value >= floor
         if loud and start is None:
             start = index
         elif not loud and start is not None:
-            out.append((start * size, index * size))
+            runs.append((start, index))
             start = None
     if start is not None:
-        out.append((start * size, len(energy) * size))
+        runs.append((start, len(energy)))
 
     min_len = int(rate * MIN_UNIT_MS / 1000)
     max_len = int(rate * MAX_UNIT_MS / 1000)
-    return [(a, b) for a, b in out if max_len >= (b - a) >= min_len]
+    out = []
+    for start, stop in runs:
+        for a, b in _split_long(energy, start, stop, size, rate):
+            if max_len >= (b - a) * size >= min_len:
+                out.append((a * size, b * size))
+    return out
 
 
 def profile(samples, rate=16000):
@@ -239,14 +334,20 @@ class Words:
             self.spreads.append(0.0)
             return 0
 
-        tolerance = CATEGORY_SIGMAS * self.spreads[best] + MIN_SPREAD
+        # A category may widen as it hears variation, but not past the point
+        # where a token is as far away as a different sound is
+        # (CATEGORY_CEILING).  Without that cap the widening feeds itself and
+        # one category swallows everything.
+        tolerance = min(CATEGORY_SIGMAS * self.spreads[best] + MIN_SPREAD,
+                        CATEGORY_CEILING)
         if len(self.templates) > 1:
             # Between two categories, a token is an instance of the nearer
             # one - a person hears an /a/ at the middle of an /a/-/i/
             # continuum as one or the other, never as a third sound.  New
             # categories come from outside the region the known ones span,
             # and half the distance to the nearest other prototype is
-            # exactly that region.
+            # exactly that region.  This deliberately overrides the ceiling:
+            # the midpoint between two known sounds is still not a third.
             tolerance = max(tolerance, 0.5 * self._spacing(best))
         if best_distance <= tolerance:
             self._assimilate(best, vector, best_distance)

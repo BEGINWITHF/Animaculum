@@ -5,13 +5,17 @@ Clause OPEN-17 (author's answer 2026-09-29: "new long term consciousness
 store"): promotion no longer asks each subsystem for a `promote` hook.  The
 pipeline owns this store directly, and what it keeps is deliberately small:
 
-    {when_first, when_last_rehearsed, where, what, kind}
+    {when_first, when_last_rehearsed, where, what, kind, summary}
 
-Five fields, and each of them has to pass DATA-5 - it must also be a thing a
-human brain has (a time it first happened, a time it was last recalled, a
-place, the content, and which sense it came through).  Deliberately NOT
-stored here: `times_seen`, `memory_strength`, `salience` - those are
-engineering parameters, not parts of an episode (DATA-4 / DATA-5).
+Five of the fields are the event as it happened, and each has to pass DATA-5 -
+it must also be a thing a human brain has (a time it first happened, a time it
+was last recalled, a place, the content, and which sense it came through).
+`summary` (2026-10-31) is the gist: the event model the pipeline was already
+integrating while the event ran.  It is a sixth field rather than a replacement
+for `what` because a person keeps two traces, not one - verbatim and gist,
+encoded and stored independently (Reyna 2016; Brainerd & Reyna 2005).
+Deliberately NOT stored here: `times_seen`, `memory_strength`, `salience` -
+those are engineering parameters, not parts of an episode (DATA-4 / DATA-5).
 
 Clause OPEN-14: long term entries are forgotten by the same curve as
 everything else, and only during sleep.  There is no "kept forever" layer.
@@ -98,6 +102,9 @@ class LongTermEpisodes:
             "where": payload_where,
             "what": what,
             "kind": kind,
+            # The gist, when the pipeline had one.  Old entries load with
+            # None rather than a fabricated summary (2026-10-31).
+            "summary": entry.get("summary"),
         })
         self._dirty = True
         return True
@@ -178,6 +185,8 @@ class LongTermEpisodes:
         data = statefile.load(self._state_path())
         loaded = data.get("episodes", []) if isinstance(data, dict) else []
         self.episodes = [e for e in loaded if isinstance(e, dict)]
+        for episode in self.episodes:
+            episode.setdefault("summary", None)     # written before 2026-10-31
         self._reindex()
 
     def save(self):

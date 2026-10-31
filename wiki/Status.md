@@ -82,6 +82,12 @@ running for real, long enough for the data to mean anything.
 - **A vocabulary that forgets** — a word template is pruned by the same curve
   and the same floor as an episode, with `last_heard` as its rehearsal clock,
   so a word nobody says stops being a word (about 112 days unloaded, no load).
+- **An episode keeps two traces** (`OPEN-17`, amended 2026-10-31) — `what` is
+  the frame the event opened on (verbatim) and `summary` is the event model
+  that was being integrated while it ran (gist). A person keeps both, encoded
+  and stored independently (fuzzy-trace theory), so neither replaces the other;
+  an episode written before the change loads with no summary rather than a
+  fabricated one.
 - **A mouth that hears itself** (`CAP-11`, stage three) — the bot's own call
   comes back through the room; formants close enough to what it emitted drift
   the template instead of being filed as something it met. Since 2026-10-31

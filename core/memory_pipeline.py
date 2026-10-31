@@ -465,8 +465,22 @@ class MemoryPipeline:
         # curiosity is made of - both are needed before the gate can judge.
         # A frame the gate then rejects still updates the running event model,
         # which is correct: that is perception, not memory.
+        #
+        # The event that is closing takes its summary with it (2026-10-31):
+        # `what` keeps the first frame (the verbatim trace), `summary` keeps
+        # the event model (the gist).  Fuzzy-trace theory says a person keeps
+        # both, independently (Reyna 2016; DATA-5), so neither replaces the
+        # other - the model is captured before _segment replaces it.
+        before = self.segments.get(kind) or {}
+        old_key = before.get("key")
+        old_model = list(before.get("model") or [])
         key = self._segment(kind, payload, now, attention)
+        if old_key and key != old_key and old_model:
+            closing = self._find(old_key)
+            if closing is not None:
+                closing["summary"] = old_model
         error = self.last_error
+        summary = list((self.segments.get(kind) or {}).get("model") or [])
 
         # Habituation: the same content, met again and again and again.
         # Only for a bot with a body: without one there is no response to
@@ -498,6 +512,8 @@ class MemoryPipeline:
             entry["hits"] += 1
             entry["salience"] = max(entry["salience"], salience)
             entry["payload"] = _merge_payload(entry["payload"], payload)
+            if summary:
+                entry["summary"] = summary      # the gist keeps moving
             self._rehearse(entry, now)      # a repeat is a rehearsal
             self.events_since_sleep += 1
             self._after_encoding(now, amount, new_event=False)
@@ -511,6 +527,7 @@ class MemoryPipeline:
             "when_first": now,
             "when_last_rehearsed": now,
             "hits": 1,
+            "summary": summary,
         }
         self._to_focus(entry)
         self.total_recorded += 1

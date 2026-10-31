@@ -627,7 +627,7 @@ def test_long_term_stores_only_the_five_episode_fields(tmp_path):
     ep = p.episodes.find("seeing", {"objects": ["cup"], "where": "desk"})
     assert ep is not None
     assert set(ep) == {"when_first", "when_last_rehearsed",
-                       "where", "what", "kind"}
+                       "where", "what", "kind", "summary"}
     assert ep["where"] == "desk"
     assert ep["when_first"] == 1000.0
 
@@ -667,6 +667,65 @@ def test_long_term_is_written_once_per_pass_not_once_per_entry(tmp_path):
     before = (tmp_path / "mem" / "episodes.json").stat().st_mtime_ns
     store.save()
     assert (tmp_path / "mem" / "episodes.json").stat().st_mtime_ns == before
+
+
+def test_an_event_keeps_the_first_frame_and_a_gist(tmp_path):
+    """
+    2026-10-31 / OPEN-17 amendment: `what` is the verbatim trace (the frame
+    the event opened on) and `summary` is the gist (the event model).  A
+    person keeps both, independently (Reyna 2016) - so one must not replace
+    the other.
+    """
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    first = [0.0] * 11
+    # A small change stays inside the event: 0.05 is under SHOCK_FLOOR, so no
+    # early cut reopens it (the baseline starts at zero, so anything at or
+    # above the floor cuts).
+    second = [0.05] * 11
+
+    p.record("hearing", {"what": [first]}, salience=0.9, now=0.0)
+    p.record("hearing", {"what": [second]}, salience=0.9, now=10.0)
+
+    entry = p.consciousness[0]
+    assert entry["payload"]["what"] == [first]          # verbatim: unchanged
+    assert 0.0 < entry["summary"][0] < 0.1              # gist: moved a little
+
+
+def test_the_gist_is_finalised_when_the_event_closes(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    p.record("hearing", {"what": [[0.0] * 11]}, salience=0.9, now=0.0)
+    p.record("hearing", {"what": [[0.05] * 11]}, salience=0.9, now=10.0)
+    gist = list(p.consciousness[0]["summary"])
+    assert 0.0 < gist[0] < 0.1
+
+    p.record("hearing", {"what": [[0.5] * 11]}, salience=0.9, now=31.0)
+    assert p.consciousness[0]["summary"] == gist        # closed: frozen
+    assert p.consciousness[-1]["summary"] == [0.5] * 11  # new event's gist
+
+
+def test_the_episode_carries_both_traces(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0,
+                     promote_min_age=0.0, replay_salience=0.0)
+    p.record("hearing", {"what": [[0.0] * 11]}, salience=0.9, now=0.0)
+    p.record("hearing", {"what": [[0.05] * 11]}, salience=0.9, now=10.0)
+    p.sleep(now=20.0, reason="test")
+
+    episode = p.episodes.episodes[0]
+    assert episode["what"] == {"what": [[0.0] * 11]}
+    assert episode["summary"][0] > 0.0
+    assert "summary" in episode
+
+
+def test_an_old_episode_loads_with_no_summary(tmp_path):
+    root = tmp_path / "mem"
+    root.mkdir()
+    (root / "episodes.json").write_text(json.dumps({"episodes": [{
+        "when_first": 1.0, "when_last_rehearsed": 2.0, "where": None,
+        "what": {"what": [[0.0] * 11]}, "kind": "hearing",
+    }]}), encoding="utf-8")
+
+    store = LongTermEpisodes(str(root), budget=500)
+    assert store.episodes[0]["summary"] is None      # not fabricated
 
 
 def test_a_corrupt_episode_store_is_quarantined(tmp_path):

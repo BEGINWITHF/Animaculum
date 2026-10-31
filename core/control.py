@@ -512,6 +512,11 @@ const KEY = "animaculum.control.token";
 const LANG_KEY = "animaculum.lang";
 const $ = id => document.getElementById(id);
 const history = [];
+// The host's uptime at the previous poll.  If it goes backwards the process
+// restarted, and this tab is holding a page from before it did - which is
+// exactly how a deploy left the panel showing the old project name until
+// somebody thought to reload (found 2026-10-31).
+let upAt = null;
 
 const I18N = {
   zh: {
@@ -864,6 +869,14 @@ async function tick() {
     const r = await fetch("/api/status", { headers: { Authorization: "Bearer " + token() } });
     if (r.status === 401) { note(t("refused")); return; }
     const j = await r.json();
+    // A restarted host serves a new page; an open tab keeps the old one until
+    // it is reloaded, so the panel would show the previous deploy's name and
+    // controls.  Uptime going backwards means the process is new: take its
+    // page too.  Five seconds of slack so two polls cannot fight each other.
+    if (typeof j.uptime_s === "number") {
+      if (upAt !== null && j.uptime_s + 5 < upAt) { location.reload(); return; }
+      upAt = j.uptime_s;
+    }
     fill(j);
     history.push(j.pressure);
     if (history.length > 180) history.shift();

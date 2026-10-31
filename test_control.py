@@ -131,6 +131,20 @@ def test_every_element_id_on_the_page_is_unique(panel):
     assert duplicates == []
 
 
+def test_the_page_reloads_itself_when_the_host_restarts(panel):
+    """
+    An open panel keeps the HTML it loaded, so after a deploy it showed the
+    old project name and the old controls until somebody reloaded by hand
+    (found 2026-10-31).  The page watches the host's uptime and reloads when
+    it goes backwards.
+    """
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    assert "upAt" in page
+    assert "location.reload()" in page
+
+
 def test_the_page_has_the_learning_readouts(panel):
     """The vocabulary and the key are in the status payload; show them."""
     base, _ = panel

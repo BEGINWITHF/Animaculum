@@ -308,6 +308,23 @@ def test_the_panel_has_trend_charts_and_diagnostics(panel):
         assert 'id="%s"' % element in page
 
 
+def test_the_panel_can_hear_its_own_voice_without_a_room(panel):
+    """
+    2026-11-01, the author: can the panel hear the bot?  With headphones on
+    it cannot hear the speaker, so the played vowel is also sent straight
+    back - and the microphone pauses for that sound, or the same sentence
+    would be counted twice.
+    """
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    assert 'id="directSelf"' in page
+    assert "voiceLoop.direct" in page
+    assert "voiceLoop.muteUntil" in page
+    assert "voice.loop.selfDirect" in page
+    assert page.count('"tip.voice.direct":') == 2
+
+
 def test_the_panel_can_take_a_voice_command():
     """The panel can be the mouth when no phone is connected (2026-11-01)."""
     calls = []

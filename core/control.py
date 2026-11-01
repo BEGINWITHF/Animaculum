@@ -691,6 +691,12 @@ body.awake .ico-trace {
     </div>
     <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px">
       <button id="voiceBtn" onclick="toggleVoiceLoop()" data-i18n="voice.loop.start">Start voice loop</button>
+      <label class="muted" style="display:inline-flex;align-items:center;gap:7px;cursor:pointer">
+        <input type="checkbox" id="directSelf" checked
+               onchange="setDirectSelf(this.checked)">
+        <span data-i18n="voice.direct">direct self-hear</span>
+      </label>
+      <button class="info voiceinfo" type="button" aria-label="?" data-i18n-tip="tip.voice.direct">i</button>
       <span class="muted" id="voiceNote" data-i18n="voice.loop.off">—</span>
     </div>
     <div class="muted" style="margin-top:8px" data-i18n="mic.hint">
@@ -841,9 +847,14 @@ const I18N = {
     "voice.loop.noMic": "麦克风没有打开",
     "voice.loop.loopback": "没有麦克风：软件回环，把合成音直接送回主机",
     "voice.loop.self": "主机认出了自己的声音",
+    "voice.loop.selfDirect": "主机认出了自己的声音（直连）",
+    "voice.loop.directMic": "麦克风听房间，直连自听同时开着（说话时麦克风暂停）",
+    "voice.loop.noMicRoom": "没有麦克风，也关掉了直连自听：面板听不到自己",
     "voice.loop.sent": "回环已发送，但主机未认成自己",
     "voice.loop.fallback": "麦克风不可用；点“开始语音闭环”用软件回环",
     "voice.loop.fail": "语音闭环失败：",
+    "voice.direct": "直连自听",
+    "tip.voice.direct": "播放的元音同时直接送回主机当自己的声音，不依赖扬声器和房间。开启时麦克风在这句话期间暂停，避免同一句被算两次。",
     "actions": "操作", "btn.wake": "唤醒", "btn.restart": "重启", "btn.stop": "停止",
     "raw": "原始状态", "token.ph": "控制令牌",
     "token.save": "记住",
@@ -965,9 +976,14 @@ const I18N = {
     "voice.loop.noMic": "microphone did not open",
     "voice.loop.loopback": "no microphone: software loopback, synthesized sound sent straight back",
     "voice.loop.self": "the host recognised its own voice",
+    "voice.loop.selfDirect": "the host recognised its own voice (direct)",
+    "voice.loop.directMic": "mic hears the room, direct self-hear also on (mic pauses while speaking)",
+    "voice.loop.noMicRoom": "no microphone and direct self-hear is off: the panel cannot hear itself",
     "voice.loop.sent": "loopback sent, but the host did not recognise it as its own",
     "voice.loop.fallback": "microphone unavailable; use Start voice loop for software loopback",
     "voice.loop.fail": "voice loop failed: ",
+    "voice.direct": "direct self-hear",
+    "tip.voice.direct": "The vowel just played is also sent straight back to the host as its own voice, independent of speaker and room. While this is on the microphone pauses for that sound, so one sentence is not counted twice.",
     "actions": "actions", "btn.wake": "Wake", "btn.restart": "Restart", "btn.stop": "Stop",
     "raw": "raw status", "token.ph": "control token",
     "token.save": "Remember",
@@ -1585,7 +1601,20 @@ function shutdown() {
 
 const mic = { stream: null, ctx: null, node: null, buffer: [], length: 0,
               rate: 44100, seen: 0, kept: 0 };
-const voiceLoop = { timer: null, ctx: null, busy: false, loopback: false };
+const voiceLoop = { timer: null, ctx: null, busy: false, direct: true,
+                    muteUntil: 0 };
+
+function setDirectSelf(on) {
+  voiceLoop.direct = !!on;
+  localStorage.setItem("voice.direct", on ? "1" : "0");
+  if (voiceLoop.timer) {
+    $("voiceNote").textContent = on
+      ? (mic.stream ? t("voice.loop.directMic") : t("voice.loop.loopback"))
+      : (mic.stream ? t("voice.loop.on") : t("voice.loop.noMicRoom"));
+  }
+}
+voiceLoop.direct = localStorage.getItem("voice.direct") !== "0";
+$("directSelf").checked = voiceLoop.direct;
 
 async function toggleMic() {
   if (mic.stream) { stopMic(); return; }
@@ -1608,6 +1637,10 @@ async function toggleMic() {
     mic.seen = 0;
     mic.kept = 0;
     mic.node.onaudioprocess = event => {
+      // While the panel is speaking through the direct self-hear path, the
+      // microphone would hear the speaker too and the same sentence would be
+      // counted twice.  Drop those frames; the room resumes right after.
+      if (voiceLoop.direct && performance.now() < voiceLoop.muteUntil) return;
       const data = event.inputBuffer.getChannelData(0);
       let sum = 0;
       for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
@@ -1785,7 +1818,8 @@ async function sendSelfPcm(pcm) {
   }
   const answer = await r.json();
   if (answer.self) {
-    $("voiceNote").textContent = t("voice.loop.self");
+    $("voiceNote").textContent = voiceLoop.direct
+      ? t("voice.loop.selfDirect") : t("voice.loop.self");
   } else {
     const heard = (answer.heard_f1 ?? "—") + "/" + (answer.heard_f2 ?? "—");
     const expected = (answer.expected_f1 ?? "—") + "/" +
@@ -1812,8 +1846,14 @@ async function playVoice(command) {
     const f2 = Number(command.f2) || 0;
     const ms = Number(command.ms) || 250;
     const pcm = makeVowelPcm(f1, f2, ms);
+    if (voiceLoop.direct) {
+      // Mute the room before the sound starts, not after: a chunk that was
+      // already being collected would otherwise carry the speaker into the
+      // ear as a second hearing.
+      voiceLoop.muteUntil = performance.now() + ms + 400;
+    }
     await playPcm(pcm, ms);
-    if (voiceLoop.loopback) await sendLoopback(pcm);
+    if (voiceLoop.direct) await sendLoopback(pcm);
     return;
   }
   if (command.cmd === "tone") {
@@ -1868,11 +1908,13 @@ async function toggleVoiceLoop() {
   }
   if (!token()) { $("voiceNote").textContent = t("needtoken"); return; }
   if (!mic.stream) await toggleMic();
-  voiceLoop.loopback = !mic.stream;
-  if (voiceLoop.loopback) {
-    $("voiceNote").textContent = t("voice.loop.loopback");
-  } else {
+  if (voiceLoop.direct) {
+    $("voiceNote").textContent = mic.stream
+      ? t("voice.loop.directMic") : t("voice.loop.loopback");
+  } else if (mic.stream) {
     $("voiceNote").textContent = t("voice.loop.on");
+  } else {
+    $("voiceNote").textContent = t("voice.loop.noMicRoom");
   }
   voiceLoop.ctx = voiceLoop.ctx ||
     new (window.AudioContext || window.webkitAudioContext)();

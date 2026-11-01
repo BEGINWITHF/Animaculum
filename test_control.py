@@ -149,11 +149,12 @@ def test_the_page_reloads_itself_when_the_host_restarts(panel):
 
 def test_audio_over_the_cap_is_refused_not_truncated(panel):
     """
-    The panel used to read the first 64 KB of a larger body and answer
+    The panel used to read the first block of a larger body and answer
     {"ok": true} - audio the host never heard, reported as heard.
     """
+    from core.control import AUDIO_MAX_BYTES
     base, _ = panel
-    blob = b"\x00" * (65536 + 2)
+    blob = b"\x00" * (AUDIO_MAX_BYTES + 2)
     req = urllib.request.Request(
         base + "/api/audio", data=blob, method="POST",
         headers={"Authorization": "Bearer " + TOKEN,
@@ -162,7 +163,19 @@ def test_audio_over_the_cap_is_refused_not_truncated(panel):
         urllib.request.urlopen(req, timeout=5)
     assert caught.value.code == 413
     payload = json.loads(caught.value.read().decode("utf-8"))
-    assert payload["max_bytes"] == 65536
+    assert payload["max_bytes"] == AUDIO_MAX_BYTES
+
+
+def test_one_second_of_a_48k_microphone_fits_under_the_cap():
+    """
+    2026-11-01: the cap was 64 KiB, but one second of s16 mono at 48 kHz is
+    96,000 bytes.  Every full flush was refused with 413, so the panel's
+    microphone could never be heard - and the refusal was displayed as
+    "nothing worth keeping".
+    """
+    from core.control import AUDIO_MAX_BYTES
+    assert AUDIO_MAX_BYTES >= 48_000 * 2
+    assert AUDIO_MAX_BYTES < 48_000 * 2 * 2      # two seconds are still refused
 
 
 def test_the_page_has_the_learning_readouts(panel):

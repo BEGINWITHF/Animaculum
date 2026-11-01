@@ -695,6 +695,8 @@ class Operator:
                 "heard_f2": answer.get("heard_f2"),
                 "expected_f1": answer.get("expected_f1"),
                 "expected_f2": answer.get("expected_f2"),
+                "salience": answer.get("salience"),
+                "gate": answer.get("gate"),
                 "samples": len(body) // 2}
 
 

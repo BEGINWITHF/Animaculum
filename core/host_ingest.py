@@ -357,9 +357,14 @@ class HostIngest:
         if self.learn is not None:
             self.learn(entry, self.senses.hearing.last_induction,
                        surprise=self.pipeline.last_error)
+        # The gate's two numbers travel back with the answer so the panel can
+        # say "heard, 0.15 < 0.25" instead of only "nothing worth keeping".
+        decision = getattr(self.pipeline, "last_gate", None) or {}
         return {"channel": "sound", "recorded": entry is not None,
                 "heard_f1": heard_f1, "heard_f2": heard_f2,
-                "expected_f1": expected_f1, "expected_f2": expected_f2}
+                "expected_f1": expected_f1, "expected_f2": expected_f2,
+                "salience": decision.get("salience"),
+                "gate": decision.get("gate")}
 
     def _observe_words(self, samples, rate):
         words = getattr(self.senses, "words", None)

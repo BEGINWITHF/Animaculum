@@ -1360,6 +1360,22 @@ def test_quiet_sound_is_not_memorised(tmp_path):
                     salience=audio_salience(0.02)) is None
 
 
+def test_the_gate_leaves_the_two_numbers_the_panel_shows(tmp_path):
+    """The panel explains a refusal; that explanation is not a memory field."""
+    p = new_pipeline(tmp_path)
+    assert p.last_gate == {}
+
+    assert p.record("hearing", {"volume_band": 0}, salience=0.10,
+                    now=1000.0) is None
+    assert p.last_gate["passed"] is False
+    assert p.last_gate["salience"] == pytest.approx(0.10, abs=1e-3)
+    assert p.last_gate["gate"] > p.last_gate["salience"]
+
+    assert p.record("hearing", {"volume_band": 1}, salience=0.90,
+                    now=1001.0) is not None
+    assert p.last_gate["passed"] is True
+
+
 def test_loud_sound_is_memorised_and_louder_is_stronger(tmp_path):
     p = new_pipeline(tmp_path)
 

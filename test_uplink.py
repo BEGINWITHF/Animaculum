@@ -455,6 +455,27 @@ def test_room_tone_reaches_the_ear_and_is_only_the_gate_s_decision(host):
 
 
 @needs_numpy
+def test_the_sound_answer_says_why_the_gate_refused_it(tmp_path):
+    """
+    2026-11-01: the panel showed only "nothing worth keeping", which reads
+    like a dead microphone.  The answer now carries the gate's own two
+    numbers, nothing about the content.
+    """
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.90})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+
+    result = ingest("sound", pcm(0.01),
+                    {"device": DEVICE, "sample_rate": 44100})
+
+    assert result["recorded"] is False
+    assert result["salience"] is not None
+    assert result["gate"] == pytest.approx(0.90)
+    assert result["salience"] < result["gate"]
+
+
+@needs_numpy
 def test_a_loud_remote_sample_is_memorised(host):
     result = host("sound", pcm(0.5), {"device": DEVICE})
 

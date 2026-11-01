@@ -394,6 +394,9 @@ class MemoryPipeline:
         self.last_prediction = {}    # horizon -> last error
         self.last_confidence = 0.0
         self.last_novelty = 0.0
+        # Two numbers from the last gate decision, for surfaces that need to
+        # explain it (the panel's microphone).  Not persisted, not memory.
+        self.last_gate = {}
         # Learned world models, one per sense and dimension (OPEN-38).  They
         # run in shadow mode: predict, score, learn; they do not steer yet.
         self.world_models = {}
@@ -556,6 +559,13 @@ class MemoryPipeline:
             gate = self.body.gate(gate, now)
 
         passed = salience >= gate
+        # The panel's microphone reports what the gate just decided, so the
+        # operator can see *why* a second of sound was not kept instead of
+        # guessing (2026-11-01).  Same two numbers the decision log keeps;
+        # nothing about the content.
+        self.last_gate = {"salience": round(salience, 4),
+                          "gate": round(gate, 4),
+                          "passed": bool(passed)}
         if self.body is not None and not self.asleep:
             self._log_decision(now, kind, salience, gate, passed, error, amount)
 

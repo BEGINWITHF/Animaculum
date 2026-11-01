@@ -72,12 +72,15 @@ SELF_AUDIO_PATH = "/api/audio/self"
 PARAMS_PATH = "/api/params"
 VOICE_PATH = "/api/voice"
 
-# The panel's microphone is sent as one request.  64 KB of s16 mono at
-# 44.1 kHz is ~0.74 s; the panel flushes every ~0.5 s, so this is a ceiling
-# on a single burst, not on a recording.  Over it the host refuses: it used to
+# The panel's microphone is sent as one request.  One second of s16 mono at
+# 48 kHz is 96,000 bytes, and the panel flushes every half second (~48 KB),
+# so 128 KiB covers a full second with room to spare.  This is a ceiling on
+# a single burst, not on a recording.  Over it the host refuses: it used to
 # read the first 64 KB and answer `{"ok": true}` for audio it never heard
-# (found 2026-10-31).
-AUDIO_MAX_BYTES = 64 * 1024
+# (found 2026-10-31).  It was 64 KiB until 2026-11-01, which is *less* than
+# one second at 48 kHz - every full flush was refused with 413 and the panel
+# reported that refusal as "nothing worth keeping".
+AUDIO_MAX_BYTES = 128 * 1024
 
 DEFAULTS = {
     "bind": "0.0.0.0",
@@ -765,7 +768,8 @@ const I18N = {
     "mic.denied": "麦克风被拒绝：",
     "mic.insecure": "这个页面不是安全上下文，浏览器禁止开麦。用 tailscale serve 开 HTTPS，或从 localhost 打开。",
     "mic.kept": "这一秒被记住了", "mic.silence": "安静，没到门槛",
-    "mic.dull": "收到了，但没值得记的", "mic.failed": "发送失败：",
+    "mic.dull": "听到了，没达到记忆门槛", "mic.failed": "发送失败：",
+    "mic.self": "这是自己的声音，不算外界",
     "mic.hint": "面板的麦克风接进同一只耳朵：底噪也照样被听见，是否留下由记忆闸门决定，每秒一段。",
     "voice.loop.start": "开始语音闭环", "voice.loop.stop": "停止语音闭环",
     "voice.loop.on": "面板麦克风当耳朵，扬声器当嘴",
@@ -864,7 +868,8 @@ const I18N = {
     "mic.denied": "microphone refused: ",
     "mic.insecure": "Not a secure context: the browser will not open the microphone over plain HTTP. Use tailscale serve for HTTPS, or open the panel from localhost.",
     "mic.kept": "that second was kept", "mic.silence": "quiet, below the floor",
-    "mic.dull": "heard, nothing worth keeping", "mic.failed": "send failed: ",
+    "mic.dull": "heard, but under the memory gate", "mic.failed": "send failed: ",
+    "mic.self": "my own voice, not the room",
     "mic.hint": "The panel's microphone feeds the same ear as the phone: room tone is heard like everything else, and the memory gate decides what is kept. One second of sound per request.",
     "voice.loop.start": "Start voice loop", "voice.loop.stop": "Stop voice loop",
     "voice.loop.on": "panel microphone as ear, speaker as mouth",
@@ -1414,7 +1419,8 @@ function shutdown() {
   if (confirm(t("confirm"))) act("/api/stop", "stop");
 }
 
-const mic = { stream: null, ctx: null, node: null, buffer: [], length: 0, rate: 44100 };
+const mic = { stream: null, ctx: null, node: null, buffer: [], length: 0,
+              rate: 44100, seen: 0, kept: 0 };
 const voiceLoop = { timer: null, ctx: null, busy: false, loopback: false };
 
 async function toggleMic() {
@@ -1435,6 +1441,8 @@ async function toggleMic() {
     mic.node = mic.ctx.createScriptProcessor(4096, 1, 1);
     mic.buffer = [];
     mic.length = 0;
+    mic.seen = 0;
+    mic.kept = 0;
     mic.node.onaudioprocess = event => {
       const data = event.inputBuffer.getChannelData(0);
       let sum = 0;
@@ -1443,7 +1451,10 @@ async function toggleMic() {
       $("micLevel").style.width = Math.min(100, rms * 400) + "%";
       mic.buffer.push(new Float32Array(data));
       mic.length += data.length;
-      if (mic.length >= mic.rate) flushMic();
+      // Half a second, as the cap comment says: one second at 48 kHz used to
+      // fill the whole allowance, so a slightly different device rate made
+      // every send too large.
+      if (mic.length >= mic.rate / 2) flushMic();
     };
     source.connect(mic.node);
     mic.node.connect(mic.ctx.destination);
@@ -1488,10 +1499,32 @@ async function flushMic() {
                  "X-Sample-Rate": String(Math.round(mic.rate)) },
       body: pcm.buffer,
     });
+    if (!r.ok) {
+      // A refused request is not a judgement by the gate.  Saying "nothing
+      // worth keeping" here hid a 413 for a whole session (2026-11-01).
+      let why = r.status;
+      try { why = (await r.json()).error || why; } catch (e) {}
+      $("micNote").textContent = t("mic.failed") + why;
+      return;
+    }
     const answer = await r.json();
-    if (answer.recorded) $("micNote").textContent = t("mic.kept");
-    else if (answer.silence) $("micNote").textContent = t("mic.silence");
-    else $("micNote").textContent = t("mic.dull");
+    mic.seen += 1;
+    if (answer.recorded) mic.kept += 1;
+    // The gate's own numbers, so "nothing worth keeping" comes with a reason
+    // instead of looking like a broken microphone (2026-11-01).
+    const s = Number(answer.salience);
+    const g = Number(answer.gate);
+    const why = isFinite(s) && isFinite(g)
+      ? " · " + s.toFixed(2) + (answer.recorded ? " ≥ " : " < ") +
+        g.toFixed(2)
+      : "";
+    const tally = " · " + mic.kept + "/" + mic.seen;
+    if (answer.self) $("micNote").textContent = t("mic.self") + tally;
+    else if (answer.recorded) $("micNote").textContent =
+      t("mic.kept") + why + tally;
+    else if (answer.silence) $("micNote").textContent =
+      t("mic.silence") + tally;
+    else $("micNote").textContent = t("mic.dull") + why + tally;
   } catch (e) {
     $("micNote").textContent = t("mic.failed") + e;
   }

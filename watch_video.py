@@ -274,6 +274,12 @@ def main():
     wall_start = time.time()
     deadline = started + args.seconds if args.seconds > 0 else None
     next_at = started
+    # A source at 30 fps sent at 4 fps must skip frames, not stretch the clip
+    # into slow motion.  Keeping every frame and pacing them at 4 fps made a
+    # 71 s clip take four minutes and put the audio ahead of the picture.
+    frame_step = 1
+    if source_fps and source_fps > args.fps:
+        frame_step = max(1, int(round(source_fps / max(args.fps, 0.1))))
 
     # One POST takes as long as the round trip does.  The link to this host
     # is 400 ms away, so a strictly sequential sender tops out near 1 fps
@@ -324,13 +330,16 @@ def main():
         audio_thread.start()
 
     try:
-        index = 0
+        frame_index = 0
         while True:
             if deadline is not None and time.monotonic() >= deadline:
                 break
             ok, frame = cap.read()
             if not ok:
                 break
+            frame_index += 1
+            if frame_step > 1 and (frame_index % frame_step) != 0:
+                continue
 
             if args.scale != 1.0:
                 frame = cv2.resize(
@@ -344,15 +353,21 @@ def main():
                 # happened to leave: a replay that falls behind is a backlog,
                 # and CAP-1 already says a backlog keeps the time it was
                 # seen at.
-                captured_at = int((wall_start + index / args.fps) * 1000)
+                if source_fps:
+                    clip_time = args.start + frame_index / source_fps
+                else:
+                    clip_time = frame_index / max(args.fps, 0.1)
+                captured_at = int((wall_start + clip_time) * 1000)
                 if send_queue.full() and not lagged:
                     print("  (link slower than the clip - queue is full, "
                           "falling behind in real time)")
                     lagged = True
                 send_queue.put((buffer.tobytes(), captured_at))
-            index += 1
 
-            next_at += interval
+            if source_fps:
+                next_at = started + args.start + frame_index / source_fps
+            else:
+                next_at += interval
             delay = next_at - time.monotonic()
             if delay > 0:
                 time.sleep(delay)

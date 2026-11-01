@@ -176,6 +176,21 @@ def test_the_page_has_the_learning_readouts(panel):
         assert 'id="%s"' % element in page
 
 
+def test_a_pasted_token_is_stripped_to_header_safe_characters(panel):
+    """
+    HTTP headers are ISO-8859-1.  A full-width character or a zero-width
+    space picked up while pasting makes fetch throw before the request
+    leaves the page, which looks like a dead host (2026-11-01).  The panel
+    must clean the token and say so.
+    """
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    assert "function cleanToken" in page
+    assert "ch.charCodeAt(0) >= 33 && ch.charCodeAt(0) <= 126" in page
+    assert "token.cleaned" in page
+
+
 def test_every_state_icon_the_script_reads_is_on_the_page(panel):
     """
     The icons are driven by ids, so a missing one is silent: the read-out

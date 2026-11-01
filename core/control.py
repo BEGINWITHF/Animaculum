@@ -739,6 +739,7 @@ const I18N = {
     "learn.sounds": "声音类别", "learn.uplink": "上行 收到 / 拒绝",
     "learn.words": "词单元", "learn.pairs": "词配对",
     "learn.auditions": "试听次数", "learn.feedback": "自听回灌",
+    "token.cleaned": "令牌里有非 ASCII 字符，已去掉；请重新粘贴纯十六进制令牌",
     "learn.key": "调性", "learn.streams": "本次声流",
     "mode.major": "大调", "mode.minor": "小调",
     "learn.awareness": "警觉", "learn.load": "感官负荷",
@@ -837,6 +838,7 @@ const I18N = {
     "learn.uplink": "uplink received / rejected",
     "learn.words": "word units", "learn.pairs": "word links",
     "learn.auditions": "auditions", "learn.feedback": "self-feedback",
+    "token.cleaned": "the token held non-ASCII characters; they were removed - paste the plain hex token again",
     "learn.key": "key", "learn.streams": "streams, this act",
     "mode.major": "major", "mode.minor": "minor",
     "learn.awareness": "awareness", "learn.load": "sensory load",
@@ -912,10 +914,21 @@ function toggleLang() {
   tick();
 }
 
-function token() { return localStorage.getItem(KEY) || ""; }
+function cleanToken(value) {
+  // HTTP header values are ISO-8859-1.  A pasted token that picked up a
+  // full-width character, a zero-width space or a newline makes fetch throw
+  // before it even leaves the page, so keep only printable ASCII here.
+  return Array.from(String(value || "")).filter(
+    ch => ch.charCodeAt(0) >= 33 && ch.charCodeAt(0) <= 126).join("");
+}
+function token() { return cleanToken(localStorage.getItem(KEY) || ""); }
 function saveToken() {
-  localStorage.setItem(KEY, $("token").value.trim());
-  $("note").textContent = t("remembered");
+  const raw = $("token").value;
+  const clean = cleanToken(raw);
+  localStorage.setItem(KEY, clean);
+  $("token").value = clean;
+  $("note").textContent = clean === raw.trim()
+    ? t("remembered") : t("token.cleaned");
   tick();
 }
 function note(text) { $("note").textContent = text; }
@@ -1648,6 +1661,7 @@ async function toggleVoiceLoop() {
 
 applyLang();
 $("token").value = token();
+if (!token() && localStorage.getItem(KEY)) note(t("token.cleaned"));
 tick();
 setInterval(tick, 2000);
 </script>

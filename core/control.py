@@ -770,6 +770,7 @@ const I18N = {
     "voice.loop.loopback": "没有麦克风：软件回环，把合成音直接送回主机",
     "voice.loop.self": "主机认出了自己的声音",
     "voice.loop.sent": "回环已发送，但主机未认成自己",
+    "voice.loop.fallback": "麦克风不可用；点“开始语音闭环”用软件回环",
     "voice.loop.fail": "语音闭环失败：",
     "actions": "操作", "btn.wake": "唤醒", "btn.restart": "重启", "btn.stop": "停止",
     "raw": "原始状态", "token.ph": "控制令牌",
@@ -866,6 +867,7 @@ const I18N = {
     "voice.loop.loopback": "no microphone: software loopback, synthesized sound sent straight back",
     "voice.loop.self": "the host recognised its own voice",
     "voice.loop.sent": "loopback sent, but the host did not recognise it as its own",
+    "voice.loop.fallback": "microphone unavailable; use Start voice loop for software loopback",
     "voice.loop.fail": "voice loop failed: ",
     "actions": "actions", "btn.wake": "Wake", "btn.restart": "Restart", "btn.stop": "Stop",
     "raw": "raw status", "token.ph": "control token",
@@ -1400,6 +1402,7 @@ async function toggleMic() {
   if (mic.stream) { stopMic(); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     $("micNote").textContent = t("mic.insecure");
+    if (!voiceLoop.timer) $("voiceNote").textContent = t("voice.loop.fallback");
     return;
   }
   try {
@@ -1430,6 +1433,7 @@ async function toggleMic() {
     $("micIcon").classList.add("on");
   } catch (e) {
     $("micNote").textContent = t("mic.denied") + e;
+    if (!voiceLoop.timer) $("voiceNote").textContent = t("voice.loop.fallback");
   }
 }
 

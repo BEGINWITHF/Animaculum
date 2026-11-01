@@ -34,6 +34,7 @@ DOI even without the file.
 | Shams & Beierholm (2010), *Causal inference in perception*, TiCS 14:425-432 | [10.1016/j.tics.2010.07.001](https://doi.org/10.1016/j.tics.2010.07.001) | prior and likelihood are separate (`OPEN-36`) |
 | Gottlieb, Oudeyer, Lopes & Baranes (2013), *Information-seeking, curiosity, and attention*, TiCS 17:585-593 | [10.1016/j.tics.2013.09.001](https://doi.org/10.1016/j.tics.2013.09.001) | curiosity is a sustained drive (`OPEN-33`) |
 | Kidd & Hayden (2015), *The psychology and neuroscience of curiosity*, Neuron 88:449-460 | [10.1016/j.neuron.2015.09.010](https://doi.org/10.1016/j.neuron.2015.09.010) | curiosity is not novelty (`OPEN-33`) |
+| Sutton (1988), *Learning to predict by the methods of temporal differences*, Machine Learning 3:9-44 | [10.1007/bf00115009](https://doi.org/10.1007/bf00115009) | online prediction from the stream (`OPEN-38`) |
 
 ## Local full texts already in `Diary/articles/papers/`
 

@@ -211,7 +211,8 @@ def test_the_panel_has_trend_charts_and_diagnostics(panel):
                     "memChart", "hostChart",
                     "focusPair", "senseGain", "predErrors", "clockAdjust",
                     "deviceStale", "sightStats", "hearStats", "buildInfo",
-                    "wakeCounts", "senseFlags", "keyConf"):
+                    "wakeCounts", "senseFlags", "keyConf", "wmTable",
+                    "wmNote"):
         assert 'id="%s"' % element in page
 
 

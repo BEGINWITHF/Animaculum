@@ -394,6 +394,9 @@ class MemoryPipeline:
         self.last_prediction = {}    # horizon -> last error
         self.last_confidence = 0.0
         self.last_novelty = 0.0
+        # Learned world models, one per sense and dimension (OPEN-38).  They
+        # run in shadow mode: predict, score, learn; they do not steer yet.
+        self.world_models = {}
         # Last perceived window per sense, for multisensory binding
         # (OPEN-32): (start, end) in host seconds.  Not a memory.
         self.last_sensory = {}
@@ -823,6 +826,30 @@ class MemoryPipeline:
             sum(errors.values()) / float(len(errors)) if errors else 0.0)
         self.last_novelty = max(
             0.0, min(1.0, mean_error * (1.0 - self.last_confidence)))
+        self._observe_world_model(kind, situation, now)
+
+    def _observe_world_model(self, kind, situation, now):
+        """
+        Train the shadow world model on this observation, if it can.
+
+        The model sees only the bot's own descriptor stream and the current
+        context.  It is scored before the update, so its reported error is an
+        online test rather than a fit to the sample it just learned.
+        """
+        if not situation:
+            return
+        try:
+            from core.world_model import OnlineWorldModel
+            model = self.world_models.get(kind)
+            if model is None or model.dim != len(situation):
+                model = OnlineWorldModel(len(situation))
+                self.world_models[kind] = model
+            model.observe(
+                situation, self.context.get(kind), now,
+                hand_errors=self.last_prediction)
+        except Exception:
+            # A model experiment must never take the senses down with it.
+            return
 
     def _segment(self, kind, payload, now, attention=1.0):
         """
@@ -1230,6 +1257,10 @@ class MemoryPipeline:
                 "confidence": round(self.last_confidence, 4),
                 "novelty": round(self.last_novelty, 4),
             },
+            "world_model": {
+                kind: model.stats()
+                for kind, model in self.world_models.items()
+            },
         }
 
     def last_report(self):
@@ -1279,6 +1310,15 @@ class MemoryPipeline:
             self.context_ts = state.get("context_ts", {}) or {}
             self.predictors = state.get("predictors", {}) or {}
             self.prediction_errors = state.get("prediction_errors", {}) or {}
+            self.world_models = {}
+            for kind, model_state in (state.get("world_models", {}) or {}).items():
+                try:
+                    from core.world_model import OnlineWorldModel
+                    model = OnlineWorldModel(int(model_state["dim"]))
+                    if model.load_state(model_state):
+                        self.world_models[str(kind)] = model
+                except Exception:
+                    continue
             # OPEN-12: the rhythm itself survives a restart - a sleeping bot
             # that is switched off is still asleep when it comes back.
             self.asleep = state.get("asleep", self.asleep)
@@ -1367,6 +1407,10 @@ class MemoryPipeline:
             "context_ts": self.context_ts,
             "predictors": self.predictors,
             "prediction_errors": self.prediction_errors,
+            "world_models": {
+                kind: model.state()
+                for kind, model in self.world_models.items()
+            },
             "sleep_reports": self.sleep_reports,
             "last_updated": datetime.now().isoformat(),
         }

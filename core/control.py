@@ -543,6 +543,16 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span12">
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 12h3M14 12h3M12 8v3M12 13v3"/></svg><span data-i18n="wm">world model</span></h2>
+    <table id="wmTable">
+      <tr><th data-i18n="wm.sense">sense</th><th data-i18n="wm.horizon">horizon</th>
+          <th data-i18n="wm.learned">learned error</th><th data-i18n="wm.hand">hand error</th>
+          <th data-i18n="wm.samples">samples</th><th data-i18n="wm.better">better?</th></tr>
+    </table>
+    <div class="muted" id="wmNote" data-i18n="wm.shadow">shadow mode: predicts and learns, does not steer yet</div>
+  </div>
+
+  <div class="card span12">
     <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2Z"/></svg><span data-i18n="sleep">sleep ledger</span></h2>
     <table id="sleepTable">
       <tr><th data-i18n="voice.when">started</th><th data-i18n="sleep.reason">reason</th>
@@ -695,6 +705,11 @@ const I18N = {
     "why.startle": "刚才那下太快了", "why.tired": "累了",
     "why.bored": "没什么可看的",
     "trends": "趋势", "diag": "诊断",
+    "wm": "世界模型", "wm.sense": "感官", "wm.horizon": "预测跨度",
+    "wm.learned": "学习误差", "wm.hand": "手工误差",
+    "wm.samples": "样本", "wm.better": "更好？",
+    "wm.shadow": "影子模式：只预测/学习，不接管行为",
+    "wm.yes": "是", "wm.no": "否",
     "mem.recentLoad": "近期负载", "mem.focusLoad": "焦点负载",
     "diag.focus": "注意焦点（视 / 听）",
     "diag.gain": "视力 / 听力",
@@ -776,6 +791,11 @@ const I18N = {
     "why.startle": "something moved faster than expected",
     "why.tired": "spent", "why.bored": "nothing worth looking at",
     "trends": "trends", "diag": "diagnostics",
+    "wm": "world model", "wm.sense": "sense", "wm.horizon": "horizon",
+    "wm.learned": "learned error", "wm.hand": "hand error",
+    "wm.samples": "samples", "wm.better": "better?",
+    "wm.shadow": "shadow mode: predicts and learns, does not steer yet",
+    "wm.yes": "yes", "wm.no": "no",
     "mem.recentLoad": "recent load", "mem.focusLoad": "focus load",
     "diag.focus": "attention focus (sight / sound)",
     "diag.gain": "acuity / sensitivity",
@@ -1177,6 +1197,29 @@ function fill(j) {
   $("keyConf").textContent = (soundNow.mode_confidence ?? 0).toFixed(2);
   $("buildInfo").textContent =
     "v" + (j.schema_version ?? "?") + " · " + (j.boot_id ?? "—");
+
+  const wm = j.world_model || {};
+  const wmTable = $("wmTable");
+  while (wmTable.rows.length > 1) wmTable.deleteRow(1);
+  Object.keys(wm).sort().forEach(kind => {
+    const model = (wm[kind] || {}).model || {};
+    Object.keys(model).sort((a, b) => Number(a) - Number(b)).forEach(h => {
+      const m = model[h] || {};
+      const row = wmTable.insertRow();
+      [
+        kind,
+        h + " s",
+        m.learned === null || m.learned === undefined
+          ? "—" : Number(m.learned).toFixed(4),
+        m.hand === null || m.hand === undefined
+          ? "—" : Number(m.hand).toFixed(4),
+        m.samples ?? 0,
+        m.samples ? (m.better ? t("wm.yes") : t("wm.no")) : "—",
+      ].forEach(value => {
+        row.insertCell().textContent = value;
+      });
+    });
+  });
 
   const table = $("sleepTable");
   while (table.rows.length > 1) table.deleteRow(1);

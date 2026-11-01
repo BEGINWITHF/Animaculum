@@ -351,6 +351,29 @@ MULTISENSORY_COMMON_CAUSE_PRIOR = 0.5
 
 
 # ---------------------------------------------------------------------------
+# A learned world model, trained only on the bot's own stream - OPEN-38
+# ---------------------------------------------------------------------------
+# The hand-built predictor in `_predict` uses one model + velocity per horizon.
+# This is the first learned alternative: a small linear map from the situation
+# at t-h (plus its context) to the situation at t, updated online.  It is a
+# shadow model first: it predicts and reports its error, but does not change
+# behaviour until it beats the hand-built predictor on held-out online errors.
+#
+# SOURCE: Sutton (1988), "Learning to predict by the methods of temporal
+#         differences", Machine Learning 3:9-44, doi:10.1007/bf00115009 -
+#         prediction can be learned from the stream itself, without labels.
+# SOURCE: Rao & Ballard (1999), doi:10.1038/4580 - prediction error is the
+#         teaching signal for a predictive model.
+#
+# # ASSUMPTION: the learning rate and history length.  No paper gives an
+#             online step size for a 19-number descriptor; these are a
+#             baseline, not a measurement.
+WORLD_MODEL_LEARNING_RATE = 0.05
+WORLD_MODEL_HISTORY_S = 12.0
+WORLD_MODEL_ERROR_WINDOW = 120
+
+
+# ---------------------------------------------------------------------------
 # What even counts as an observation - the filters before the gate
 # ---------------------------------------------------------------------------
 

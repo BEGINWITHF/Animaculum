@@ -49,6 +49,10 @@ running for real, long enough for the data to mean anything.
   six live monochrome line charts (body, affect, prediction, prediction error,
   memory load, host load) plus a diagnostics block for attention, sensory
   gains, clock corrections, ledgers and build identity.
+- **A world model of its own** (`OPEN-38`) — a zero-initialised linear
+  predictor per sense and horizon, trained online only on its own descriptor
+  stream; it runs in shadow mode beside the hand-built predictor, and the
+  panel shows both errors until it earns the right to steer.
 - **Event segmentation** by a 30-second window plus a content shock
   (`OPEN-16`).
 - **Sleep** with selective transfer, real forgetting across all five stores,

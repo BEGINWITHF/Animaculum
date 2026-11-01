@@ -252,6 +252,29 @@ def test_every_live_parameter_has_a_slider(panel):
         assert 'data-name="%s"' % name in page
 
 
+def test_every_knob_has_an_info_button_with_a_tip_in_both_languages(panel):
+    """
+    2026-11-01, the author: an info button beside every parameter, showing
+    the detail on hover.  A missing tip key silently shows the raw key, so
+    both languages are checked here.
+    """
+    import re
+
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+
+    names = re.findall(r'class="knob" data-name="([a-z_]+)"', page)
+    assert len(names) == 11
+    for name in names:
+        assert 'data-i18n-tip="tip.%s"' % name in page, name
+        assert page.count('"tip.%s":' % name) == 2, name
+    assert page.count('class="info"') == len(names)
+    assert 'id="tipbox"' in page
+    for fn in ("function showTip", "function hideTip", "function tipElement"):
+        assert fn in page
+
+
 def test_the_panel_has_trend_charts_and_diagnostics(panel):
     """Every numeric read-out that is not a bar still has a visible place."""
     base, _ = panel

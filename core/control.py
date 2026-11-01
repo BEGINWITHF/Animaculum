@@ -356,6 +356,25 @@ pre {
 }
 .kval { width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
 .kunit { width: 24px; color: var(--dim2); font-size: 11px; }
+/* One info button per knob.  The tooltip is a single fixed element, because
+   the cards clip their own overflow and a CSS ::after would be cut off. */
+.info {
+  flex: none; width: 15px; height: 15px; padding: 0; margin-left: -4px;
+  border: 1px solid var(--line2); border-radius: 50%;
+  background: transparent; color: var(--dim2);
+  font: 10px/13px ui-monospace, SFMono-Regular, Consolas, monospace;
+  text-align: center; cursor: help;
+}
+.info:hover, .info:focus {
+  color: var(--ink); border-color: var(--ink); outline: none;
+}
+.tipbox {
+  position: fixed; z-index: 60; display: none; max-width: 280px;
+  padding: 8px 10px; background: var(--bg); color: var(--ink);
+  border: 1px solid var(--ink); font-size: 12px; line-height: 1.45;
+  pointer-events: none; white-space: normal;
+}
+.tipbox.on { display: block; }
 .device-line {
   display: flex; align-items: center; gap: 8px;
   margin-top: 10px; color: var(--dim2); font-size: 11px;
@@ -578,46 +597,57 @@ body.awake .ico-trace {
     <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg><span data-i18n="knobs">knobs - live</span></h2>
     <div class="knobs">
       <div class="knobrow"><span class="kname" data-i18n="knob.interval">capture interval</span>
+        <button class="info" type="button" aria-label="?" data-i18n-tip="tip.capture_interval_ms">i</button>
         <input class="knob" data-name="capture_interval_ms" type="range"
                min="100" max="10000" step="50" value="250">
         <span class="kval" id="v_capture_interval_ms">—</span><span class="kunit">ms</span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.audio">audio idle</span>
+        <button class="info" type="button" aria-label="?" data-i18n-tip="tip.audio_idle_ms">i</button>
         <input class="knob" data-name="audio_idle_ms" type="range"
                min="0" max="20000" step="250" value="2000">
         <span class="kval" id="v_audio_idle_ms">—</span><span class="kunit">ms</span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.frame">frame height</span>
+        <button class="info" type="button" aria-label="?" data-i18n-tip="tip.frame_height">i</button>
         <input class="knob" data-name="frame_height" type="range"
                min="240" max="1080" step="20" value="720">
         <span class="kval" id="v_frame_height">—</span><span class="kunit">px</span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.salience">min salience</span>
+        <button class="info" type="button" aria-label="?" data-i18n-tip="tip.min_salience">i</button>
         <input class="knob" data-name="min_salience" type="range"
                min="0.05" max="0.9" step="0.01">
         <span class="kval" id="v_min_salience">—</span><span class="kunit"></span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.replay">replay salience</span>
+        <button class="info" type="button" aria-label="?" data-i18n-tip="tip.replay_salience">i</button>
         <input class="knob" data-name="replay_salience" type="range"
                min="0.30" max="0.95" step="0.01">
         <span class="kval" id="v_replay_salience">—</span><span class="kunit"></span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.startle">startle salience</span>
+        <button class="info" type="button" aria-label="?" data-i18n-tip="tip.startle_salience">i</button>
         <input class="knob" data-name="startle_salience" type="range"
                min="0.50" max="1.00" step="0.01">
         <span class="kval" id="v_startle_salience">—</span><span class="kunit"></span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.fatigue">fatigue gate</span>
+        <button class="info" type="button" aria-label="?" data-i18n-tip="tip.fatigue_gate">i</button>
         <input class="knob" data-name="fatigue_gate" type="range"
                min="0" max="0.6" step="0.01">
         <span class="kval" id="v_fatigue_gate">—</span><span class="kunit"></span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.boredom">boredom gate</span>
+        <button class="info" type="button" aria-label="?" data-i18n-tip="tip.boredom_gate">i</button>
         <input class="knob" data-name="boredom_gate" type="range"
                min="0" max="0.40" step="0.01">
         <span class="kval" id="v_boredom_gate">—</span><span class="kunit"></span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.tired">tired at</span>
+        <button class="info" type="button" aria-label="?" data-i18n-tip="tip.voice_fatigue">i</button>
         <input class="knob" data-name="voice_fatigue" type="range"
                min="0.1" max="0.9" step="0.01">
         <span class="kval" id="v_voice_fatigue">—</span><span class="kunit"></span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.bored">bored at</span>
+        <button class="info" type="button" aria-label="?" data-i18n-tip="tip.voice_boredom">i</button>
         <input class="knob" data-name="voice_boredom" type="range"
                min="0.10" max="0.99" step="0.01">
         <span class="kval" id="v_voice_boredom">—</span><span class="kunit"></span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.recent">recent capacity</span>
+        <button class="info" type="button" aria-label="?" data-i18n-tip="tip.recent_capacity">i</button>
         <input class="knob" data-name="recent_capacity" type="range"
                min="10" max="200" step="5">
         <span class="kval" id="v_recent_capacity">—</span><span class="kunit"></span></div>
@@ -762,6 +792,17 @@ const I18N = {
     "knob.fatigue": "疲劳影响", "knob.boredom": "无聊影响",
     "knob.tired": "何时叫累", "knob.bored": "何时叫无聊",
     "knob.recent": "近期容量",
+    "tip.capture_interval_ms": "手机每次取帧之间等多久（毫秒）。100–10000；调小更连续、更费流量，手机下一次取配置时生效。",
+    "tip.audio_idle_ms": "手机每次上传音频后额外歇多久（毫秒）。0–20000；调大省流量，但声音会断成一段一段。",
+    "tip.frame_height": "上传前把画面缩到多少像素高。240–1080；调大看得更细、更费流量，需要重启手机端。",
+    "tip.min_salience": "记忆门槛：显著度低于它的观察不会留下。0.05–0.90，默认 0.25；调低=更愿意记住，调高=更挑剔。",
+    "tip.replay_salience": "睡眠回放的门槛：显著度达到它的记忆才会被重放、巩固。0.30–0.95，默认 0.60。",
+    "tip.startle_salience": "睡着时，显著度达到它的观察会把它惊醒，而不是被安静地丢掉。0.50–1.00，默认 0.80。",
+    "tip.fatigue_gate": "疲劳到满值时把记忆门槛抬高多少。0–0.60，默认 0.052（由 4343 条真实决策拟合）。",
+    "tip.boredom_gate": "无聊到满值时把记忆门槛压低多少。0–0.40，默认 0.10；越无聊越愿意接受新鲜事。",
+    "tip.voice_fatigue": "疲劳到多少它开始说“累”。0.10–0.90，默认 0.45。",
+    "tip.voice_boredom": "无聊到多少它开始说“无聊”。0.10–0.99，默认 0.80。",
+    "tip.recent_capacity": "意识焦点下面那一层能留多少条。10–200，默认 65；满了就挤掉最旧的。",
     "knobs.hint": "主机参数下一次观测即生效；设备参数会转发给手机，下次轮询生效（分辨率需重新 Start）。",
     "host": "主机", "host.cpu": "CPU", "host.proc": "本进程",
     "host.mem": "内存", "host.disk": "磁盘", "host.cores": "核数 ",
@@ -862,6 +903,17 @@ const I18N = {
     "knob.fatigue": "fatigue gate", "knob.boredom": "boredom gate",
     "knob.tired": "tired at", "knob.bored": "bored at",
     "knob.recent": "recent capacity",
+    "tip.capture_interval_ms": "How long the phone waits between frames, in ms. 100-10000; smaller is smoother and costs more traffic. Applies when the phone next takes its config.",
+    "tip.audio_idle_ms": "How long the phone rests after each audio upload, in ms. 0-20000; larger saves traffic but breaks the sound into pieces.",
+    "tip.frame_height": "The height a frame is scaled to before upload, in px. 240-1080; larger sees more detail and costs more traffic. The phone needs a restart.",
+    "tip.min_salience": "The memory gate: an observation below this salience is not kept. 0.05-0.90, default 0.25. Lower = remembers more, higher = pickier.",
+    "tip.replay_salience": "The replay gate at sleep: only entries at or above this salience are replayed and consolidated. 0.30-0.95, default 0.60.",
+    "tip.startle_salience": "While asleep, an observation at or above this salience wakes it instead of being quietly dropped. 0.50-1.00, default 0.80.",
+    "tip.fatigue_gate": "How much full fatigue raises the memory gate. 0-0.60, default 0.052 (fitted on 4,343 real decisions).",
+    "tip.boredom_gate": "How much full boredom lowers the memory gate. 0-0.40, default 0.10; the more bored, the more it accepts.",
+    "tip.voice_fatigue": "The fatigue level at which it starts saying it is tired. 0.10-0.90, default 0.45.",
+    "tip.voice_boredom": "The boredom level at which it starts saying it is bored. 0.10-0.99, default 0.80.",
+    "tip.recent_capacity": "How many entries the layer below the focus can hold. 10-200, default 65; when full, the oldest is pushed out.",
     "knobs.hint": "host knobs apply on the next observation; device knobs are forwarded to the phone and apply on its next poll (frame size needs a restart).",
     "host": "host", "host.cpu": "cpu", "host.proc": "this process",
     "host.mem": "memory", "host.disk": "disk", "host.cores": "cores ",
@@ -914,6 +966,11 @@ function applyLang() {
   document.querySelectorAll("[data-i18n-ph]").forEach(el => {
     el.placeholder = t(el.dataset.i18nPh);
   });
+  document.querySelectorAll("[data-i18n-tip]").forEach(el => {
+    el.dataset.tip = t(el.dataset.i18nTip);
+  });
+  const tip = document.getElementById("tipbox");
+  if (tip) tip.classList.remove("on");
   $("langBtn").textContent = lang === "zh" ? "EN" : "中文";
   document.documentElement.lang = lang === "zh" ? "zh" : "en";
 }
@@ -1430,6 +1487,56 @@ document.querySelectorAll(".knob").forEach(el => {
   el.addEventListener("change", () => setParam(name, el.value));
 });
 
+// -- knob help ---------------------------------------------------------
+// One fixed tooltip for every "i": the cards clip their overflow, so a CSS
+// ::after would be cut off at the card edge.  Hover and keyboard focus both
+// open it; a click keeps it open on touch screens.
+// The element itself sits after this script, so look it up when needed
+// rather than at parse time.
+function tipElement() { return document.getElementById("tipbox"); }
+let tipOwner = null;
+
+function showTip(owner) {
+  const tipbox = tipElement();
+  if (!tipbox || !owner.dataset.tip) return;
+  tipOwner = owner;
+  tipbox.textContent = owner.dataset.tip;
+  tipbox.classList.add("on");
+  const at = owner.getBoundingClientRect();
+  const width = tipbox.offsetWidth;
+  const height = tipbox.offsetHeight;
+  let left = at.left;
+  let top = at.bottom + 6;
+  if (left + width > window.innerWidth - 8) {
+    left = window.innerWidth - width - 8;
+  }
+  if (top + height > window.innerHeight - 8) {
+    top = at.top - height - 6;
+  }
+  tipbox.style.left = Math.max(8, left) + "px";
+  tipbox.style.top = Math.max(8, top) + "px";
+}
+
+function hideTip() {
+  const tipbox = tipElement();
+  if (tipbox) tipbox.classList.remove("on");
+  tipOwner = null;
+}
+
+document.querySelectorAll(".info").forEach(owner => {
+  owner.addEventListener("mouseenter", () => showTip(owner));
+  owner.addEventListener("focus", () => showTip(owner));
+  owner.addEventListener("mouseleave", hideTip);
+  owner.addEventListener("blur", hideTip);
+  owner.addEventListener("click", event => {
+    event.preventDefault();
+    if (tipOwner === owner) hideTip();
+    else showTip(owner);
+  });
+});
+window.addEventListener("scroll", hideTip, true);
+window.addEventListener("resize", hideTip);
+
 async function act(path, label) {
   try {
     const r = await fetch(path, { method: "POST",
@@ -1749,6 +1856,7 @@ if (!token() && localStorage.getItem(KEY)) note(t("token.cleaned"));
 tick();
 setInterval(tick, 2000);
 </script>
+<div class="tipbox" id="tipbox"></div>
 </body>
 </html>
 """

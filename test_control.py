@@ -170,7 +170,8 @@ def test_the_page_has_the_learning_readouts(panel):
     base, _ = panel
     _, body = request(base + "/")
     page = body.decode("utf-8")
-    for element in ("wordUnits", "wordPairs", "keyV", "streams",
+    for element in ("wordUnits", "wordPairs", "auditions", "feedback",
+                    "keyV", "streams",
                     "senseLoad", "predConf", "predNovelty"):
         assert 'id="%s"' % element in page
 

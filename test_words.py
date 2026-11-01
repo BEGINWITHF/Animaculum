@@ -509,3 +509,14 @@ def test_stats_report_what_it_heard():
     assert stats["units"] == 1
     assert stats["associations"] >= 1
     assert stats["auditions"] == 1
+    assert stats["feedback"] == 0
+
+
+def test_stats_count_hearing_my_own_voice():
+    """The panel shows self-feedback, so stats() has to carry it (2026-11-01)."""
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.expect_self(500, 1500, now=0.0)
+    words.observe(vowel(520, 1560), RATE, "cup", now=1.0)
+
+    assert words.stats()["feedback"] == 1

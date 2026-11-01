@@ -484,6 +484,8 @@ body.awake .ico-trace {
           <th data-i18n="learn.uplink">uplink received / rejected</th><td id="uplink">—</td></tr>
       <tr><th data-i18n="learn.words">word units</th><td id="wordUnits">—</td>
           <th data-i18n="learn.pairs">word links</th><td id="wordPairs">—</td></tr>
+      <tr><th data-i18n="learn.auditions">auditions</th><td id="auditions">—</td>
+          <th data-i18n="learn.feedback">self-feedback</th><td id="feedback">—</td></tr>
       <tr><th data-i18n="learn.key">key</th><td id="keyV">—</td>
           <th data-i18n="learn.streams">streams, this act</th><td id="streams">—</td></tr>
       <tr><th data-i18n="learn.awareness">awareness</th><td id="awareness">—</td>
@@ -736,6 +738,7 @@ const I18N = {
     "learn": "学习与感官", "learn.cats": "见过的类别", "learn.patterns": "模式",
     "learn.sounds": "声音类别", "learn.uplink": "上行 收到 / 拒绝",
     "learn.words": "词单元", "learn.pairs": "词配对",
+    "learn.auditions": "试听次数", "learn.feedback": "自听回灌",
     "learn.key": "调性", "learn.streams": "本次声流",
     "mode.major": "大调", "mode.minor": "小调",
     "learn.awareness": "警觉", "learn.load": "感官负荷",
@@ -833,6 +836,7 @@ const I18N = {
     "learn.patterns": "patterns", "learn.sounds": "sound categories",
     "learn.uplink": "uplink received / rejected",
     "learn.words": "word units", "learn.pairs": "word links",
+    "learn.auditions": "auditions", "learn.feedback": "self-feedback",
     "learn.key": "key", "learn.streams": "streams, this act",
     "mode.major": "major", "mode.minor": "minor",
     "learn.awareness": "awareness", "learn.load": "sensory load",
@@ -1161,6 +1165,8 @@ function fill(j) {
   $("sounds").textContent = j.senses?.hearing?.sound_categories ?? "—";
   $("wordUnits").textContent = j.words?.units ?? "—";
   $("wordPairs").textContent = j.words?.associations ?? "—";
+  $("auditions").textContent = j.words?.auditions ?? "—";
+  $("feedback").textContent = j.words?.feedback ?? "—";
   const hearing = j.senses?.hearing || {};
   $("keyV").textContent = (hearing.mode && hearing.key)
     ? t("mode." + hearing.mode) + " " + hearing.key

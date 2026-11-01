@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.control import (     # noqa: E402
     STOP_PATH,
     STATUS_PATH,
+    VOICE_PATH,
     WAKE_PATH,
     ControlServer,
 )
@@ -212,8 +213,33 @@ def test_the_panel_has_trend_charts_and_diagnostics(panel):
                     "focusPair", "senseGain", "predErrors", "clockAdjust",
                     "deviceStale", "sightStats", "hearStats", "buildInfo",
                     "wakeCounts", "senseFlags", "keyConf", "wmTable",
-                    "wmNote"):
+                    "wmNote", "voiceBtn", "voiceNote"):
         assert 'id="%s"' % element in page
+
+
+def test_the_panel_can_take_a_voice_command():
+    """The panel can be the mouth when no phone is connected (2026-11-01)."""
+    calls = []
+
+    def take():
+        calls.append(1)
+        return [{"cmd": "say", "f1": 500, "f2": 1500, "ms": 250}]
+
+    server = ControlServer(lambda: {}, lambda: {}, lambda: {},
+                           take=take, bind="127.0.0.1", port=0, token=TOKEN)
+    host, port = server.start()
+    base = "http://127.0.0.1:%d" % port
+    try:
+        code, body = request(base + VOICE_PATH, token=TOKEN)
+        assert code == 200
+        payload = json.loads(body.decode("utf-8"))
+        assert payload["commands"][0]["cmd"] == "say"
+        assert calls == [1]
+
+        code, _ = request(base + VOICE_PATH)
+        assert code == 401
+    finally:
+        server.stop()
 
 
 def test_an_empty_token_would_open_the_panel():

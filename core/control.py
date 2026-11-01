@@ -68,7 +68,9 @@ WAKE_PATH = "/api/wake"
 STOP_PATH = "/api/stop"
 RESTART_PATH = "/api/restart"
 AUDIO_PATH = "/api/audio"
+SELF_AUDIO_PATH = "/api/audio/self"
 PARAMS_PATH = "/api/params"
+VOICE_PATH = "/api/voice"
 
 # The panel's microphone is sent as one request.  64 KB of s16 mono at
 # 44.1 kHz is ~0.74 s; the panel flushes every ~0.5 s, so this is a ceiling
@@ -642,6 +644,10 @@ body.awake .ico-trace {
       <div class="bar" style="flex:1;min-width:180px"><i id="micLevel"></i></div>
       <span class="muted" id="micNote">—</span>
     </div>
+    <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px">
+      <button id="voiceBtn" onclick="toggleVoiceLoop()" data-i18n="voice.loop.start">Start voice loop</button>
+      <span class="muted" id="voiceNote" data-i18n="voice.loop.off">—</span>
+    </div>
     <div class="muted" style="margin-top:8px" data-i18n="mic.hint">
       The panel's microphone feeds the same ear as the phone: room tone is
       heard like everything else, and the memory gate decides what is kept.
@@ -757,6 +763,14 @@ const I18N = {
     "mic.kept": "这一秒被记住了", "mic.silence": "安静，没到门槛",
     "mic.dull": "收到了，但没值得记的", "mic.failed": "发送失败：",
     "mic.hint": "面板的麦克风接进同一只耳朵：底噪也照样被听见，是否留下由记忆闸门决定，每秒一段。",
+    "voice.loop.start": "开始语音闭环", "voice.loop.stop": "停止语音闭环",
+    "voice.loop.on": "面板麦克风当耳朵，扬声器当嘴",
+    "voice.loop.off": "语音闭环已停止",
+    "voice.loop.noMic": "麦克风没有打开",
+    "voice.loop.loopback": "没有麦克风：软件回环，把合成音直接送回主机",
+    "voice.loop.self": "主机认出了自己的声音",
+    "voice.loop.sent": "回环已发送，但主机未认成自己",
+    "voice.loop.fail": "语音闭环失败：",
     "actions": "操作", "btn.wake": "唤醒", "btn.restart": "重启", "btn.stop": "停止",
     "raw": "原始状态", "token.ph": "控制令牌",
     "token.save": "记住",
@@ -845,6 +859,14 @@ const I18N = {
     "mic.kept": "that second was kept", "mic.silence": "quiet, below the floor",
     "mic.dull": "heard, nothing worth keeping", "mic.failed": "send failed: ",
     "mic.hint": "The panel's microphone feeds the same ear as the phone: room tone is heard like everything else, and the memory gate decides what is kept. One second of sound per request.",
+    "voice.loop.start": "Start voice loop", "voice.loop.stop": "Stop voice loop",
+    "voice.loop.on": "panel microphone as ear, speaker as mouth",
+    "voice.loop.off": "voice loop stopped",
+    "voice.loop.noMic": "microphone did not open",
+    "voice.loop.loopback": "no microphone: software loopback, synthesized sound sent straight back",
+    "voice.loop.self": "the host recognised its own voice",
+    "voice.loop.sent": "loopback sent, but the host did not recognise it as its own",
+    "voice.loop.fail": "voice loop failed: ",
     "actions": "actions", "btn.wake": "Wake", "btn.restart": "Restart", "btn.stop": "Stop",
     "raw": "raw status", "token.ph": "control token",
     "token.save": "Remember",
@@ -1372,6 +1394,7 @@ function shutdown() {
 }
 
 const mic = { stream: null, ctx: null, node: null, buffer: [], length: 0, rate: 44100 };
+const voiceLoop = { timer: null, ctx: null, busy: false, loopback: false };
 
 async function toggleMic() {
   if (mic.stream) { stopMic(); return; }
@@ -1451,6 +1474,168 @@ async function flushMic() {
   }
 }
 
+function waitMs(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function playTone(hz, ms) {
+  return new Promise(resolve => {
+    const ctx = voiceLoop.ctx;
+    if (!ctx || hz <= 0 || ms <= 0) { setTimeout(resolve, Math.max(0, ms)); return; }
+    const now = ctx.currentTime;
+    const end = now + ms / 1000;
+    const fade = Math.min(0.01, ms / 4000);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = hz;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.25, now + fade);
+    gain.gain.setValueAtTime(0.25, Math.max(now + fade, end - fade));
+    gain.gain.linearRampToValueAtTime(0, end);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(end + 0.02);
+    setTimeout(resolve, ms);
+  });
+}
+
+function resonate(input, rate, hz, bandwidth) {
+  const r = Math.exp(-Math.PI * bandwidth / rate);
+  const theta = 2.0 * Math.PI * hz / rate;
+  const a1 = 2.0 * r * Math.cos(theta);
+  const a2 = -r * r;
+  const out = new Float64Array(input.length);
+  for (let n = 0; n < input.length; n++) {
+    const previous = n > 0 ? out[n - 1] : 0;
+    const before = n > 1 ? out[n - 2] : 0;
+    out[n] = input[n] + a1 * previous + a2 * before;
+  }
+  return out;
+}
+
+function makeVowelPcm(f1, f2, ms) {
+  const rate = 44100;
+  const count = Math.max(1, Math.floor(rate * ms / 1000));
+  const source = new Float64Array(count);
+  const period = Math.max(1, Math.floor(rate / 120.0));
+  for (let i = 0; i < count; i += period) source[i] = 1.0;
+  const shaped = resonate(resonate(source, rate, f1, 90.0),
+                          rate, f2, 110.0);
+  let peak = 0.0;
+  for (const value of shaped) peak = Math.max(peak, Math.abs(value));
+  const pcm = new Int16Array(count);
+  if (peak <= 0) return pcm;
+  const fade = Math.min(count / 4, Math.floor(rate / 100));
+  for (let i = 0; i < count; i++) {
+    let envelope = 1.0;
+    if (i < fade) envelope = i / fade;
+    else if (i > count - fade) envelope = (count - i) / fade;
+    const value = shaped[i] / peak * 9000.0 * 0.8 * envelope;
+    pcm[i] = Math.max(-32768, Math.min(32767, Math.round(value)));
+  }
+  return pcm;
+}
+
+function playPcm(pcm, ms) {
+  return new Promise(resolve => {
+    const ctx = voiceLoop.ctx;
+    if (!ctx || !pcm.length) { setTimeout(resolve, Math.max(0, ms)); return; }
+    const buffer = ctx.createBuffer(1, pcm.length, 44100);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) data[i] = pcm[i] / 32768.0;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start();
+    setTimeout(resolve, ms);
+  });
+}
+
+async function sendLoopback(pcm) {
+  const r = await fetch("/api/audio/self", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token(),
+               "Content-Type": "audio/pcm",
+               "X-Sample-Rate": "44100" },
+    body: pcm.buffer,
+  });
+  const answer = await r.json();
+  if (answer.self) {
+    $("voiceNote").textContent = t("voice.loop.self");
+  } else {
+    const heard = (answer.heard_f1 ?? "—") + "/" + (answer.heard_f2 ?? "—");
+    const expected = (answer.expected_f1 ?? "—") + "/" +
+                     (answer.expected_f2 ?? "—");
+    $("voiceNote").textContent = t("voice.loop.sent") +
+      " (" + heard + " vs " + expected + ")";
+  }
+}
+
+async function playVoice(command) {
+  if (command.cmd === "say") {
+    const f1 = Number(command.f1) || 0;
+    const f2 = Number(command.f2) || 0;
+    const ms = Number(command.ms) || 250;
+    const pcm = makeVowelPcm(f1, f2, ms);
+    await playPcm(pcm, ms);
+    if (voiceLoop.loopback) await sendLoopback(pcm);
+    return;
+  }
+  if (command.cmd === "tone") {
+    for (const note of command.notes || []) {
+      const hz = Number(note[0]) || 0;
+      const ms = Number(note[1]) || 0;
+      if (hz > 0) await playTone(hz, ms);
+      else await waitMs(ms);
+    }
+  }
+}
+
+async function pollVoice() {
+  if (voiceLoop.busy || !token()) return;
+  try {
+    const r = await fetch("/api/voice", {
+      headers: { Authorization: "Bearer " + token() },
+    });
+    if (!r.ok) return;
+    const j = await r.json();
+    const commands = (j.commands || []).filter(
+      c => c.cmd === "say" || c.cmd === "tone");
+    if (!commands.length) return;
+    voiceLoop.busy = true;
+    for (const command of commands) await playVoice(command);
+  } catch (e) {
+    $("voiceNote").textContent = t("voice.loop.fail") + e;
+  } finally {
+    voiceLoop.busy = false;
+  }
+}
+
+async function toggleVoiceLoop() {
+  if (voiceLoop.timer) {
+    clearInterval(voiceLoop.timer);
+    voiceLoop.timer = null;
+    $("voiceBtn").textContent = t("voice.loop.start");
+    $("voiceNote").textContent = t("voice.loop.off");
+    return;
+  }
+  if (!token()) { $("voiceNote").textContent = t("needtoken"); return; }
+  if (!mic.stream) await toggleMic();
+  voiceLoop.loopback = !mic.stream;
+  if (voiceLoop.loopback) {
+    $("voiceNote").textContent = t("voice.loop.loopback");
+  } else {
+    $("voiceNote").textContent = t("voice.loop.on");
+  }
+  voiceLoop.ctx = voiceLoop.ctx ||
+    new (window.AudioContext || window.webkitAudioContext)();
+  if (voiceLoop.ctx.state === "suspended") await voiceLoop.ctx.resume();
+  $("voiceBtn").textContent = t("voice.loop.stop");
+  voiceLoop.timer = setInterval(pollVoice, 2000);
+  pollVoice();
+}
+
 applyLang();
 $("token").value = token();
 tick();
@@ -1519,6 +1704,18 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.server.control_status())
             except Exception as exc:        # noqa: BLE001 - a panel must not crash the bot
                 return self._send(500, {"ok": False, "error": str(exc)})
+        if path == VOICE_PATH:
+            if not self._bearer_ok():
+                return self._send(
+                    401, {"ok": False, "error": "unauthorised"},
+                    "application/json")
+            take = getattr(self.server, "control_take", None)
+            if not callable(take):
+                return self._send(404, {"ok": False, "error": "no voice"})
+            try:
+                return self._send(200, {"ok": True, "commands": take()})
+            except Exception as exc:        # noqa: BLE001
+                return self._send(500, {"ok": False, "error": str(exc)})
         if path == TEAM_LOGO:
             try:
                 with open(os.path.join(ASSET_ROOT, "team-daydream.png"),
@@ -1540,13 +1737,13 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         if path not in (WAKE_PATH, STOP_PATH, PARAMS_PATH, RESTART_PATH,
-                        AUDIO_PATH):
+                        AUDIO_PATH, SELF_AUDIO_PATH):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._bearer_ok():
             return self._send(401, {"ok": False, "error": "unauthorised"})
 
         length = int(self.headers.get("Content-Length") or 0)
-        if path == AUDIO_PATH and length > AUDIO_MAX_BYTES:
+        if path in (AUDIO_PATH, SELF_AUDIO_PATH) and length > AUDIO_MAX_BYTES:
             # Refuse instead of truncating: a client that sends two seconds
             # must not be told the whole thing was heard.
             self.close_connection = True
@@ -1585,6 +1782,25 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"ok": False, "error": "odd byte count"})
                 return self._send(200, self.server.control_audio(body, rate))
 
+            if path == SELF_AUDIO_PATH:
+                # Software loopback for the panel mouth: no microphone, no
+                # room.  It exists so self-hearing can be tested without a
+                # phone; it is not a sense organ and does not write memory.
+                if self.server.control_self_audio is None:
+                    return self._send(404, {"ok": False,
+                                            "error": "no self audio"})
+                try:
+                    rate = int(self.headers.get("X-Sample-Rate") or 44100)
+                except ValueError:
+                    rate = 44100
+                if not body:
+                    return self._send(400, {"ok": False, "error": "empty body"})
+                if len(body) % 2:
+                    return self._send(400, {"ok": False,
+                                            "error": "odd byte count"})
+                return self._send(200, self.server.control_self_audio(
+                    body, rate))
+
             # CAP-10: the operator changes a parameter while it runs.
             if self.server.control_params is None:
                 return self._send(404, {"ok": False, "error": "no parameters"})
@@ -1617,7 +1833,7 @@ class ControlServer:
     """
 
     def __init__(self, status, wake, stop, params=None, restart=None,
-                 audio=None, bind="0.0.0.0",
+                 audio=None, self_audio=None, take=None, bind="0.0.0.0",
                  port=8766, token=""):
         for name, fn in (("status", status), ("wake", wake), ("stop", stop)):
             if not callable(fn):
@@ -1634,6 +1850,8 @@ class ControlServer:
         self._params = params
         self._restart = restart or stop
         self._audio = audio
+        self._self_audio = self_audio
+        self._take = take
         self.bind = str(bind)
         self.port = int(port)
         self.token = str(token)
@@ -1663,6 +1881,8 @@ class ControlServer:
         httpd.control_stop = self._stop_after_response
         httpd.control_restart = self._restart_after_response
         httpd.control_audio = self._audio
+        httpd.control_self_audio = self._self_audio
+        httpd.control_take = self._take
         self._httpd = httpd
         self._thread = threading.Thread(
             target=lambda: httpd.serve_forever(poll_interval=0.05),

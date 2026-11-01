@@ -53,6 +53,10 @@ running for real, long enough for the data to mean anything.
   predictor per sense and horizon, trained online only on its own descriptor
   stream; it runs in shadow mode beside the hand-built predictor, and the
   panel shows both errors until it earns the right to steer.
+- **A panel mouth and ear** — the panel can take pending `say` commands and
+  play the learned vowel, then feed the synthesized sound back through the
+  software self-hearing path (`feedback` moves). Without a secure context the
+  microphone is unavailable, so this is explicitly a loopback, not a room.
 - **Event segmentation** by a 30-second window plus a content shock
   (`OPEN-16`).
 - **Sleep** with selective transfer, real forgetting across all five stores,

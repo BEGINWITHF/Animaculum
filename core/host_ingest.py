@@ -284,6 +284,21 @@ class HostIngest:
         sensed = self.senses.hear_samples(samples, rate)
         what = (sensed or {}).get("what") or []
 
+        heard_f1 = heard_f2 = None
+        if what:
+            try:
+                from core import formants
+                heard_f1 = round(formants.hz_from_fraction(
+                    float(what[0][8])), 1)
+                heard_f2 = round(formants.hz_from_fraction(
+                    float(what[0][9])), 1)
+            except (IndexError, TypeError, ValueError):
+                pass
+        expected = getattr(getattr(self.senses, "words", None),
+                           "_expected", None)
+        expected_f1 = round(float(expected[0]), 1) if expected else None
+        expected_f2 = round(float(expected[1]), 1) if expected else None
+
         # CAP-11 stage 3, extended 2026-10-31.  A person recognises their own
         # voice and does not file it as something the world said.  Until now
         # only the word learner made that distinction; the sound still reached
@@ -299,7 +314,10 @@ class HostIngest:
                 # it back.  No body, no memory, no word: my own voice is not
                 # news about the room.
                 self.senses.hearing.undo_last()
-                return {"channel": "sound", "recorded": False, "self": True}
+                return {"channel": "sound", "recorded": False, "self": True,
+                        "heard_f1": heard_f1, "heard_f2": heard_f2,
+                        "expected_f1": expected_f1,
+                        "expected_f2": expected_f2}
 
         # OPEN-24/25: the body answers to *hearing*, not to memory.  A quiet
         # piece that never clears the gate can still move valence and
@@ -339,7 +357,9 @@ class HostIngest:
         if self.learn is not None:
             self.learn(entry, self.senses.hearing.last_induction,
                        surprise=self.pipeline.last_error)
-        return {"channel": "sound", "recorded": entry is not None}
+        return {"channel": "sound", "recorded": entry is not None,
+                "heard_f1": heard_f1, "heard_f2": heard_f2,
+                "expected_f1": expected_f1, "expected_f2": expected_f2}
 
     def _observe_words(self, samples, rate):
         words = getattr(self.senses, "words", None)

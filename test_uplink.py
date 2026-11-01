@@ -870,3 +870,17 @@ def test_a_say_command_arms_the_self_hearing_window_when_taken(server, base):
     assert json.loads(body)["commands"]
     assert seen and seen[0]["cmd"] == "say"
     assert seen[0]["f1"] == 500.0
+
+
+def test_a_panel_mouth_does_not_swallow_a_device_command(server):
+    """
+    2026-11-01: the panel takes commands from the same queue.  Taking a
+    `config` command it cannot play would lose it for the phone.
+    """
+    server.queue_command({"cmd": "config", "set": {"interval_s": 2.0}})
+    server.queue_command({"cmd": "say", "f1": 500.0, "f2": 1500.0, "ms": 250})
+
+    taken = server.take_commands(kinds={"say", "tone"})
+
+    assert [c["cmd"] for c in taken] == ["say"]
+    assert [c["cmd"] for c in server.take_commands()] == ["config"]

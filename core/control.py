@@ -82,6 +82,11 @@ VOICE_PATH = "/api/voice"
 # reported that refusal as "nothing worth keeping".
 AUDIO_MAX_BYTES = 128 * 1024
 
+# How much of an over-limit body is read and thrown away before answering:
+# enough for a normal client to finish writing and read the 413, small enough
+# that a hostile one cannot make the host swallow a stream for free.
+AUDIO_DRAIN_BYTES = 1024 * 1024
+
 DEFAULTS = {
     "bind": "0.0.0.0",
     "port": 8766,
@@ -1334,6 +1339,7 @@ async function tick() {
   try {
     const r = await fetch("/api/status", { headers: { Authorization: "Bearer " + token() } });
     if (r.status === 401) { note(t("refused")); return; }
+    if (!r.ok) { note(t("nohost") + await whyFailed(r)); return; }
     const j = await r.json();
     // A restarted host serves a new page; an open tab keeps the old one until
     // it is reloaded, so the panel would show the previous deploy's name and
@@ -1357,16 +1363,35 @@ async function tick() {
   }
 }
 
+// One place for "the host said no": an HTTP failure must never be rendered
+// as if it were an answer from the bot (2026-11-01, after a 413 was shown
+// as "nothing worth keeping").
+async function whyFailed(response) {
+  let why = response.status;
+  try { why = (await response.json()).error || why; } catch (e) {}
+  return why;
+}
+
 async function setParam(name, value) {
   try {
+    const number = Number(value);
+    if (!isFinite(number)) {
+      $("knobNote").textContent = name + ": " + t("refuse") + value;
+      return;
+    }
     const body = {};
-    body[name] = Number(value);
+    body[name] = number;
     const r = await fetch("/api/params", {
       method: "POST",
       headers: { Authorization: "Bearer " + token(),
                  "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+    if (!r.ok) {
+      $("knobNote").textContent =
+        name + ": " + t("refuse") + await whyFailed(r);
+      return;
+    }
     const answer = await r.json();
     const parts = [];
     if (answer.applied && answer.applied[name] !== undefined)
@@ -1502,12 +1527,11 @@ async function flushMic() {
     if (!r.ok) {
       // A refused request is not a judgement by the gate.  Saying "nothing
       // worth keeping" here hid a 413 for a whole session (2026-11-01).
-      let why = r.status;
-      try { why = (await r.json()).error || why; } catch (e) {}
-      $("micNote").textContent = t("mic.failed") + why;
+      $("micNote").textContent = t("mic.failed") + await whyFailed(r);
       return;
     }
     const answer = await r.json();
+    if (!mic.stream) return;      // stopped while the upload was in flight
     mic.seen += 1;
     if (answer.recorded) mic.kept += 1;
     // The gate's own numbers, so "nothing worth keeping" comes with a reason
@@ -1608,14 +1632,18 @@ function playPcm(pcm, ms) {
   });
 }
 
-async function sendLoopback(pcm) {
+async function sendSelfPcm(pcm) {
   const r = await fetch("/api/audio/self", {
     method: "POST",
     headers: { Authorization: "Bearer " + token(),
                "Content-Type": "audio/pcm",
                "X-Sample-Rate": "44100" },
-    body: pcm.buffer,
+    body: pcm,
   });
+  if (!r.ok) {
+    $("voiceNote").textContent = t("voice.loop.fail") + await whyFailed(r);
+    return false;
+  }
   const answer = await r.json();
   if (answer.self) {
     $("voiceNote").textContent = t("voice.loop.self");
@@ -1625,6 +1653,17 @@ async function sendLoopback(pcm) {
                      (answer.expected_f2 ?? "—");
     $("voiceNote").textContent = t("voice.loop.sent") +
       " (" + heard + " vs " + expected + ")";
+  }
+  return true;
+}
+
+async function sendLoopback(pcm) {
+  // One second per request, so a long vowel can never trip the body cap and
+  // be reported as "sent" when it was refused (2026-11-01).
+  const step = 44100;
+  for (let start = 0; start < pcm.length; start += step) {
+    const piece = pcm.subarray(start, Math.min(pcm.length, start + step));
+    if (!await sendSelfPcm(piece)) return;
   }
 }
 
@@ -1654,7 +1693,19 @@ async function pollVoice() {
     const r = await fetch("/api/voice", {
       headers: { Authorization: "Bearer " + token() },
     });
-    if (!r.ok) return;
+    if (r.status === 401) {
+      // A rejected token must stop the loop, not leave it spinning silently
+      // and looking alive (2026-11-01).
+      clearInterval(voiceLoop.timer);
+      voiceLoop.timer = null;
+      $("voiceBtn").textContent = t("voice.loop.start");
+      $("voiceNote").textContent = t("refused");
+      return;
+    }
+    if (!r.ok) {
+      $("voiceNote").textContent = t("voice.loop.fail") + await whyFailed(r);
+      return;
+    }
     const j = await r.json();
     const commands = (j.commands || []).filter(
       c => c.cmd === "say" || c.cmd === "tone");
@@ -1800,11 +1851,24 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(401, {"ok": False, "error": "unauthorised"})
 
         length = int(self.headers.get("Content-Length") or 0)
-        if path in (AUDIO_PATH, SELF_AUDIO_PATH) and length > AUDIO_MAX_BYTES:
+        # No route here takes more than the audio cap.  Checking only the
+        # audio routes left the rest of an oversized body in the socket,
+        # where the next keep-alive request would read it as its own
+        # (found 2026-11-01 while auditing the 413).
+        if length > AUDIO_MAX_BYTES:
             # Refuse instead of truncating: a client that sends two seconds
-            # must not be told the whole thing was heard.
+            # must not be told the whole thing was heard.  Drain a bounded
+            # amount first, or the answer is lost in a reset and the client
+            # only sees a dead connection (found 2026-11-01 with a 128 KiB
+            # cap: the socket buffer is smaller than the refused body).
             self.close_connection = True
-            return self._send(413, {"ok": False, "error": "audio too large",
+            remaining = min(length, AUDIO_DRAIN_BYTES)
+            while remaining > 0:
+                block = self.rfile.read(min(64 * 1024, remaining))
+                if not block:
+                    break
+                remaining -= len(block)
+            return self._send(413, {"ok": False, "error": "body too large",
                                     "max_bytes": AUDIO_MAX_BYTES,
                                     "received_bytes": length})
         body = b""

@@ -463,16 +463,30 @@ class ObservationServer:
             del httpd.uplink_commands[:-32]
         return True
 
-    def take_commands(self):
-        """Hand over every live command and clear the queue."""
+    def take_commands(self, kinds=None):
+        """
+        Hand over every live command and clear the queue.
+
+        `kinds` narrows what one mouth is able to take.  The panel can only
+        speak, so a `config` command must stay queued for the phone instead
+        of being taken and dropped (2026-11-01); with no `kinds` the device
+        still takes everything, as before.
+        """
         httpd = self._httpd
         if httpd is None:
             return []
         now = time.time()
         with httpd.uplink_commands_lock:
-            live = [c for c in httpd.uplink_commands
-                    if now - float(c.get("queued_at", now)) <= self.ttl_s]
-            httpd.uplink_commands = []
+            fresh = [c for c in httpd.uplink_commands
+                     if now - float(c.get("queued_at", now)) <= self.ttl_s]
+            if kinds is None:
+                live = fresh
+                httpd.uplink_commands = []
+            else:
+                wanted = set(kinds)
+                live = [c for c in fresh if c.get("cmd") in wanted]
+                httpd.uplink_commands = [c for c in fresh
+                                         if c.get("cmd") not in wanted]
         for command in live:
             command.pop("queued_at", None)
         # The device is about to play these; this is the first moment the host

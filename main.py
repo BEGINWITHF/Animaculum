@@ -723,7 +723,8 @@ def start_control(operator):
         params=operator.set_params, restart=operator.restart,
         audio=operator.hear,
         self_audio=operator.hear_self,
-        take=(operator.uplink.take_commands
+        take=(lambda: operator.uplink.take_commands(
+                  kinds={"say", "tone"})
               if getattr(operator, "uplink", None) is not None else None),
         bind=cfg["bind"], port=cfg["port"], token=cfg["token"],
     )

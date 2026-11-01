@@ -166,6 +166,26 @@ def test_audio_over_the_cap_is_refused_not_truncated(panel):
     assert payload["max_bytes"] == AUDIO_MAX_BYTES
 
 
+def test_an_oversized_body_is_refused_on_every_post_route(panel):
+    """
+    2026-11-01: only the audio routes checked the cap.  A huge /api/params
+    body left its tail in the socket, where the next keep-alive request
+    could read it as its own.
+    """
+    from core.control import AUDIO_MAX_BYTES
+    base, _ = panel
+    blob = b"{}" + b" " * AUDIO_MAX_BYTES
+    req = urllib.request.Request(
+        base + "/api/params", data=blob, method="POST",
+        headers={"Authorization": "Bearer " + TOKEN,
+                 "Content-Type": "application/json"})
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        urllib.request.urlopen(req, timeout=5)
+    assert caught.value.code == 413
+    payload = json.loads(caught.value.read().decode("utf-8"))
+    assert payload["max_bytes"] == AUDIO_MAX_BYTES
+
+
 def test_one_second_of_a_48k_microphone_fits_under_the_cap():
     """
     2026-11-01: the cap was 64 KiB, but one second of s16 mono at 48 kHz is

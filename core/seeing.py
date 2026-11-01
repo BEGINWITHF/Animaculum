@@ -814,8 +814,12 @@ class SeeingSystem:
         # region still had its own descriptor in hand to be matched against.
         # Doing it again here would turn one observation into two memories.
 
-        # Improve vision with use
-        self.visual_acuity = min(1.0, self.visual_acuity + 0.001)
+        # No growth here.  `visual_acuity` is a self-perception reading
+        # (IO-6), and there is no measured rate at which a person's vision
+        # improves per frame.  The old +0.001/frame was a frame counter in
+        # disguise, and a 4 fps camera would have "improved" four times as
+        # fast as a 1 fps one (found in review, 2026-11-01).  It stays at
+        # its initial value until an actual measurement exists.
         self._save_state()
 
         return observation

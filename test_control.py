@@ -189,6 +189,18 @@ def test_every_state_icon_the_script_reads_is_on_the_page(panel):
     assert 'class="ic-asleep"' in page
 
 
+def test_every_live_parameter_has_a_slider(panel):
+    """A parameter that only exists in JSON is a parameter nobody turns."""
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    for name in ("capture_interval_ms", "audio_idle_ms", "frame_height",
+                 "min_salience", "replay_salience", "startle_salience",
+                 "recent_capacity", "fatigue_gate", "boredom_gate",
+                 "voice_fatigue", "voice_boredom"):
+        assert 'data-name="%s"' % name in page
+
+
 def test_an_empty_token_would_open_the_panel():
     with pytest.raises(ValueError):
         ControlServer(lambda: {}, lambda: {}, lambda: {}, token="")

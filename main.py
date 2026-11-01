@@ -40,6 +40,11 @@ STOP_EVENT = threading.Event()
 # See the comment in the loop for why ten minutes and why it is a guess.
 SAVE_INTERVAL_S = 600.0
 
+# How long the panel may call a device "live" after its last observation.
+# This is display policy, not a memory rule and not a psychological quantity;
+# it lives here so the JS does not carry a second magic number.
+DEVICE_STALE_S = 90.0
+
 # STEP-2 / CAP-6: the uplink server runs on its own thread and shares this
 # brain with the sensing loop.  Everything that touches the three memory
 # layers, the sensory ledgers or the state files they write goes through
@@ -469,6 +474,9 @@ class Operator:
                       if senses is not None and getattr(senses, "words", None)
                       else None),
             "uplink": uplink_stats,
+            # Panel display policy; not a memory field and not a parameter
+            # the bot's behaviour reads.
+            "device_stale_s": DEVICE_STALE_S,
             # How many observations arrived with a clock the host had to
             # correct.  A count, not a field on a memory (Friedman 1993).
             "clock_adjustments": int(getattr(self.ingest, "clock_adjustments", 0)),

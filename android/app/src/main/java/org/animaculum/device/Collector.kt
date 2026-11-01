@@ -14,7 +14,9 @@ import android.media.MediaRecorder
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Size
 import java.nio.ByteBuffer
+import kotlin.math.abs
 
 /**
  * The sense organ, running in the foreground.
@@ -54,6 +56,10 @@ class Collector(private val context: Context) {
     // poller writes these; the capture and audio loops read them each cycle.
     @Volatile private var captureIntervalMs = CAPTURE_INTERVAL_MS
     @Volatile private var audioIdleMs = AUDIO_IDLE_MS
+    // A new height is stored now and used when the reader is opened, i.e. on
+    // the next Start.  Changing it under a live capture session would mean
+    // tearing the session down for a cosmetic change.
+    @Volatile private var frameHeight = FRAME_HEIGHT
 
     private var camera: CameraDevice? = null
     private var imageReader: ImageReader? = null
@@ -85,9 +91,15 @@ class Collector(private val context: Context) {
                     if (it.has("audio_idle_ms")) {
                         audioIdleMs = it.getInt("audio_idle_ms").toLong()
                     }
+                    if (it.has("frame_height")) {
+                        frameHeight = it.getInt("frame_height").coerceIn(240, 1080)
+                    }
                     // Frame size is fixed when the reader opens, so a new
                     // height takes effect at the next Start, not now.
-                    Trace.note("config: interval=$captureIntervalMs audio_idle=$audioIdleMs")
+                    Trace.note(
+                        "config: interval=$captureIntervalMs audio_idle=$audioIdleMs " +
+                            "frame_height=$frameHeight"
+                    )
                 }
             }
         }
@@ -227,8 +239,10 @@ class Collector(private val context: Context) {
             return
         }
 
+        val frameSize = chooseFrameSize(manager, id)
+        Trace.note("camera size ${frameSize.width}x${frameSize.height}")
         imageReader = ImageReader.newInstance(
-            FRAME_WIDTH, FRAME_HEIGHT, ImageFormat.JPEG, 2
+            frameSize.width, frameSize.height, ImageFormat.JPEG, 2
         ).also { reader ->
             reader.setOnImageAvailableListener({ r ->
                 val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
@@ -264,7 +278,7 @@ class Collector(private val context: Context) {
                                 override fun onConfigureFailed(s: CameraCaptureSession) {
                                     Trace.note(
                                         "capture session FAILED (size " +
-                                            "$FRAME_WIDTH x $FRAME_HEIGHT unsupported?)"
+                                            "${frameSize.width} x ${frameSize.height} unsupported?)"
                                     )
                                 }
                             },
@@ -288,6 +302,31 @@ class Collector(private val context: Context) {
         } catch (exc: Exception) {
             Trace.note("openCamera refused: $exc")
         }
+    }
+
+    /**
+     * The supported JPEG size closest to the requested height, preferring
+     * 4:3 so the picture does not jump shape when only the height is set.
+     * Returns the old 960x720 if the device will not tell us its sizes.
+     */
+    private fun chooseFrameSize(manager: CameraManager, id: String): Size {
+        val fallback = Size(FRAME_WIDTH, FRAME_HEIGHT)
+        val sizes = runCatching {
+            manager.getCameraCharacteristics(id)
+                .get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                ?.getOutputSizes(ImageFormat.JPEG)
+                ?.toList()
+        }.getOrNull().orEmpty()
+        if (sizes.isEmpty()) return fallback
+
+        val exact = sizes.filter { it.height == frameHeight }
+            .minByOrNull { abs(it.width.toFloat() / it.height - 4f / 3f) }
+        if (exact != null) return exact
+
+        return sizes.minByOrNull {
+            abs(it.height - frameHeight) * 10.0f +
+                abs(it.width.toFloat() / it.height - 4f / 3f) * 100.0f
+        } ?: fallback
     }
 
     private fun scheduleFrames() {

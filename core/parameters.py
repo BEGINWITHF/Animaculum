@@ -351,6 +351,10 @@ def advance_pressure(pressure, dt, asleep):
 # ---------------------------------------------------------------------------
 # OPEN-18a: how often sleep runs a consolidation pass.  The author chose
 # "every 90 minutes", i.e. one pass per sleep cycle rather than one per night.
+# This is a *sorting schedule*, not a claim about NREM/REM architecture: the
+# bot has no sleep-stage measurement, so a fixed two-stage cycle would be
+# invented physiology.  It says how often the existing replay runs, nothing
+# more.  The name is kept because the policy and reports read it.
 # # ASSUMPTION: 90 min is the human NREM/REM cycle length; §二 of
 #               parameter-values-with-sources.md lists no such constant
 #               because OPEN-12 only ever specified *when* sleep starts and
@@ -516,6 +520,10 @@ TAU_HABITUATION_RECOVERY_S = 10 * 60
 
 # SOURCE: the direction is the synaptic homeostasis account (Tononi & Cirelli):
 #         sleep need tracks waking plasticity, not only wall time.
+# This is an *additive* experience term on top of the two-process model's
+# time-based Process S, not a second rise constant for the same curve.  If it
+# were subtracted from or allowed to replace the time term, the same hour
+# would be charged twice; the tests pin the additive, rate-independent form.
 # # ASSUMPTION: the amount, and the size of an "event".  One event is one
 #         segmented episode (WINDOW_S = 30 s in continuous input, so at most
 #         ~120 an hour, ~1900 in a 16 h day).  At 0.0001 each, a full day of

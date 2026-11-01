@@ -525,10 +525,11 @@ class HearingSystem:
             self._chroma_ts = now
             (self.mode_value, self.mode_confidence,
              self.tonic) = tonality.analyse(self._chroma)
-        # Improve with use, exactly as seeing does.  This is the only thing
-        # that moves `hearing_sensitivity` now - the text path that used to
-        # nudge it went out with IO-6.
-        self.hearing_sensitivity = min(1.0, self.hearing_sensitivity + 0.001)
+        # No growth here either.  `hearing_sensitivity` is a self-perception
+        # reading (IO-6), not a threshold this ear has measured; +0.001 per
+        # act was an observation counter, not adaptation (review,
+        # 2026-11-01).  It stays at its initial value until a real hearing
+        # measurement exists.
         self._save_state()
 
         frames = max(len(bands), 1)

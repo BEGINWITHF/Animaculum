@@ -12,6 +12,25 @@ from core import statefile
 from core.hearing import HearingSystem
 from core.seeing import SeeingSystem
 
+# IO-6: these are the bot's own sense of how much it is taking in, not
+# memories and not decision inputs.  They are display-only on purpose - a
+# number that silently changed what got remembered would need a paper behind
+# it, and there is none.  The rates are per *second of exposure*, not per
+# observation: a 4 fps camera and a 1 fps camera must leave the same load
+# after the same wall-clock minute, the same correction fatigue already got
+# (2026-10-30).  The old per-frame values are expressed per second at the
+# phone's 250 ms capture interval.
+#
+# # ASSUMPTION: none of these rates is measured.  The 0.25 s first-frame
+# duration is the phone's capture interval, used only so the first reading
+# is not zero.
+SENSORY_LOAD_PER_S = 0.80          # was +0.2 per 250 ms frame
+AWARENESS_PER_S = 0.40             # was +0.1 per 250 ms frame
+AUDIO_LOAD_PER_S = 0.10            # was +0.1 per 1 s audio act
+AUDIO_AWARENESS_PER_S = 0.05       # was +0.05 per 1 s audio act
+SENSORY_GAP_CAP_S = 10.0           # a long silence is rest, not a bill
+FIRST_EXPOSURE_S = 0.25
+
 class SensorySystem:
     """
     The AI's complete sensory system.
@@ -33,10 +52,12 @@ class SensorySystem:
         from core.words import Words
         self.words = Words()
         
-        # Overall sensory state
+        # Overall sensory state.  IO-6 keeps the bot able to perceive itself;
+        # these three are that report, not memory fields (DATA-5 / OPEN-23).
         self.awareness_level = 0.3  # 0=unaware, 1=fully aware
         self.sensory_load = 0.0  # 0=no input, 1=overloaded
         self.fatigue_level = 0.0  # 0=rested, 1=exhausted
+        self._last_visual_ts = None
 
         # How often this may hit the disk.  It used to write on every act of
         # hearing and every frame - 86,400 writes a day, ~320 MB, with the
@@ -86,25 +107,34 @@ class SensorySystem:
         """
         return self._after_seeing(self.seeing.see_camera())
 
-    def see_frame(self, frame, source="camera"):
+    def see_frame(self, frame, source="camera", now=None):
         """
         Perceive one frame that arrived from anywhere.
 
         CAP-7 puts remote devices behind the host and the host is what
         perceives them, so a frame off the wire loads the body exactly the
         way one off the local camera does - same lift in load, same lift in
-        awareness, same ledger.
+        awareness, same ledger.  `now` is the host clock at the act, used
+        only to turn exposure into a rate.
         """
         return self._after_seeing(
-            self.seeing.see_frame(frame, source=source))
+            self.seeing.see_frame(frame, source=source), now=now)
 
-    def _after_seeing(self, result):
-        # Clamped, like the other two in this trio already were.  Left
-        # unclamped it had climbed past 77 within ten minutes of a real run:
-        # a number whose job is "how overloaded am I" had turned into a
-        # counter, and only a night's sleep would ever have brought it back.
-        self.sensory_load = min(1.0, self.sensory_load + 0.2)
-        self.awareness_level = min(1.0, self.awareness_level + 0.1)
+    def _after_seeing(self, result, now=None):
+        # Exposure time, not frame count.  The clamp is the same idea as the
+        # fatigue gap cap: a camera that was off for an hour did not expose
+        # the bot to anything for that hour.
+        now = time.time() if now is None else float(now)
+        if self._last_visual_ts is None:
+            elapsed = FIRST_EXPOSURE_S
+        else:
+            elapsed = max(0.0, now - self._last_visual_ts)
+        elapsed = min(elapsed, SENSORY_GAP_CAP_S)
+        self._last_visual_ts = now
+        self.sensory_load = min(
+            1.0, self.sensory_load + SENSORY_LOAD_PER_S * elapsed)
+        self.awareness_level = min(
+            1.0, self.awareness_level + AWARENESS_PER_S * elapsed)
         self._save_state()
         return result
     
@@ -119,8 +149,14 @@ class SensorySystem:
         result = self.hearing.hear_samples(samples, sample_rate, now=now)
         if result is None:
             return None
-        self.sensory_load = min(1.0, self.sensory_load + 0.1)
-        self.awareness_level = min(1.0, self.awareness_level + 0.05)
+        # The act has a measured duration, so no clock guess is needed.
+        duration = min(
+            SENSORY_GAP_CAP_S,
+            float(len(samples)) / float(max(1, sample_rate)))
+        self.sensory_load = min(
+            1.0, self.sensory_load + AUDIO_LOAD_PER_S * duration)
+        self.awareness_level = min(
+            1.0, self.awareness_level + AUDIO_AWARENESS_PER_S * duration)
         self._save_state()
         return result
 

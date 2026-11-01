@@ -17,6 +17,17 @@ encoded and stored independently (Reyna 2016; Brainerd & Reyna 2005).
 Deliberately NOT stored here: `times_seen`, `memory_strength`, `salience` -
 those are engineering parameters, not parts of an episode (DATA-4 / DATA-5).
 
+Two notes on the time fields, because a review on 2026-11-01 asked whether they
+are transport metadata.  `when_first` is the episode's place in time - a person
+does have a sense of when something happened (Friedman 1993: reconstructed, not
+read off a stamp); the float is this store's encoding of it.  `when_last_rehearsed`
+is the rehearsal clock the forgetting curve reads, and "when I last recalled
+this" is a human fact too, but it is a clock rather than content.  Transport
+timestamps (device claim, host correction, receipt) are not stored here at all.
+`kind` is the sense the episode came through (`seeing` / `hearing`), not a
+semantic category; that is the modality dimension source monitoring gives a
+person (Johnson, Hashtroudi & Lindsay 1993).
+
 Clause OPEN-14: long term entries are forgotten by the same curve as
 everything else, and only during sleep.  There is no "kept forever" layer.
 """

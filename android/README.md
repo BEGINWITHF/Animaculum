@@ -18,7 +18,7 @@ POST /v1/observations
 Authorization: Bearer <the shared token>
 Content-Type: image/jpeg          (or audio/pcm)
 X-Device-Id:     <this phone>
-X-Captured-At:   <millis when it was seen>
+X-Captured-At:   <seconds since epoch, when it was seen>
 X-Sample-Rate:   44100            (audio only)
 X-Channels:      1                (audio only)
 ```
@@ -46,21 +46,28 @@ frame becomes a byte array, is handed to the queue, and is gone (`IO-5`).
 
 ## Numbers you may want to change
 
-They are in `CollectorService.kt`'s companion object.  None of them comes
-from a paper — they are storage budgets, not psychological quantities —
-and each is written down with the arithmetic rather than hidden:
+They are in `Collector.kt`'s companion object.  None of them comes from a
+paper — they are storage budgets, not psychological quantities — and each
+is written down with the arithmetic rather than hidden:
 
 | | | |
 |---|---|---|
-| `CAPTURE_INTERVAL_MS` | 10 000 | one frame every 10 s ≈ 11 MB an hour |
-| `AUDIO_SAMPLE_MS` | 1 000 | one second of audio per interval |
-| `AUDIO_IDLE_MS` | 9 000 | so audio is a sample of the room, not a recording |
+| `CAPTURE_INTERVAL_MS` | 250 | about four frames a second (Rayner 1998's fixation rate) |
+| `AUDIO_SAMPLE_MS` | 1 000 | one second of audio per act |
+| `AUDIO_IDLE_MS` | 2 000 | so audio is a sample of the room, not a recording |
+| `AUDIO_RATE` | 44 100 Hz | mono PCM |
+| `RETRY_MS` | 2 000 | upload retry after a failed POST |
+| `FRAME_WIDTH` / `FRAME_HEIGHT` | 960 × 720 | 4:3; the panel's `frame_height` changes the height at the next Start |
 | `ObservationQueue.DEFAULT_CAPACITY_BYTES` | 512 MB | where the oldest is dropped |
 
+At four frames a second and roughly 30 KB a JPEG, the phone sends about
+430 MB an hour; scene complexity decides the exact bill, which is why the
+number is written here rather than discovered on a data plan.
+
 Continuous 44.1 kHz audio would be 2.5 GB over sixteen hours, which no
-phone keeps and the host could not have taken either.  A second in ten is
-a sample of what the room sounded like, which is closer to what a memory
-of a sound is than a tape is.
+phone keeps and the host could not have taken either.  One second of sound
+every three is a sample of what the room sounded like, which is closer to
+what a memory of a sound is than a tape is.
 
 **Drop the oldest, not the newest** — the author settled that on
 2026-10-29: 丢最旧 + 明确上限.  A queue that refuses the newest loses the

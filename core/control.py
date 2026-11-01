@@ -473,24 +473,44 @@ body.awake .ico-trace {
     <div class="knobs">
       <div class="knobrow"><span class="kname" data-i18n="knob.interval">capture interval</span>
         <input class="knob" data-name="capture_interval_ms" type="range"
-               min="100" max="2000" step="50">
+               min="100" max="10000" step="50" value="250">
         <span class="kval" id="v_capture_interval_ms">—</span><span class="kunit">ms</span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.audio">audio idle</span>
         <input class="knob" data-name="audio_idle_ms" type="range"
-               min="0" max="10000" step="250">
+               min="0" max="20000" step="250" value="2000">
         <span class="kval" id="v_audio_idle_ms">—</span><span class="kunit">ms</span></div>
+      <div class="knobrow"><span class="kname" data-i18n="knob.frame">frame height</span>
+        <input class="knob" data-name="frame_height" type="range"
+               min="240" max="1080" step="20" value="720">
+        <span class="kval" id="v_frame_height">—</span><span class="kunit">px</span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.salience">min salience</span>
         <input class="knob" data-name="min_salience" type="range"
                min="0.05" max="0.9" step="0.01">
         <span class="kval" id="v_min_salience">—</span><span class="kunit"></span></div>
+      <div class="knobrow"><span class="kname" data-i18n="knob.replay">replay salience</span>
+        <input class="knob" data-name="replay_salience" type="range"
+               min="0.30" max="0.95" step="0.01">
+        <span class="kval" id="v_replay_salience">—</span><span class="kunit"></span></div>
+      <div class="knobrow"><span class="kname" data-i18n="knob.startle">startle salience</span>
+        <input class="knob" data-name="startle_salience" type="range"
+               min="0.50" max="1.00" step="0.01">
+        <span class="kval" id="v_startle_salience">—</span><span class="kunit"></span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.fatigue">fatigue gate</span>
         <input class="knob" data-name="fatigue_gate" type="range"
                min="0" max="0.6" step="0.01">
         <span class="kval" id="v_fatigue_gate">—</span><span class="kunit"></span></div>
+      <div class="knobrow"><span class="kname" data-i18n="knob.boredom">boredom gate</span>
+        <input class="knob" data-name="boredom_gate" type="range"
+               min="0" max="0.40" step="0.01">
+        <span class="kval" id="v_boredom_gate">—</span><span class="kunit"></span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.tired">tired at</span>
         <input class="knob" data-name="voice_fatigue" type="range"
                min="0.1" max="0.9" step="0.01">
         <span class="kval" id="v_voice_fatigue">—</span><span class="kunit"></span></div>
+      <div class="knobrow"><span class="kname" data-i18n="knob.bored">bored at</span>
+        <input class="knob" data-name="voice_boredom" type="range"
+               min="0.10" max="0.99" step="0.01">
+        <span class="kval" id="v_voice_boredom">—</span><span class="kunit"></span></div>
       <div class="knobrow"><span class="kname" data-i18n="knob.recent">recent capacity</span>
         <input class="knob" data-name="recent_capacity" type="range"
                min="10" max="200" step="5">
@@ -602,8 +622,11 @@ const I18N = {
     "sleep.pressure": "睡压", "sleep.replayed": "重放",
     "sleep.promoted": "转存", "sleep.forgotten": "遗忘",
     "knobs": "参数 - 实时", "knob.interval": "采样间隔",
-    "knob.audio": "音频间隔", "knob.salience": "显著度闸门",
-    "knob.fatigue": "疲劳影响", "knob.tired": "何时叫累",
+    "knob.audio": "音频间隔", "knob.frame": "画面高度",
+    "knob.salience": "显著度闸门",
+    "knob.replay": "回放显著度", "knob.startle": "惊醒显著度",
+    "knob.fatigue": "疲劳影响", "knob.boredom": "无聊影响",
+    "knob.tired": "何时叫累", "knob.bored": "何时叫无聊",
     "knob.recent": "近期容量",
     "knobs.hint": "主机参数下一次观测即生效；设备参数会转发给手机，下次轮询生效（分辨率需重新 Start）。",
     "host": "主机", "host.cpu": "CPU", "host.proc": "本进程",
@@ -665,8 +688,11 @@ const I18N = {
     "sleep.pressure": "pressure", "sleep.replayed": "replayed",
     "sleep.promoted": "promoted", "sleep.forgotten": "forgotten",
     "knobs": "knobs - live", "knob.interval": "capture interval",
-    "knob.audio": "audio idle", "knob.salience": "min salience",
-    "knob.fatigue": "fatigue gate", "knob.tired": "tired at",
+    "knob.audio": "audio idle", "knob.frame": "frame height",
+    "knob.salience": "min salience",
+    "knob.replay": "replay salience", "knob.startle": "startle salience",
+    "knob.fatigue": "fatigue gate", "knob.boredom": "boredom gate",
+    "knob.tired": "tired at", "knob.bored": "bored at",
     "knob.recent": "recent capacity",
     "knobs.hint": "host knobs apply on the next observation; device knobs are forwarded to the phone and apply on its next poll (frame size needs a restart).",
     "host": "host", "host.cpu": "cpu", "host.proc": "this process",
@@ -865,8 +891,9 @@ function fill(j) {
   const devices = j.uplink?.devices || {};
   const names = Object.keys(devices);
   const nowS = Date.now() / 1000;
+  const staleS = j.device_stale_s ?? 90;
   const liveNames = names.filter(
-    n => nowS - (devices[n].last_seen || 0) < 90);
+    n => nowS - (devices[n].last_seen || 0) < staleS);
   $("deviceIcon").classList.toggle("seen", liveNames.length > 0);
   $("deviceNote").textContent = names.length
     ? names.map(n => n + " · " + (

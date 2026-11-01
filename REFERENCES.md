@@ -1,6 +1,6 @@
 # References used by the recent mechanisms
 
-This is the committed index for the papers behind `OPEN-26` to `OPEN-39`.
+This is the committed index for the papers behind `OPEN-26` to `OPEN-40`.
 Where a full text exists locally it lives in `Diary/articles/papers/` (that
 directory is intentionally not committed); every entry below is traceable by
 DOI even without the file.
@@ -36,7 +36,7 @@ DOI even without the file.
 | Kidd & Hayden (2015), *The psychology and neuroscience of curiosity*, Neuron 88:449-460 | [10.1016/j.neuron.2015.09.010](https://doi.org/10.1016/j.neuron.2015.09.010) | curiosity is not novelty (`OPEN-33`) |
 | Sutton (1988), *Learning to predict by the methods of temporal differences*, Machine Learning 3:9-44 | [10.1007/bf00115009](https://doi.org/10.1007/bf00115009) | online prediction from the stream (`OPEN-38`) |
 
-## Voice and the first phrases (`OPEN-39`, 2026-11-02)
+## Voice and the first phrases (`OPEN-39`, `OPEN-40`, 2026-11-02)
 
 | Paper | DOI | Used for |
 | --- | --- | --- |
@@ -46,6 +46,11 @@ DOI even without the file.
 | Goldstein & Schwade (2008), *Social feedback to infants' babbling facilitates rapid phonological learning*, Psychological Science 19:515-523 | [10.1111/j.1467-9280.2008.02117.x](https://doi.org/10.1111/j.1467-9280.2008.02117.x) | feedback changes what is babbled |
 | de Boer (2000), *Self-organization in vowel systems*, Journal of Phonetics 28:441-465 | [10.1006/jpho.2000.0125](https://doi.org/10.1006/jpho.2000.0125) | a variegated phrase needs two distinct units |
 | Guenther & Vladusich (2012), *A neural theory of speech acquisition and production*, Journal of Neurolinguistics 25:408-422 | [10.1016/j.jneuroling.2009.08.006](https://doi.org/10.1016/j.jneuroling.2009.08.006) | feedforward control plus auditory feedback (CAP-11 stage 3) |
+| Smith, Brown-Sweeney & Stoel-Gammon (1989), *A quantitative analysis of reduplicated and variegated babbling*, First Language 9:175-189 | [10.1177/014272378900900605](https://doi.org/10.1177/014272378900900605) | reduplicated and variegated forms; length range (`OPEN-40`) |
+| Mitchell & Kent (1990), *Phonetic variation in multisyllable babbling*, Journal of Child Language 17:247-265 | [10.1017/s0305000900013751](https://doi.org/10.1017/s0305000900013751) | three-syllable babble is ordinary (`OPEN-40`) |
+| Oudeyer (2004), *The self-organization of speech sounds*, Journal of Theoretical Biology 233:435-449 | [10.1016/j.jtbi.2004.10.025](https://doi.org/10.1016/j.jtbi.2004.10.025) | a sound system stabilises through repeated use (`OPEN-40`) |
+| Stevens & Blumstein (1978), *Invariant cues for place of articulation in stop consonants*, JASA 64:1358-1368 | [10.1121/1.382102](https://doi.org/10.1121/1.382102) | the release burst carries place (`OPEN-40`) |
+| Dorman, Studdert-Kennedy & Raphael (1977), *Stop-consonant recognition: release bursts and formant transitions as functionally equivalent, context-dependent cues*, Perception & Psychophysics 22:109-122 | [10.3758/BF03198744](https://doi.org/10.3758/BF03198744) | burst and transition are equivalent place cues (`OPEN-40`) |
 
 ## Local full texts already in `Diary/articles/papers/`
 

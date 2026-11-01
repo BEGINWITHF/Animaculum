@@ -57,11 +57,14 @@ running for real, long enough for the data to mean anything.
   play the learned vowel, then feed the synthesized sound back through the
   software self-hearing path (`feedback` moves). Without a secure context the
   microphone is unavailable, so this is explicitly a loopback, not a room.
-- **First canonical phrases** (`OPEN-39`) - a name is now two syllables from
-  the units that keep arriving with a scene: reduplicated when one dominates,
-  variegated when two are close, with a short gap between them. Each syllable
-  arms its own self-hearing target, so the phrase is calibrated as a phrase.
-  It is babble, not language: no meaning, no syntax, no consonants.
+- **First canonical phrases** (`OPEN-39`, `OPEN-40`) - a name is now two or
+  three syllables from the units that keep arriving with a scene: reduplicated
+  when one dominates, variegated when two or three are close, with a short gap
+  between them. Each syllable opens with a stop burst whose centre is the
+  vowel's own F2, so the syllable is CV; each one arms its own self-hearing
+  target. A scene's first sequence is stored as a word form and reused, and
+  the panel shows how many forms have settled. It is babble, not language: no
+  meaning, no syntax, and only stop onsets.
 - **Event segmentation** by a 30-second window plus a content shock
   (`OPEN-16`).
 - **Sleep** with selective transfer, real forgetting across all five stores,

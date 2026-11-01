@@ -125,6 +125,9 @@ class Body:
         # A slow layer above valence: what survives across events (OPEN-31).
         self._mood = 0.5
         self._mood_ts = now
+        # Curiosity as a drive that outlives one event (OPEN-33).
+        self._curiosity = 0.0
+        self._curiosity_ts = now
         self._emotion = {"label": "neutral", "scores": {}, "score": 0.0,
                          "confidence": 0.0}
 
@@ -148,6 +151,8 @@ class Body:
             "valence_ts": self._valence_ts,
             "mood": self._mood,
             "mood_ts": self._mood_ts,
+            "curiosity": self._curiosity,
+            "curiosity_ts": self._curiosity_ts,
             "work_units": self.work_units,
             "engaged_count": self.engaged_count,
             "emotion": self._emotion,
@@ -167,6 +172,8 @@ class Body:
         self._valence_ts = float(state.get("valence_ts", self._valence_ts))
         self._mood = float(state.get("mood", self._mood))
         self._mood_ts = float(state.get("mood_ts", self._mood_ts))
+        self._curiosity = float(state.get("curiosity", self._curiosity))
+        self._curiosity_ts = float(state.get("curiosity_ts", self._curiosity_ts))
         self.work_units = float(state.get("work_units", self.work_units))
         self.engaged_count = int(state.get("engaged_count",
                                            self.engaged_count))
@@ -207,6 +214,21 @@ class Body:
         neutral = 0.5
         return max(0.0, min(1.0, neutral + (self._mood - neutral) * math.exp(
             -dt / P.MOOD_TAU_S)))
+
+    def curiosity(self, now=None):
+        """
+        The sustained information-seeking drive, 0..1 (OPEN-33).
+
+        The per-event `surprise()` bonus is the spark; this is the flame that
+        takes a few minutes to go out.  It is not habituation: habituation is
+        a response decrement to the same stimulus, curiosity is a drive to
+        sample something new.
+        """
+        now = time.time() if now is None else now
+        dt = max(0.0, now - self._curiosity_ts)
+        return max(0.0, min(1.0,
+                            self._curiosity * math.exp(
+                                -dt / P.CURIOSITY_DECAY_TAU_S)))
 
     def emotion(self):
         """
@@ -297,6 +319,10 @@ class Body:
             bonus = min(1.0, bonus)
 
         self._errors.append(error)
+        if bonus > 0.0:
+            self._curiosity = min(
+                1.0, self.curiosity(now) + P.CURIOSITY_GAIN * bonus)
+            self._curiosity_ts = now
         if error > 0.0:
             self._arouse(error, now)
         return bonus
@@ -396,7 +422,10 @@ class Body:
                  # A low mood narrows the door a little; a good one widens
                  # it.  The sign is Bower's mood-congruent account, the size
                  # is ours (OPEN-31).
-                 + P.MOOD_GATE * (0.5 - self.mood(now)))
+                 + P.MOOD_GATE * (0.5 - self.mood(now))
+                 # Sustained curiosity makes the bot take a little more
+                 # (OPEN-33); it is not the same term as the per-event bonus.
+                 - P.CURIOSITY_GATE * self.curiosity(now))
         # Never below 0.21.  An empty frame scores exactly 0.2 on
         # `visual_salience` (0.2 with no regions), so a bored bot must not be
         # able to let "nothing there" through the door - boredom is a search

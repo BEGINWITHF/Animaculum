@@ -278,6 +278,26 @@ def test_a_low_mood_narrows_the_gate():
     assert low > neutral
 
 
+def test_curiosity_outlasts_the_event_that_raised_it():
+    """OPEN-33: the per-event bonus is a spark; the state is the flame."""
+    body = Body(now=0.0)
+    body.surprise(0.20, 0.0)
+    body.surprise(0.05, 1.0)
+
+    assert body.curiosity(1.0) > 0.0
+    assert body.curiosity(1.0 + P.CURIOSITY_DECAY_TAU_S) < body.curiosity(1.0)
+    assert body.curiosity(1.0 + 10 * P.CURIOSITY_DECAY_TAU_S) < 0.01
+
+
+def test_sustained_curiosity_widens_the_gate_slightly():
+    body = Body(now=0.0)
+    neutral = body.gate(0.25, 0.0)
+    body._curiosity = 0.8
+    body._curiosity_ts = 0.0
+    curious = body.gate(0.25, 0.0)
+    assert curious < neutral
+
+
 def test_consonant_sound_moves_valence_up_and_rough_sound_down():
     """
     OPEN-24: consonant intervals read as positive, dissonant ones as sad and

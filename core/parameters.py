@@ -642,6 +642,23 @@ BOREDOM_GATE = 0.10
 #         point of the mechanism is the shape, which the tests pin.
 CURIOSITY_GAIN = 0.20
 CURIOSITY_HISTORY = 8
+# Curiosity as a slow state, not only a per-event bonus (OPEN-33).  The
+# immediate bonus still raises salience; this layer keeps the drive alive for
+# a few minutes after a run of learning progress, so exploration has
+# continuity instead of resetting every event.
+#
+# SOURCE: Gottlieb, Oudeyer, Lopes & Baranes (2013), "Information-seeking,
+#         curiosity, and attention: computational and neural mechanisms",
+#         Trends in Cognitive Sciences 17:585-593,
+#         doi:10.1016/j.tics.2013.09.001 - curiosity is a sustained
+#         information-seeking drive, not a single reward.
+# SOURCE: Kidd & Hayden (2015), "The psychology and neuroscience of
+#         curiosity", Neuron 88:449-460, doi:10.1016/j.neuron.2015.09.010 -
+#         curiosity has state-like dynamics and is not reducible to novelty.
+# # ASSUMPTION: the decay and the small gate bias.  No paper gives a time
+#             constant for this agent; three minutes and 0.05 are ours.
+CURIOSITY_DECAY_TAU_S = 180.0
+CURIOSITY_GATE = 0.05
 
 # SOURCE: Tyng et al. 2017 (Front Psychol 8:1454) - arousal modulates
 #         consolidation; Walker 2009 (Ann NY Acad Sci 1156:168-197) - the

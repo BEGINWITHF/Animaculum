@@ -441,6 +441,7 @@ class Operator:
                     "arousal": round(self.body.arousal(), 3),
                     "valence": round(self.body.valence(), 3),
                     "mood": round(self.body.mood(), 3),
+                    "curiosity": round(self.body.curiosity(), 3),
                     "emotion": self.body.emotion()["label"],
                     "emotion_score": self.body.emotion()["score"],
                     "emotion_confidence": self.body.emotion()["confidence"],

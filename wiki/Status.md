@@ -31,6 +31,9 @@ running for real, long enough for the data to mean anything.
 - **A first multisensory weighting** (`OPEN-32`) — a sight and a sound that
   overlap in time lift each other's salience; the two event models still stay
   separate.
+- **Curiosity with a tail** (`OPEN-33`) — the per-event learning-progress
+  bonus raises a slow information-seeking state that takes minutes to fade and
+  slightly widens the gate; habituation remains a different mechanism.
 - **Event segmentation** by a 30-second window plus a content shock
   (`OPEN-16`).
 - **Sleep** with selective transfer, real forgetting across all five stores,

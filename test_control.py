@@ -204,7 +204,7 @@ def test_the_page_has_the_learning_readouts(panel):
     _, body = request(base + "/")
     page = body.decode("utf-8")
     for element in ("wordUnits", "wordPairs", "auditions", "feedback",
-                    "keyV", "streams",
+                    "wordForms", "keyV", "streams",
                     "senseLoad", "predConf", "predNovelty"):
         assert 'id="%s"' % element in page
 
@@ -307,6 +307,20 @@ def test_the_panel_has_trend_charts_and_diagnostics(panel):
                     "wakeCounts", "senseFlags", "keyConf", "wmTable",
                     "wmNote", "voiceBtn", "voiceNote"):
         assert 'id="%s"' % element in page
+
+
+def test_the_panel_can_open_a_syllable_with_a_stop(panel):
+    """
+    2026-11-02: a canonical syllable is CV.  The panel prepends a closure and
+    a release burst centred on the learned vowel's F2 (Stevens & Blumstein
+    1978); the phone keeps ignoring the new fields until it is rebuilt.
+    """
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    assert "function makeVowelPcm(f1, f2, ms, burstHz)" in page
+    assert 'command.onset === "stop"' in page
+    assert "0.030" in page and "0.010" in page
 
 
 def test_the_panel_can_hear_its_own_voice_without_a_room(panel):

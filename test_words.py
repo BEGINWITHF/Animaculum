@@ -547,6 +547,47 @@ def test_stats_report_what_it_heard():
     assert stats["associations"] >= 1
     assert stats["auditions"] == 1
     assert stats["feedback"] == 0
+    assert stats["phrases"] == 0
+
+
+def test_a_word_form_settles_after_it_is_used_twice():
+    """
+    2026-11-02: a scene keeps one syllable sequence.  One use is a shape,
+    two is a habit (the same stability de Boer 2000 gets from imitation).
+    """
+    words = Words()
+    words.bind_phrase("cup", [3, 1])
+
+    assert words.phrase_for("cup", minimum=1) == [3, 1]
+    assert words.phrase_for("cup", minimum=2) is None
+    assert words.stats()["phrases"] == 0
+
+    words.bind_phrase("cup", [3, 1])
+    assert words.phrase_for("cup", minimum=2) == [3, 1]
+    assert words.stats()["phrases"] == 1
+
+
+def test_word_forms_survive_a_restart():
+    words = Words()
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.observe(vowel(500, 1500), RATE, "cup")
+    assert len(words.templates) == 2
+    words.bind_phrase("cup", [0, 1])
+    words.bind_phrase("cup", [0, 1])
+
+    other = Words()
+    other.load(words.state())
+
+    assert other.phrase_for("cup", minimum=2) == [0, 1]
+
+
+def test_a_word_form_pointing_past_the_vocabulary_is_dropped():
+    """A form whose units no longer exist must not silence its scene."""
+    words = Words()
+    words.load({"format": 2, "templates": [],
+                "phrases": [["cup", [0, 1], 2]]})
+    assert not words.phrases
+    assert words.phrase_for("cup", minimum=1) is None
 
 
 def test_stats_count_hearing_my_own_voice():

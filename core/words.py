@@ -328,6 +328,10 @@ class Words:
         self.pairs = collections.Counter()   # (unit, scene) -> count
         self.scenes = collections.Counter()  # scene -> count
         self.units = collections.Counter()   # unit -> count
+        # A word form is a scene plus the syllable sequence the mouth has
+        # used for it: (scene, (unit, ...)) -> times said.  This is a motor
+        # habit for a referent, not a label we supplied (2026-11-02).
+        self.phrases = collections.Counter()
         self.seen = 0
         self.feedback_count = 0              # own voice heard back
         # Self-hearing targets still owed a sound: [(f1, f2, at, window)].
@@ -571,6 +575,27 @@ class Words:
         scored.sort(reverse=True)
         return scored[:top]
 
+    def phrase_for(self, scene, minimum=2):
+        """
+        The word form this scene has settled on, or None.
+
+        A sequence is bound only after it has been said `minimum` times; one
+        utterance is a shape, two is a habit.  When several compete, the most
+        used wins (ties go to the longer one).
+        """
+        options = [(count, units) for (bound_scene, units), count
+                   in self.phrases.items()
+                   if bound_scene == scene and count >= minimum]
+        if not options:
+            return None
+        options.sort(key=lambda row: (row[0], len(row[1])), reverse=True)
+        return [int(unit) for unit in options[0][1]]
+
+    def bind_phrase(self, scene, units, count=1):
+        """Count one more use of this scene -> syllable-sequence form."""
+        key = (scene, tuple(int(unit) for unit in units))
+        self.phrases[key] += int(count)
+
     def render(self, unit):
         """
         The two resonances of a learned unit - all a mouth needs to say it.
@@ -636,6 +661,12 @@ class Words:
             {(mapping[unit], scene): count
              for (unit, scene), count in self.pairs.items()
              if unit in mapping})
+        # A word form is made of units; if one of them was forgotten, the
+        # form goes with it rather than pointing at a different sound.
+        self.phrases = collections.Counter({
+            (scene, tuple(mapping[unit] for unit in units)): count
+            for (scene, units), count in self.phrases.items()
+            if all(unit in mapping for unit in units)})
         return before - len(keep)
 
     def state(self):
@@ -657,6 +688,8 @@ class Words:
                       for (unit, scene), count in self.pairs.items()],
             "scenes": dict(self.scenes),
             "units": {str(k): v for k, v in self.units.items()},
+            "phrases": [[scene, [int(unit) for unit in units], count]
+                        for (scene, units), count in self.phrases.items()],
             "seen": self.seen,
         }
 
@@ -673,6 +706,7 @@ class Words:
                 self.templates, self.pairs = [], collections.Counter()
                 self.scenes, self.units = (collections.Counter(),
                                            collections.Counter())
+                self.phrases = collections.Counter()
                 self.spreads = []
                 self.last_heard = {}
                 self.seen = 0
@@ -697,9 +731,18 @@ class Words:
             self.scenes = collections.Counter(state.get("scenes", {}))
             self.units = collections.Counter(
                 {int(k): int(v) for k, v in state.get("units", {}).items()})
+            # Phrases were added on 2026-11-02; an older file simply has none.
+            # A form that points past the templates is dropped: it would
+            # otherwise silence the scene it belongs to.
+            size = len(self.templates)
+            self.phrases = collections.Counter({
+                (scene, tuple(int(unit) for unit in units)): int(count)
+                for scene, units, count in state.get("phrases", [])
+                if all(0 <= int(unit) < size for unit in units)})
             self.seen = int(state.get("seen", 0))
         except (TypeError, ValueError):
             self.templates, self.pairs = [], collections.Counter()
+            self.phrases = collections.Counter()
             self.spreads = []
             self.last_heard = {}
 
@@ -715,11 +758,14 @@ class Words:
         seen = sorted(self.scenes, key=self.scenes.get, reverse=True)[:6]
         for scene in seen:
             scenes[scene] = self.guess(scene, top=3)
+        settled = {scene for (scene, _units), count in self.phrases.items()
+                   if count >= 2}
         return {
             "units": len(self.templates),
             "associations": len(self.pairs),
             "auditions": self.seen,
             "feedback": self.feedback_count,
+            "phrases": len(settled),
             "best": self.guess(max(self.scenes, key=self.scenes.get))
             if self.scenes else [],
             "scenes": scenes,

@@ -71,6 +71,23 @@ from core import parameters as P
 SILENCE = (0, 90)
 
 
+def stop_burst_hz(f2):
+    """
+    Where a stop release would sit for this vowel: near its own F2, clamped.
+
+    A stop's place of articulation is carried by the burst spectrum, and the
+    burst sits near the following vowel's F2 locus (Stevens & Blumstein 1978,
+    JASA 64:1358-1368; Dorman, Studdert-Kennedy & Raphael 1977 showed burst
+    and transition are functionally equivalent place cues).  The number is
+    derived from the learned unit, not chosen from a phoneme table.
+    """
+    try:
+        value = float(f2)
+    except (TypeError, ValueError):
+        return 1500
+    return int(max(500, min(4000, round(value))))
+
+
 def _notes(base_hz, count, note_ms, gap_ms, rise_hz=0.0):
     """
     A short contour: `count` notes starting at `base_hz`, stepping by
@@ -201,17 +218,24 @@ class Voice:
         """
         if words is None or not scene:
             return []
-        ranked = [row for row in words.guess(scene, top=3)
+        ranked = [row for row in words.guess(scene, top=4)
                   if row[0] >= minimum_lift]
         if not ranked:
             return []
 
-        units = [ranked[0][1]]
-        if len(ranked) > 1 and \
-                ranked[0][0] < P.VOICE_REDUPLICATION_RATIO * ranked[1][0]:
-            units.append(ranked[1][1])      # variegated: two distinct sounds
+        # A form this scene already uses wins: a word has to keep its shape,
+        # or it is a new word every time (de Boer 2000, self-organisation).
+        bound = None
+        phrase_for = getattr(words, "phrase_for", None)
+        if phrase_for is not None:
+            bound = phrase_for(scene, minimum=1)
+        if bound:
+            units = [int(unit) for unit in bound]
         else:
-            units.append(ranked[0][1])      # reduplicated: the same one again
+            units = self._choose_units(ranked)
+            bind = getattr(words, "bind_phrase", None)
+            if bind is not None:
+                bind(scene, units)
         units = units[:max(1, int(P.VOICE_SYLLABLES_MAX))]
 
         # A phrase is one utterance for the repeat rule, not one per syllable.
@@ -257,6 +281,12 @@ class Voice:
                 "why": "the sound that keeps arriving with this",
                 "f1": partials["f1"], "f2": partials["f2"],
                 "ms": int(P.VOICE_SYLLABLE_MS),
+                # A canonical syllable is CV, not V.  The stop's place is
+                # carried by its release burst, which sits near the vowel's
+                # own F2 locus (Stevens & Blumstein 1978); nothing here is a
+                # phoneme label, it is the shape of the learned unit.
+                "onset": "stop",
+                "burst_hz": stop_burst_hz(partials["f2"]),
                 "unit": unit, "syllable": index + 1,
                 "of": len(rendered),
             })
@@ -269,6 +299,25 @@ class Voice:
         })
         return commands
     
+    def _choose_units(self, ranked):
+        """
+        Which syllables this scene's form gets, from the ranking it has.
+
+        Reduplication needs no explanation; three different syllables are
+        variegated babble, and the third must not be much weaker than the
+        second.  Both rules follow the proportions Smith, Brown-Sweeney &
+        Stoel-Gammon (1989) and Mitchell & Kent (1990) describe.
+        """
+        top = ranked[0]
+        ratio = float(P.VOICE_REDUPLICATION_RATIO)
+        if len(ranked) > 1 and top[0] >= ratio * ranked[1][0]:
+            return [top[1], top[1]]                  # reduplicated
+        if len(ranked) >= 3 and ranked[2][0] >= ranked[1][0] / ratio:
+            return [top[1], ranked[1][1], ranked[2][1]]   # three, variegated
+        if len(ranked) > 1:
+            return [top[1], ranked[1][1]]            # two, variegated
+        return [top[1], top[1]]                      # only one known sound
+
     def _record(self, kind, now, body, pipeline):
         """Say it, and keep the receipt: what was said, and from what state."""
         command = self._say(kind, now)

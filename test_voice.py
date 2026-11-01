@@ -178,6 +178,36 @@ def test_two_close_sounds_make_a_variegated_phrase():
     assert units_of(calls) == [0, 1]
 
 
+def test_three_close_sounds_make_a_three_syllable_phrase():
+    """Smith et al. 1989 / Mitchell & Kent 1990: variegated babble runs longer."""
+    words = RankedWords([(3.0, 0, 10), (2.8, 1, 5), (2.7, 2, 4)])
+    calls = Voice().name(words, "cup", 100.0)
+    assert units_of(calls) == [0, 1, 2]
+
+
+def test_a_weak_third_sound_does_not_lengthen_the_phrase():
+    words = RankedWords([(3.0, 0, 10), (2.8, 1, 5), (1.0, 2, 4)])
+    calls = Voice().name(words, "cup", 100.0)
+    assert units_of(calls) == [0, 1]
+
+
+def test_every_syllable_opens_with_a_stop_burst():
+    """A canonical syllable is CV: the burst's place comes from the vowel."""
+    words = RankedWords([(6.0, 0, 10), (1.0, 1, 5)])
+    calls = Voice().name(words, "cup", 100.0)
+    says = [c for c in calls if c["cmd"] == "say"]
+    assert says and all(c["onset"] == "stop" for c in says)
+    assert says[0]["burst_hz"] == 900          # the unit's own F2, in range
+
+
+def test_the_burst_frequency_stays_inside_the_spectrum():
+    from core.voice import stop_burst_hz
+    assert stop_burst_hz(900) == 900
+    assert stop_burst_hz(100) == 500
+    assert stop_burst_hz(9000) == 4000
+    assert stop_burst_hz(None) == 1500
+
+
 def test_a_weak_association_says_nothing():
     assert Voice().name(RankedWords([(1.2, 0, 4)]), "cup", 100.0) == []
 

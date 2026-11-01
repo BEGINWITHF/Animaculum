@@ -836,7 +836,26 @@ VOICE_BOREDOM_AT = 0.8
 #         syllables.  The sources describe the shape; the durations are ours.
 VOICE_SYLLABLE_MS = 250
 VOICE_SYLLABLE_GAP_MS = 90
-VOICE_SYLLABLES_MAX = 2
+# SOURCE: Smith, Brown-Sweeney & Stoel-Gammon 1989 (First Language 9:175-189)
+#         and Mitchell & Kent 1990 (J Child Lang 17:247-265) - canonical
+#         babble runs from one to about four syllables, and variegated
+#         (different-syllable) utterances grow alongside reduplicated ones.
+# # ASSUMPTION: three is the ceiling here; the sources describe a range, not
+#         this cut.
+VOICE_SYLLABLES_MAX = 3
+
+# A canonical syllable is CV, not V: the consonant is what makes it one.
+# SOURCE: Oller & Eilers 1988 (Child Dev 59:441-449) for canonical babbling
+#         as consonant-vowel syllables.
+# SOURCE: Stevens & Blumstein 1978 (JASA 64:1358-1368) - a stop release has
+#         invariant burst cues for place; Dorman, Studdert-Kennedy & Raphael
+#         1977 (Percept Psychophys 22:109-122) - burst and formant transition
+#         are functionally equivalent place cues.
+# # ASSUMPTION: 30 ms closure, 10 ms burst at 35% of the vowel's amplitude.
+#         The papers describe the gesture; the numbers are ours.
+VOICE_STOP_CLOSURE_MS = 30
+VOICE_STOP_BURST_MS = 10
+VOICE_STOP_BURST_GAIN = 0.35
 # # ASSUMPTION: a longer pause after a phrase, so two names that were queued
 #         at different times do not run into one four-syllable string.
 VOICE_PHRASE_GAP_MS = 250

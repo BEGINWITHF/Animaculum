@@ -518,6 +518,8 @@ body.awake .ico-trace {
           <th data-i18n="learn.pairs">word links</th><td id="wordPairs">—</td></tr>
       <tr><th data-i18n="learn.auditions">auditions</th><td id="auditions">—</td>
           <th data-i18n="learn.feedback">self-feedback</th><td id="feedback">—</td></tr>
+      <tr><th data-i18n="learn.forms">word forms</th>
+          <td id="wordForms" colspan="3">—</td></tr>
       <tr><th data-i18n="learn.key">key</th><td id="keyV">—</td>
           <th data-i18n="learn.streams">streams, this act</th><td id="streams">—</td></tr>
       <tr><th data-i18n="learn.awareness">awareness</th><td id="awareness">—</td>
@@ -788,6 +790,7 @@ const I18N = {
     "learn.sounds": "声音类别", "learn.uplink": "上行 收到 / 拒绝",
     "learn.words": "词单元", "learn.pairs": "词配对",
     "learn.auditions": "试听次数", "learn.feedback": "自听回灌",
+    "learn.forms": "词形（已固定的场景→音节串）",
     "token.cleaned": "令牌里有非 ASCII 字符，已去掉；请重新粘贴纯十六进制令牌",
     "learn.key": "调性", "learn.streams": "本次声流",
     "mode.major": "大调", "mode.minor": "小调",
@@ -818,7 +821,7 @@ const I18N = {
     "tip.card.body": "身体：疲劳、无聊、唤醒、效价、心情、好奇心、心情唤醒度。它们改变记忆门槛和说话的意愿，本身不是记忆。",
     "tip.card.voice": "它最近说了什么、为什么说、累计说了多少次。没有值得说的就不说。",
     "tip.card.memory": "记忆账本：事件数、睡眠次数、意识焦点里的条目、最近写入与丢弃的决策数。",
-    "tip.card.learn": "感官与词：看过的类别、听过的声音类别、词单元、词配对、试听次数、自听回灌。",
+    "tip.card.learn": "感官与词：看过的类别、听过的声音类别、词单元、词配对、试听次数、自听回灌，以及已经固定下来的词形（同一个场景重复使用的音节串）。",
     "tip.card.trends": "六条实时曲线：身体（疲劳/无聊/唤醒）、情绪（效价/心情/好奇心）、预测置信与新颖度、三个 horizon 的预测误差、记忆负载、主机 CPU/内存。两秒一个点，只保留最近几分钟。",
     "tip.card.diag": "诊断：注意力焦点、感官增益、预测误差、时钟修正、设备是否在线、看/听的统计与构建信息。",
     "tip.card.wm": "世界模型：每个感官、每个 horizon 一张零初始化线性预测器；与手工预测器并排跑影子模式，误差更低才让它接管。",
@@ -917,6 +920,7 @@ const I18N = {
     "learn.uplink": "uplink received / rejected",
     "learn.words": "word units", "learn.pairs": "word links",
     "learn.auditions": "auditions", "learn.feedback": "self-feedback",
+    "learn.forms": "word forms (settled scene -> syllables)",
     "token.cleaned": "the token held non-ASCII characters; they were removed - paste the plain hex token again",
     "learn.key": "key", "learn.streams": "streams, this act",
     "mode.major": "major", "mode.minor": "minor",
@@ -947,7 +951,7 @@ const I18N = {
     "tip.card.body": "The body: fatigue, boredom, arousal, valence, mood, curiosity, mood arousal. They move the memory gate and the wish to speak; they are not memories.",
     "tip.card.voice": "What it said lately, why it said it, and how many calls so far. If nothing is worth saying, it says nothing.",
     "tip.card.memory": "The memory ledger: events, sleep count, entries in the focus, and how many decisions were kept or dropped recently.",
-    "tip.card.learn": "Senses and words: categories seen, sound categories, word units, word links, auditions, self-feedback.",
+    "tip.card.learn": "Senses and words: categories seen, sound categories, word units, word links, auditions, self-feedback, and the word forms that have settled (one syllable sequence reused for a scene).",
     "tip.card.trends": "Six live curves: body (fatigue/boredom/arousal), affect (valence/mood/curiosity), prediction confidence and novelty, prediction error at three horizons, memory load, and host CPU/memory. One point every two seconds, last few minutes only.",
     "tip.card.diag": "Diagnostics: attention focus, sensory gain, prediction error, clock corrections, whether a device is live, sight and hearing counts, build info.",
     "tip.card.wm": "World model: one zero-initialised linear predictor per sense and horizon, in shadow mode beside the hand-built one; it steers only when its error is lower.",
@@ -1296,6 +1300,7 @@ function fill(j) {
   $("wordPairs").textContent = j.words?.associations ?? "—";
   $("auditions").textContent = j.words?.auditions ?? "—";
   $("feedback").textContent = j.words?.feedback ?? "—";
+  $("wordForms").textContent = j.words?.phrases ?? "—";
   const hearing = j.senses?.hearing || {};
   $("keyV").textContent = (hearing.mode && hearing.key)
     ? t("mode." + hearing.mode) + " " + hearing.key
@@ -1768,9 +1773,15 @@ function resonate(input, rate, hz, bandwidth) {
   return out;
 }
 
-function makeVowelPcm(f1, f2, ms) {
+function makeVowelPcm(f1, f2, ms, burstHz) {
+  // A canonical syllable is CV, so a stop can be prepended: 30 ms of
+  // closure, then a 10 ms release burst whose centre is the vowel's own F2
+  // locus, then the vowel (Stevens & Blumstein 1978; Dorman et al. 1977).
   const rate = 44100;
   const count = Math.max(1, Math.floor(rate * ms / 1000));
+  const closure = burstHz ? Math.floor(rate * 0.030) : 0;
+  const burst = burstHz ? Math.floor(rate * 0.010) : 0;
+  const lead = closure + burst;
   const source = new Float64Array(count);
   const period = Math.max(1, Math.floor(rate / 120.0));
   for (let i = 0; i < count; i += period) source[i] = 1.0;
@@ -1778,7 +1789,7 @@ function makeVowelPcm(f1, f2, ms) {
                           rate, f2, 110.0);
   let peak = 0.0;
   for (const value of shaped) peak = Math.max(peak, Math.abs(value));
-  const pcm = new Int16Array(count);
+  const pcm = new Int16Array(lead + count);
   if (peak <= 0) return pcm;
   const fade = Math.min(count / 4, Math.floor(rate / 100));
   for (let i = 0; i < count; i++) {
@@ -1786,7 +1797,19 @@ function makeVowelPcm(f1, f2, ms) {
     if (i < fade) envelope = i / fade;
     else if (i > count - fade) envelope = (count - i) / fade;
     const value = shaped[i] / peak * 9000.0 * 0.8 * envelope;
-    pcm[i] = Math.max(-32768, Math.min(32767, Math.round(value)));
+    pcm[lead + i] = Math.max(-32768, Math.min(32767, Math.round(value)));
+  }
+  if (burstHz) {
+    // Deterministic noise, decaying over the burst, centred on burstHz.
+    let seed = 20261102;
+    for (let i = 0; i < burst; i++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      const noise = (seed / 0x7fffffff) * 2 - 1;
+      const envelope = 1.0 - i / burst;
+      const value = Math.sin(2 * Math.PI * burstHz * i / rate) * noise *
+                    9000.0 * 0.35 * envelope;
+      pcm[closure + i] = Math.max(-32768, Math.min(32767, Math.round(value)));
+    }
   }
   return pcm;
 }
@@ -1847,14 +1870,17 @@ async function playVoice(command) {
     const f1 = Number(command.f1) || 0;
     const f2 = Number(command.f2) || 0;
     const ms = Number(command.ms) || 250;
-    const pcm = makeVowelPcm(f1, f2, ms);
+    const burstHz = command.onset === "stop"
+      ? (Number(command.burst_hz) || 0) : 0;
+    const pcm = makeVowelPcm(f1, f2, ms, burstHz);
+    const played = ms + (burstHz ? 40 : 0);
     if (voiceLoop.direct) {
       // Mute the room before the sound starts, not after: a chunk that was
       // already being collected would otherwise carry the speaker into the
       // ear as a second hearing.
-      voiceLoop.muteUntil = performance.now() + ms + 400;
+      voiceLoop.muteUntil = performance.now() + played + 400;
     }
-    await playPcm(pcm, ms);
+    await playPcm(pcm, played);
     if (voiceLoop.direct) await sendLoopback(pcm);
     return;
   }

@@ -1193,7 +1193,9 @@ function drawCharts() {
 function drawCall(notes) {
   // A vowel is two resonances, not a stack of partials (Fant 1960): F1 low
   // and F2 higher, drawn on a log frequency axis.  The pair is what the ear
-  // that learned the sound listens for.
+  // that learned the sound listens for.  A phrase is a list of syllables
+  // (2026-11-02), so draw the last one - the most recent sound.
+  if (Array.isArray(notes)) notes = notes[notes.length - 1];
   const c = $("callCanvas"), ctx = c.getContext("2d");
   const w = c.width, h = c.height;
   ctx.clearRect(0, 0, w, h);

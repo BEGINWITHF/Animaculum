@@ -661,11 +661,12 @@ class Operator:
             ]
             words.feedback_count += 1
             words.last_heard[best] = now
-            words._expected = None
+            words.clear_expected()
             self.senses._save_state(force=True)
             self_heard = True
 
-        expected = getattr(words, "_expected", None) if words is not None else None
+        expected = (words.expected_self()
+                    if words is not None else None)
         return {
             "ok": True,
             "self": self_heard,
@@ -810,11 +811,15 @@ def main(host_only=False):
             if call is None:
                 # CAP-11 stage 2: the sound that keeps arriving with what is
                 # in front of it.  Said only when the association is strong
-                # and it has not just said it.
+                # and it has not just said it.  A name is a short phrase
+                # (2026-11-02): say, gap, say.
                 scene = "|".join(sorted(set(senses.seeing.last_induction or [])))
-                call = voice.name(senses.words, scene, time.time(), body)
-            if call is not None and uplink is not None:
-                uplink.queue_command(call)
+                calls = voice.name(senses.words, scene, time.time(), body)
+            else:
+                calls = [call]
+            if calls and uplink is not None:
+                for command in calls:
+                    uplink.queue_command(command)
                 # CAP-11 stage 3 used to arm the self-hearing window here.
                 # It is armed when the device *takes* the command now: the
                 # phone polls every couple of seconds, so a window opened at
@@ -824,8 +829,13 @@ def main(host_only=False):
                 # process down on 2026-10-30: one missing key in a print
                 # statement, restarted by the supervisor, a whole teaching
                 # session lost.  Output must never be able to kill the bot.
-                print("\n[voice] %s - %s"
-                      % (call.get("call", "?"), call.get("why", "")))
+                spoken = [c for c in calls if c.get("cmd") == "say"]
+                first = spoken[0] if spoken else calls[0]
+                suffix = (" (%d syllables)" % len(spoken)
+                          if len(spoken) > 1 else "")
+                print("\n[voice] %s - %s%s"
+                      % (first.get("call", "?"), first.get("why", ""),
+                         suffix))
 
             # The ledger goes to disk on its own schedule, not only when
             # sleep happens to run.  A hard kill used to lose everything

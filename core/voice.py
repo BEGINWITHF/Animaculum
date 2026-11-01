@@ -20,15 +20,20 @@ is that it is not a lookup of a word: it is a hierarchy with a loop.
   of that loop.
 
 The bot has the last two boxes only.  It has no concept layer (IO-6: no
-stored language, no names) and no formulation layer (no phonology, no
-lexicon).  What it *does* have is a body state - fatigue, boredom, arousal,
-prediction error - and an articulator, which here is a sine wave.
+stored language, no names) and no formulation layer in the linguistic sense
+(no lexicon of ours, no syntax).  What it *does* have is a body state -
+fatigue, boredom, arousal, prediction error - an articulator, and, since the
+word learner began, a small inventory of vowel units it built itself.
 
-So this file implements the articulatory end of that hierarchy and nothing
-above it.  What comes out is **prosody, not speech**: pitch height, pitch
-direction, duration, rhythm.  That is deliberately the infant's first
-channel - before words, a baby communicates distress and contentment by
-prosody alone - and it is honest: a category index cannot be pronounced.
+So this file implements the articulatory end and one step above it.  It
+starts with **prosody**: pitch height, direction, duration, rhythm.  That is
+the infant's first channel - before words, a baby communicates distress and
+contentment by prosody alone.  On top of it, `name()` now makes the first
+canonical phrases: two syllables taken from the units that keep arriving
+with a scene, reduplicated or variegated, with a short gap between them.
+
+That is babble, not language.  There is still no meaning attached to a
+sequence, no syntax, no consonants, and nothing longer than two syllables.
 
 WHY IT IS NOT A VOICE PACK
 --------------------------
@@ -40,13 +45,22 @@ body state, so the mapping can be read, tested and argued with:
     boredom high      -> low, sparse, repeated
     calm              -> nothing at all
 
+WHAT THE FEEDBACK HALF DOES NOW
+-------------------------------
+A person hears their own voice and corrects within about a hundred
+milliseconds; that is what makes the loop a loop rather than a loudspeaker.
+The phone's microphone, and now the panel's, feed the sound back through the
+same ear.  `words.expect_self` arms one target per syllable, and each one
+that comes back drifts the template toward what actually left the mouth
+(CAP-11 stage 3).  Oller & Eilers (1988) is the reason this is not optional:
+canonical babbling depends on hearing.
+
 WHAT IS STILL MISSING
 ---------------------
-The feedback half.  A person hears their own voice and corrects within about
-a hundred milliseconds; that is what makes the loop a loop rather than a
-loudspeaker.  The phone could do it - its microphone is already open - but
-that is the next clause, not this one, and pretending to have it would be
-the kind of claim this repository is written against.
+Meaning, syntax, consonants, and anything longer than the current two
+syllables.  A phrase is a shape made of sounds the bot already knows; it is
+not a word that refers to anything, and nothing here can be read back as a
+sentence.
 """
 
 import math
@@ -163,34 +177,55 @@ class Voice:
 
     def name(self, words, scene, now, body=None, minimum_lift=2.0):
         """
-        Say the sound that keeps arriving with what is in front of it.
+        Say the sound that keeps arriving with what is in front of it, as a
+        short canonical phrase rather than one vowel.
 
-        Not naming in the human sense: it emits the learned template, not a
-        word of ours.  That is the point - IO-6 constrains what it stores,
-        not what it emits, so the mouth is free; what it has to say is only
-        what it has heard and can reproduce.
+        Two syllables, from the units the scene is actually associated with:
+
+            reduplicated  the same unit twice   (lift is clearly highest)
+            variegated    the two best units    (the two are close)
+
+        The reduplicated form comes first in development - MacNeilage & Davis
+        (2000) trace the internal structure of early word forms to the
+        mandibular oscillation frame - and the variegated one needs two
+        distinct units, which is de Boer's (2000) contrast condition for a
+        vowel inventory.  Neither is a word of ours: the units are templates
+        it built from what it heard (IO-6, DATA-7).
+
+        Returns a list of commands (say, gap, say), or [] for silence.  The
+        gap is a `tone` command with frequency 0, which both mouths already
+        understand, so no protocol changed.
 
         Same repeat rule as the calls: a creature that repeats one sound
         every second is a smoke alarm.
         """
         if words is None or not scene:
-            return None
-        best = words.guess(scene, top=1)
-        if not best:
-            return None
-        lift, unit, _count = best[0]
-        if lift < minimum_lift:
-            return None
-        # One word per unit, five minutes apart - but different words may be
-        # said close together.  Naming three objects in a row is a
-        # conversation; repeating one name is a stuck record.
-        slot = "name:%d" % unit
-        if not self._quiet_long_enough(slot, now):
-            return None
+            return []
+        ranked = [row for row in words.guess(scene, top=3)
+                  if row[0] >= minimum_lift]
+        if not ranked:
+            return []
 
-        partials = words.render(unit)
-        if not partials:
-            return None
+        units = [ranked[0][1]]
+        if len(ranked) > 1 and \
+                ranked[0][0] < P.VOICE_REDUPLICATION_RATIO * ranked[1][0]:
+            units.append(ranked[1][1])      # variegated: two distinct sounds
+        else:
+            units.append(ranked[0][1])      # reduplicated: the same one again
+        units = units[:max(1, int(P.VOICE_SYLLABLES_MAX))]
+
+        # A phrase is one utterance for the repeat rule, not one per syllable.
+        slot = "name:" + "-".join(str(unit) for unit in units)
+        if not self._quiet_long_enough(slot, now):
+            return []
+
+        rendered = []
+        for unit in units:
+            partials = words.render(unit)
+            if partials:
+                rendered.append((unit, partials))
+        if not rendered:
+            return []
 
         self.last_spoken[slot] = now
         self.last_call = "name"
@@ -199,16 +234,40 @@ class Voice:
         self.log.append({
             "t": round(now, 1), "call": "name",
             "why": "the sound that keeps arriving with this",
-            "notes": partials, "unit": unit, "lift": lift,
+            "notes": [partials for _unit, partials in rendered],
+            "units": [unit for unit, _partials in rendered],
+            "lift": ranked[0][0],
             "fatigue": round(body.fatigue(now), 3) if body else 0.0,
             "boredom": round(body.boredom(now), 3) if body else 0.0,
             "arousal": round(body.arousal(now), 3) if body else 0.0,
             "asleep": False,
         })
         del self.log[:-20]
-        return {"cmd": "say", "call": "name",
+
+        commands = []
+        for index, (unit, partials) in enumerate(rendered):
+            if index:
+                commands.append({
+                    "cmd": "tone", "call": "gap",
+                    "why": "between syllables",
+                    "notes": [[0, int(P.VOICE_SYLLABLE_GAP_MS)]],
+                })
+            commands.append({
+                "cmd": "say", "call": "name",
                 "why": "the sound that keeps arriving with this",
-                "f1": partials["f1"], "f2": partials["f2"], "ms": 250}
+                "f1": partials["f1"], "f2": partials["f2"],
+                "ms": int(P.VOICE_SYLLABLE_MS),
+                "unit": unit, "syllable": index + 1,
+                "of": len(rendered),
+            })
+        # Trailing pause: a later phrase may already be queued behind this
+        # one, and without it the two would run together into one string.
+        commands.append({
+            "cmd": "tone", "call": "gap",
+            "why": "after the phrase",
+            "notes": [[0, int(P.VOICE_PHRASE_GAP_MS)]],
+        })
+        return commands
     
     def _record(self, kind, now, body, pipeline):
         """Say it, and keep the receipt: what was said, and from what state."""

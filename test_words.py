@@ -137,13 +137,14 @@ def test_render_gives_the_two_resonances():
 def test_nothing_is_said_before_anything_is_learned():
     from core.voice import Voice
     words = Words()
-    assert Voice().name(words, "cup", 100.0) is None
+    assert Voice().name(words, "cup", 100.0) == []
 
 
 def test_it_says_the_sound_that_kept_arriving_with_this():
     """
     Stage two of route A: not a word of ours - the template it heard, given
     back by a mouth made of sines.  IO-6 constrains storage, not output.
+    Since 2026-11-02 a name is a two-syllable phrase.
     """
     from core.voice import Voice
     words = Words()
@@ -151,12 +152,18 @@ def test_it_says_the_sound_that_kept_arriving_with_this():
         words.observe(vowel(500, 1500), RATE, "cup")
         words.observe(vowel(300, 800), RATE, "table")
 
-    call = Voice().name(words, "cup", 100.0)
+    calls = Voice().name(words, "cup", 100.0)
 
-    assert call is not None
-    assert call["cmd"] == "say"
-    assert call["call"] == "name"
-    assert call["f1"] > 0 and call["f2"] > call["f1"]
+    assert calls
+    syllables = [c for c in calls if c["cmd"] == "say"]
+    assert len(syllables) == 2
+    assert syllables[0]["call"] == "name"
+    assert syllables[0]["f1"] > 0 and syllables[0]["f2"] > syllables[0]["f1"]
+    # say, gap, say, longer gap: both gaps are tone commands the mouths
+    # already read as silence.
+    assert [c["cmd"] for c in calls] == ["say", "tone", "say", "tone"]
+    assert calls[1]["notes"] == [[0, 90]]
+    assert calls[3]["notes"] == [[0, 250]]
 
 
 def test_a_spoken_name_looks_like_a_call():
@@ -170,11 +177,12 @@ def test_a_spoken_name_looks_like_a_call():
         words.observe(vowel(300, 800), RATE, "table")
 
     from core.voice import Voice
-    call = Voice().name(words, "cup", 100.0)
+    calls = Voice().name(words, "cup", 100.0)
 
-    assert call is not None
-    assert "why" in call and call["why"]
-    assert "call" in call
+    assert calls
+    for call in calls:
+        assert "why" in call and call["why"]
+        assert "call" in call and call["call"]
 
 
 def test_a_sound_the_gate_rejected_teaches_no_words(tmp_path):
@@ -280,6 +288,35 @@ def test_hearing_my_own_voice_calibrates_the_template():
     assert units == []                      # my voice is not news
     assert words.feedback_count == 1
     assert not np.allclose(words.templates[0], before)
+
+
+def test_a_phrase_arms_one_target_per_syllable():
+    """
+    2026-11-02: a name is two syllables and the device takes both commands in
+    one poll.  One expected window would leave the first syllable
+    unrecognised.
+    """
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.expect_self(500, 1500, now=0.0)
+    words.expect_self(510, 1490, now=0.3)
+
+    assert len(words._expected) == 2
+    words.observe(vowel(500, 1500), RATE, "cup", now=1.0)
+    assert words.feedback_count == 1
+    assert len(words._expected) == 1
+    words.observe(vowel(510, 1490), RATE, "cup", now=2.0)
+    assert words.feedback_count == 2
+    assert words._expected == []
+
+
+def test_an_expired_target_is_dropped():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.expect_self(500, 1500, now=0.0, window=2.0)
+
+    assert words.expected_self(now=1.0) is not None
+    assert words.expected_self(now=3.0) is None
 
 
 def test_a_foreign_sound_does_not_count_as_my_voice():

@@ -299,6 +299,7 @@ def test_the_panel_has_trend_charts_and_diagnostics(panel):
     base, _ = panel
     _, body = request(base + "/")
     page = body.decode("utf-8")
+    assert "if (Array.isArray(notes))" in page      # phrase notes -> last syllable
     for element in ("bodyChart", "affectChart", "predChart", "predErrChart",
                     "memChart", "hostChart",
                     "focusPair", "senseGain", "predErrors", "clockAdjust",

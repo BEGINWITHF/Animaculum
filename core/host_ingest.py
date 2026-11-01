@@ -294,8 +294,9 @@ class HostIngest:
                     float(what[0][9])), 1)
             except (IndexError, TypeError, ValueError):
                 pass
-        expected = getattr(getattr(self.senses, "words", None),
-                           "_expected", None)
+        words_now = getattr(self.senses, "words", None)
+        expected = (words_now.expected_self()
+                    if words_now is not None else None)
         expected_f1 = round(float(expected[0]), 1) if expected else None
         expected_f2 = round(float(expected[1]), 1) if expected else None
 

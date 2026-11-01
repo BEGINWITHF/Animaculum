@@ -145,6 +145,50 @@ def test_the_log_is_bounded(tmp_path):
     assert len(voice.log) == 20
 
 
+class RankedWords:
+    """Just enough of Words for the phrase rule: a ranking and a render."""
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def guess(self, scene, top=3):
+        return self.rows[:top]
+
+    def render(self, unit):
+        return {"f1": 300 + 100 * unit, "f2": 900 + 200 * unit,
+                "f3": 2500, "bands": []}
+
+
+def units_of(calls):
+    return [c.get("unit") for c in calls if c["cmd"] == "say"]
+
+
+def test_a_dominant_sound_is_reduplicated():
+    """The first canonical shape: the same syllable twice (MacNeilage 2000)."""
+    words = RankedWords([(6.0, 0, 10), (1.0, 1, 5)])
+    calls = Voice().name(words, "cup", 100.0)
+    assert units_of(calls) == [0, 0]
+    assert [c["cmd"] for c in calls] == ["say", "tone", "say", "tone"]
+
+
+def test_two_close_sounds_make_a_variegated_phrase():
+    """Two distinct units is de Boer's contrast condition for an inventory."""
+    words = RankedWords([(3.0, 0, 10), (2.8, 1, 5)])
+    calls = Voice().name(words, "cup", 100.0)
+    assert units_of(calls) == [0, 1]
+
+
+def test_a_weak_association_says_nothing():
+    assert Voice().name(RankedWords([(1.2, 0, 4)]), "cup", 100.0) == []
+
+
+def test_the_same_phrase_is_not_repeated_immediately():
+    words = RankedWords([(6.0, 0, 10), (1.0, 1, 5)])
+    voice = Voice()
+    assert voice.name(words, "cup", 100.0)
+    assert voice.name(words, "cup", 101.0) == []
+
+
 def test_every_call_has_notes_and_a_reason():
     for name, call in CALLS.items():
         assert call["notes"], name

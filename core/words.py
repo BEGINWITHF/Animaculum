@@ -330,7 +330,9 @@ class Words:
         self.units = collections.Counter()   # unit -> count
         self.seen = 0
         self.feedback_count = 0              # own voice heard back
-        self._expected = None                # (f1, f2, at, window)
+        # Self-hearing targets still owed a sound: [(f1, f2, at, window)].
+        # A phrase arms one per syllable, in playback order (2026-11-02).
+        self._expected = []
 
     def _unit_for(self, vector):
         """
@@ -411,12 +413,39 @@ class Words:
         formants are close to what was emitted, the template is nudged toward
         what was actually heard - the same drift rule as any other match.
 
+        Since 2026-11-02 a name is two syllables, and the device takes both
+        commands in one poll.  Arming a single target would leave only the
+        last syllable recognisable, so the window is a small queue; each
+        syllable that comes back consumes its own target.
+
         `window` is how long the sound is still "mine"; # ASSUMPTION: two
         seconds, because the command has a 60 s TTL but a voice in a room is
         gone in about that long.
         """
         now = time.time() if now is None else now
-        self._expected = (float(f1), float(f2), float(now), float(window))
+        self._prune_expected(now)
+        self._expected.append(
+            (float(f1), float(f2), float(now), float(window)))
+        del self._expected[:-8]
+
+    def _prune_expected(self, now):
+        """Forget self-hearing targets whose sound is already over."""
+        if not isinstance(self._expected, list):
+            self._expected = []
+        self._expected = [target for target in self._expected
+                          if now - target[2] <= target[3]]
+
+    def expected_self(self, now=None):
+        """The oldest target still live, for diagnostics; None when idle."""
+        if not isinstance(self._expected, list):
+            return None
+        now = time.time() if now is None else now
+        self._prune_expected(now)
+        return self._expected[0] if self._expected else None
+
+    def clear_expected(self):
+        """Drop every armed target (the direct loopback already calibrated)."""
+        self._expected = []
 
     def is_self(self, vector, now=None):
         """
@@ -427,17 +456,25 @@ class Words:
         uses it to decide that a sound is not an observation of the world at
         all (2026-10-31).
         """
-        expected = getattr(self, "_expected", None)
-        if expected is None or vector is None or len(vector) < 10:
-            return False
+        return self._match_expected(vector, now) is not None
+
+    def _match_expected(self, vector, now=None):
+        """Index of the armed target this sound matches, or None."""
+        if vector is None or len(vector) < 10:
+            return None
+        if not isinstance(self._expected, list):
+            return None
         now = time.time() if now is None else now
-        f1, f2, at, window = expected
-        if now - at > window:
-            return False
+        self._prune_expected(now)
         heard_f1 = formants.hz_from_fraction(float(vector[8]))
         heard_f2 = formants.hz_from_fraction(float(vector[9]))
-        return (abs(heard_f1 - f1) / max(f1, 1.0) <= SELF_TOLERANCE
-                and abs(heard_f2 - f2) / max(f2, 1.0) <= SELF_TOLERANCE)
+        best, best_distance = None, float("inf")
+        for index, (f1, f2, _at, _window) in enumerate(self._expected):
+            distance = (abs(heard_f1 - f1) / max(f1, 1.0)
+                        + abs(heard_f2 - f2) / max(f2, 1.0))
+            if distance <= 2.0 * SELF_TOLERANCE and distance < best_distance:
+                best, best_distance = index, distance
+        return best
 
     def _self_heard(self, vector, now):
         """
@@ -446,10 +483,8 @@ class Words:
         "Own voice" is formant proximity, not a label: the sound must arrive
         inside the window and within SELF_TOLERANCE of the emitted pair.
         """
-        if not self.is_self(vector, now):
-            expected = getattr(self, "_expected", None)
-            if expected is not None and now - expected[2] > expected[3]:
-                self._expected = None
+        matched = self._match_expected(vector, now)
+        if matched is None:
             return False
         # It is mine: drift the unit toward what actually came out.  The
         # nearest existing unit, never a new one - the mouth is trying to say
@@ -465,7 +500,7 @@ class Words:
         self.templates[best] = ((1.0 - SELF_FEEDBACK_GAIN)
                                 * self.templates[best]
                                 + SELF_FEEDBACK_GAIN * vector)
-        self._expected = None
+        del self._expected[matched]
         self.feedback_count += 1
         self.last_heard[best] = now
         return True

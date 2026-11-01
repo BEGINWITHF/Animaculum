@@ -823,6 +823,30 @@ VOICE_GAP_S = 5
 VOICE_FATIGUE_AT = 0.45
 VOICE_BOREDOM_AT = 0.8
 
+# A name is no longer one vowel: it is a short canonical phrase, two
+# syllables built from the units that keep arriving with the scene.
+# SOURCE: MacNeilage & Davis 2000 (Science 288:527-531) - the internal
+#         structure of early word forms is the mandibular oscillation frame,
+#         so a reduplicated syllable (the same unit twice) is the first
+#         canonical shape, not a degenerate one.
+# SOURCE: Oller & Eilers 1988 (Child Dev 59:441-449) - canonical babbling
+#         depends on hearing, which is why the self-hearing loop is part of
+#         this and not decoration.
+# # ASSUMPTION: 250 ms per syllable, 90 ms between them, at most two
+#         syllables.  The sources describe the shape; the durations are ours.
+VOICE_SYLLABLE_MS = 250
+VOICE_SYLLABLE_GAP_MS = 90
+VOICE_SYLLABLES_MAX = 2
+# # ASSUMPTION: a longer pause after a phrase, so two names that were queued
+#         at different times do not run into one four-syllable string.
+VOICE_PHRASE_GAP_MS = 250
+
+# SOURCE: de Boer 2000 (J Phon 28:441-465) - vowel inventories self-organise
+#         from imitation and enough contrast between the sounds.
+# # ASSUMPTION: how much higher the top unit's lift must be before the phrase
+#         is reduplicated rather than variegated.  1.5 is ours.
+VOICE_REDUPLICATION_RATIO = 1.5
+
 # # ASSUMPTION: a command that the device did not collect in time is dropped.
 #         A cry from a minute ago is no longer about anything.
 VOICE_TTL_S = 60.0

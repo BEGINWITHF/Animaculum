@@ -37,6 +37,9 @@ running for real, long enough for the data to mean anything.
 - **Cross-modal recall binding** (`OPEN-35`) — retrieving one modality brings
   the near-simultaneous episode from the other along, without merging the two
   episodes.
+- **A durable cross-modal link** (`OPEN-37`) — the near-simultaneous pair
+  stores each other's keys in `bound`, so the association survives sleep and
+  restart; the two traces still keep their own `kind` and `what`.
 - **Slow arousal** (`OPEN-34`) — a second affect dimension that outlasts the
   fast arousal and feeds the emotion read-out.
 - **Curiosity with a tail** (`OPEN-33`) — the per-event learning-progress

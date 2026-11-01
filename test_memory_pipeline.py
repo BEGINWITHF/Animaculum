@@ -627,7 +627,7 @@ def test_long_term_stores_only_the_five_episode_fields(tmp_path):
     ep = p.episodes.find("seeing", {"objects": ["cup"], "where": "desk"})
     assert ep is not None
     assert set(ep) == {"when_first", "when_last_rehearsed",
-                       "where", "what", "kind", "summary"}
+                       "where", "what", "kind", "summary", "bound"}
     assert ep["where"] == "desk"
     assert ep["when_first"] == 1000.0
 
@@ -972,6 +972,30 @@ def test_a_sound_far_from_the_sight_is_not_bound(tmp_path):
     hits = store.retrieve("seeing", {"what": [[0.01] * 19]},
                           context=[0.0] * 19, now=1000.0)
     assert hits[0]["bound"] == []
+
+
+def test_cross_modal_binding_is_persisted_on_both_episodes(tmp_path):
+    """OPEN-37: the link is durable, not only computed at recall time."""
+    root = str(tmp_path / "mem")
+    store = LongTermEpisodes(root, budget=100)
+    store.promote({"kind": "seeing", "payload": {"what": [[0.0] * 19]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 19)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.10, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+
+    seeing = store.find("seeing", {"what": [[0.0] * 19]})
+    hearing = store.find("hearing", {"what": [[0.0] * 11]})
+    assert len(seeing["bound"]) == 1
+    assert len(hearing["bound"]) == 1
+    store.save()
+
+    again = LongTermEpisodes(root, budget=100)
+    seeing = again.find("seeing", {"what": [[0.0] * 19]})
+    hearing = again.find("hearing", {"what": [[0.0] * 11]})
+    assert len(seeing["bound"]) == 1
+    assert len(hearing["bound"]) == 1
 
 
 def test_a_corrupt_episode_store_is_quarantined(tmp_path):

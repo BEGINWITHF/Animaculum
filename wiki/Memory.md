@@ -184,6 +184,12 @@ suppression index, not a second forgetting curve (`OPEN-27`; Anderson, Bjork &
 Bjork 1994). It is capped, recovers in minutes, and never touches the episode,
 so remembering one thing is not the same as erasing another.
 
+Two episodes from different senses that began within 0.25 s of each other carry
+each other's keys in `bound` (`OPEN-37`). That is an association, not a merged
+`what`: the sight and the sound remain separately sourced, but retrieving one
+brings the other along. A person can recall a room as one occasion without the
+two traces becoming one field.
+
 ## 7. Where the numbers live
 
 Every constant is in `core/parameters.py`, each next to the paper it came

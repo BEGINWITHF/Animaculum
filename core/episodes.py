@@ -162,6 +162,31 @@ class LongTermEpisodes:
         if isinstance(what, dict):
             payload_where = what.get("where")
 
+        # A durable cross-modal link: if an episode of the other sense began
+        # within the binding window, the two become each other's `bound`
+        # partners.  This is an association, not a merged `what`; a person
+        # can recall a sight and a sound as one occasion without the two
+        # traces becoming one field (OPEN-37).
+        start = float(entry.get("when_first", now))
+        bound = []
+        for other in self.episodes:
+            if other.get("kind") == kind:
+                continue
+            other_start = other.get("when_first")
+            if not isinstance(other_start, (int, float)):
+                continue
+            if abs(float(other_start) - start) > MULTISENSORY_BINDING_WINDOW_S:
+                continue
+            other_key = _episode_key(other.get("kind"), other.get("what"))
+            if other_key == key or other_key in bound:
+                continue
+            bound.append(other_key)
+            links = other.setdefault("bound", [])
+            if key not in links:
+                links.append(key)
+            if len(bound) >= 3:
+                break
+
         self._index[key] = len(self.episodes)
         self.episodes.append({
             "when_first": entry.get("when_first", now),
@@ -169,6 +194,10 @@ class LongTermEpisodes:
             "where": payload_where,
             "what": what,
             "kind": kind,
+            # A list of content-free episode keys in the other modality.
+            # It is an association, not an engineering score; old episodes
+            # load with an empty list.
+            "bound": bound,
             # The gist, when the pipeline had one.  Old entries load with
             # None rather than a fabricated summary (2026-10-31).
             "summary": entry.get("summary"),
@@ -354,22 +383,27 @@ class LongTermEpisodes:
         # other along.  The episode schema is untouched (OPEN-32/OPEN-35).
         for hit in hits:
             episode = hit["episode"]
-            other_kind = ("hearing" if episode.get("kind") == "seeing"
-                          else "seeing")
-            start = episode.get("when_first")
-            bound = []
-            if isinstance(start, (int, float)):
-                for other in self.episodes:
-                    if other.get("kind") != other_kind:
-                        continue
-                    other_start = other.get("when_first")
-                    if not isinstance(other_start, (int, float)):
-                        continue
-                    if abs(float(other_start) - float(start)) <= \
-                            MULTISENSORY_BINDING_WINDOW_S:
-                        bound.append(other)
-                        if len(bound) >= 3:
-                            break
+            bound = [self.episodes[self._index[linked]]
+                     for linked in (episode.get("bound") or [])
+                     if linked in self._index]
+            if not bound:
+                # Old episodes predate the persisted link; fall back to the
+                # event start times for this read, without writing anything.
+                other_kind = ("hearing" if episode.get("kind") == "seeing"
+                              else "seeing")
+                start = episode.get("when_first")
+                if isinstance(start, (int, float)):
+                    for other in self.episodes:
+                        if other.get("kind") != other_kind:
+                            continue
+                        other_start = other.get("when_first")
+                        if not isinstance(other_start, (int, float)):
+                            continue
+                        if abs(float(other_start) - float(start)) <= \
+                                MULTISENSORY_BINDING_WINDOW_S:
+                            bound.append(other)
+                            if len(bound) >= 3:
+                                break
             hit["bound"] = bound
 
         return hits
@@ -409,6 +443,14 @@ class LongTermEpisodes:
                           if key in self._index}
         self._suppression = {key: value for key, value in self._suppression.items()
                              if key in self._index}
+        # Drop links to episodes that no longer exist, and a self-link if an
+        # old file has one.
+        for key, pos in self._index.items():
+            episode = self.episodes[pos]
+            episode["bound"] = [
+                linked for linked in (episode.get("bound") or [])
+                if linked in self._index and linked != key
+            ]
 
     def _load(self):
         data = statefile.load(self._state_path())
@@ -416,6 +458,7 @@ class LongTermEpisodes:
         self.episodes = [e for e in loaded if isinstance(e, dict)]
         for episode in self.episodes:
             episode.setdefault("summary", None)     # written before 2026-10-31
+            episode.setdefault("bound", [])         # written before 2026-11-01
         contexts = data.get("contexts", {}) if isinstance(data, dict) else {}
         self._contexts = {
             str(key): [float(v) for v in value]

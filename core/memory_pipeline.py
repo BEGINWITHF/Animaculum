@@ -380,6 +380,12 @@ class MemoryPipeline:
         self.segments = {}        # kind -> {key, seq, started, model, baseline, shock_slot}
         self.segment_seq = 0      # monotonic, so keys stay unique across restarts
 
+        # The slow situation around the current moment (OPEN-25).  Not a
+        # memory: it is the retrieval cue's context, drifting across events
+        # rather than stamped per observation (Howard & Kahana 2002).
+        self.context = {}         # kind -> flat descriptor vector
+        self.context_ts = {}      # kind -> last update time
+
         # Rhythm state - OPEN-12 two-process model.  Nothing here is a
         # schedule: `asleep` flips when Process S crosses a circadian-modulated
         # threshold, and `pressure` is integrated with the exact exponential.
@@ -528,7 +534,21 @@ class MemoryPipeline:
             "when_last_rehearsed": now,
             "hits": 1,
             "summary": summary,
+            # The situation this event opened in.  It is an index for later
+            # retrieval, not an episode field; promote() moves it to the
+            # store's context index and drops it from the working entry.
+            "context": list(self.context.get(kind) or []),
         }
+        # A cue from the current situation may bring back an older episode.
+        # A successful retrieval is rehearsal (Roediger & Karpicke 2006), so
+        # the hit's existing clock moves forward; failure to cross the floor
+        # changes nothing.  This happens once per new event, not per frame.
+        if not self.asleep:
+            hits = self.episodes.retrieve(
+                kind, payload, context=self.context.get(kind),
+                now=now, threshold=P.RETRIEVAL_THRESHOLD)
+            if hits:
+                self.episodes.rehearse(hits[0]["episode"], now)
         self._to_focus(entry)
         self.total_recorded += 1
         self.events_since_sleep += 1
@@ -628,6 +648,30 @@ class MemoryPipeline:
             pass
 
     # -- segmentation (OPEN-16 G, OPEN-21 point B) --------------------
+    def _update_context(self, kind, situation, now):
+        """
+        Drift the situation vector for this sense.
+
+        Howard & Kahana (2002) model temporal context as a slowly changing
+        distributed state, not a timestamp: it carries the recent past and is
+        the cue that brings earlier episodes back.  A leaky average is the
+        smallest version of that; the 30 s is ours (parameters.py).
+        """
+        if not situation:
+            return
+        previous = self.context.get(kind)
+        last = self.context_ts.get(kind)
+        if not previous or len(previous) != len(situation):
+            self.context[kind] = [float(v) for v in situation]
+        else:
+            dt = max(0.0, float(now) - float(last)) if last else 0.0
+            alpha = 1.0 - math.exp(-dt / max(P.CONTEXT_TAU_S, 1e-9))
+            self.context[kind] = [
+                old + alpha * (new - old)
+                for old, new in zip(previous, situation)
+            ]
+        self.context_ts[kind] = now
+
     def _segment(self, kind, payload, now, attention=1.0):
         """
         Decide which event this observation belongs to, and return its key.
@@ -656,6 +700,7 @@ class MemoryPipeline:
         """
         state = self.segments.get(kind)
         situation = _payload_vector(payload)
+        self._update_context(kind, situation, now)
         window = float(self.policy["window_s"])
         slot = int(now // window) if window > 0 else 0
 
@@ -987,7 +1032,8 @@ class MemoryPipeline:
     def _promote(self, entry, now=None):
         """Hand one entry to the long term episode store (OPEN-17)."""
         try:
-            return bool(self.episodes.promote(entry, now=now))
+            return bool(self.episodes.promote(
+                entry, now=now, context=entry.get("context")))
         except Exception:
             return False
 
@@ -1065,6 +1111,10 @@ class MemoryPipeline:
             self.recent = state.get("recent", [])
             self.segments = state.get("segments", {})
             self.segment_seq = state.get("segment_seq", 0)
+            # Retrieval context survives a restart; a cue after a reboot
+            # should still know what the room was like a moment ago.
+            self.context = state.get("context", {}) or {}
+            self.context_ts = state.get("context_ts", {}) or {}
             # OPEN-12: the rhythm itself survives a restart - a sleeping bot
             # that is switched off is still asleep when it comes back.
             self.asleep = state.get("asleep", self.asleep)
@@ -1149,6 +1199,8 @@ class MemoryPipeline:
             "recent": self.recent,
             "segments": self.segments,
             "segment_seq": self.segment_seq,
+            "context": self.context,
+            "context_ts": self.context_ts,
             "sleep_reports": self.sleep_reports,
             "last_updated": datetime.now().isoformat(),
         }

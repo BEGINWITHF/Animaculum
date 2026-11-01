@@ -728,6 +728,95 @@ def test_an_old_episode_loads_with_no_summary(tmp_path):
     assert store.episodes[0]["summary"] is None      # not fabricated
 
 
+def test_a_cue_finds_a_similar_episode_without_an_exact_key(tmp_path):
+    """
+    OPEN-25: retrieval is cue-dependent, not a byte lookup.  A cue near an
+    episode's content must find it even though `find()` returns None; the
+    exact key is what storage uses, not what recall uses.
+    """
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    episode = {
+        "kind": "hearing", "payload": {"what": [[0.0] * 11]},
+        "when_first": 1000.0, "summary": None,
+    }
+    store.promote(episode, now=1000.0, context=[0.0] * 11)
+
+    cue = {"what": [[0.1] * 11]}
+    assert store.find("hearing", cue) is None
+    hits = store.retrieve("hearing", cue, context=[0.0] * 11, now=1000.0)
+    assert hits
+    assert hits[0]["episode"] is store.episodes[0]
+    assert hits[0]["content"] == pytest.approx(0.9)
+
+
+def test_context_decides_between_two_similar_episodes(tmp_path):
+    """Godden & Baddeley 1975: the same cue lands differently in another place."""
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "seeing", "payload": {"what": [[0.00] * 19]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 19)
+    store.promote({"kind": "seeing", "payload": {"what": [[0.05] * 19]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[1.0] * 19)
+
+    cue = {"what": [[0.02] * 19]}
+    same_place = store.retrieve("seeing", cue, context=[0.0] * 19, now=1000.0)
+    other_place = store.retrieve("seeing", cue, context=[1.0] * 19, now=1000.0)
+
+    assert same_place[0]["episode"]["what"]["what"] == [[0.0] * 19]
+    assert other_place[0]["episode"]["what"]["what"] == [[0.05] * 19]
+
+
+def test_an_episode_without_a_context_is_still_reachable(tmp_path):
+    """Old episodes predate the index; no context is not a mismatch."""
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.0, "summary": None}, now=1000.0)
+
+    hits = store.retrieve("hearing", {"what": [[0.1] * 11]},
+                          context=[1.0] * 11, now=1000.0)
+    assert hits and hits[0]["context"] == 1.0
+
+
+def test_a_retrieved_episode_is_rehearsed(tmp_path):
+    """Roediger & Karpicke 2006: a successful retrieval changes what survives."""
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+    episode = store.episodes[0]
+    assert episode["when_last_rehearsed"] == 1000.0
+
+    store.rehearse(episode, now=2000.0)
+    assert episode["when_last_rehearsed"] == 2000.0
+
+
+def test_the_context_index_survives_a_restart(tmp_path):
+    root = str(tmp_path / "mem")
+    store = LongTermEpisodes(root, budget=100)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.25] * 11)
+    store.save()
+
+    again = LongTermEpisodes(root, budget=100)
+    hits = again.retrieve("hearing", {"what": [[0.1] * 11]},
+                          context=[0.25] * 11, now=1000.0)
+    assert hits and hits[0]["context"] == pytest.approx(1.0)
+
+
+def test_a_new_event_retrieves_and_rehearses_an_old_episode(tmp_path):
+    """The retrieval process is wired into recording, not left as an API."""
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    p.episodes.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                        "when_first": 0.0, "summary": None},
+                       now=0.0, context=[0.0] * 11)
+
+    p.record("hearing", {"what": [[0.1] * 11]}, salience=0.9, now=10.0)
+
+    assert p.episodes.episodes[0]["when_last_rehearsed"] == 10.0
+
+
 def test_a_corrupt_episode_store_is_quarantined(tmp_path):
     root = tmp_path / "mem"
     root.mkdir()

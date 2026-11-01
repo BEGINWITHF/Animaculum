@@ -15,6 +15,10 @@ running for real, long enough for the data to mean anything.
 - **Three-layer memory** with a soft capacity: focus (6) / recent (65) /
   long-term episodes (20,000, a disk budget rather than a shelf), availability
   recomputed rather than stored.
+- **Cue-dependent recall** (`OPEN-26`) — a cue of content plus the slowly
+  drifting situation brings back a graded set, not an exact key; a successful
+  retrieval is rehearsal, and the context lives in an index rather than in the
+  episode.
 - **Event segmentation** by a 30-second window plus a content shock
   (`OPEN-16`).
 - **Sleep** with selective transfer, real forgetting across all five stores,

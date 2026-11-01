@@ -152,6 +152,53 @@ PROMOTE_MIN_AGE_S = 86400.0    # 1 day, shortest candidate
 
 
 # ---------------------------------------------------------------------------
+# Cue-dependent retrieval - OPEN-25 (2026-11-01)
+# ---------------------------------------------------------------------------
+# A person does not find a memory by looking up the exact bytes of the event.
+# A cue - what is here now, plus the situation it is here in - activates a set
+# of candidates, and the best match is what comes to mind.
+#
+# SOURCE: Tulving & Thomson (1973), "Encoding specificity and retrieval
+#         processes in episodic memory", Psychological Review 80:352-373,
+#         doi:10.1037/h0020071 - retrieval depends on the cue being
+#         compatible with what was encoded; a cue that worked at study can
+#         fail at test and vice versa.
+# SOURCE: Tulving & Pearlstone (1966), "Availability versus accessibility of
+#         information in memory for words", J Verbal Learning & Verbal
+#         Behavior 5:381-391 - what is stored and what can be reached are
+#         different questions, so retrieval needs a gate, not a lookup.
+# SOURCE: Godden & Baddeley (1975), "Context-dependent memory in two natural
+#         environments: on land and underwater", British Journal of
+#         Psychology 66:325-331, doi:10.1111/j.2044-8295.1975.tb01468.x -
+#         recall improves when the retrieval context matches encoding.
+# SOURCE: Smith & Vela (2001), "Environmental context-dependent memory: a
+#         review and meta-analysis", Psychonomic Bulletin & Review 8:203-220,
+#         doi:10.3758/bf03196157 - context effects are reliable but small;
+#         this is why the weight below is a quarter and not a half.
+# SOURCE: Howard & Kahana (2002), "A distributed representation of temporal
+#         context", Journal of Mathematical Psychology 46:269-299,
+#         doi:10.1006/jmps.2001.1388 - context drifts slowly across events
+#         rather than being a timestamp.
+# SOURCE: Roediger & Karpicke (2006), "Test-enhanced learning: taking memory
+#         tests improves long-term retention", Psychological Science
+#         17:249-255, doi:10.1111/j.1467-9280.2006.01693.x - a successful
+#         retrieval is itself a rehearsal, which is why the retrieved episode
+#         gets its existing rehearsal clock moved, not a new strength field.
+#
+# # ASSUMPTION: the three magnitudes.  The papers give the mechanism and the
+#             direction, not a value for a 19-number visual descriptor or an
+#             11-number auditory one.  30 s is the same order as the event
+#             window; 0.25 is a small context weight; 0.35 is a retrieval
+#             floor low enough to let a graded cue work.
+CONTEXT_TAU_S = 30.0
+CONTEXT_WEIGHT = 0.25
+RETRIEVAL_THRESHOLD = 0.35
+# How many candidates a cue may bring back.  Engineering budget, like the
+# panel's history length; it bounds the work one act of recall may do.
+RETRIEVAL_CANDIDATES = 8
+
+
+# ---------------------------------------------------------------------------
 # What even counts as an observation - the filters before the gate
 # ---------------------------------------------------------------------------
 

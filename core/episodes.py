@@ -36,12 +36,44 @@ import json
 import os
 import time
 
+from core import categories
 from core import statefile
 from core.parameters import (
+    CONTEXT_WEIGHT,
     FORGET_THRESHOLD,
     LONG_TERM_BUDGET,
+    RETRIEVAL_CANDIDATES,
     accessibility,
 )
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _content_vector(payload):
+    """
+    Pool one episode payload into a single descriptor.
+
+    The episode's `what` is the same shape the pipeline writes: a dict with
+    one `what` list, whose entries are either numbers or equal-length runs
+    of numbers (regions/streams).  A cue is matched against this pooled
+    vector, not against the exact bytes of the payload: a person recognises
+    a similar situation, not an identical serialisation.
+    """
+    if not isinstance(payload, dict):
+        return []
+    value = payload.get("what")
+    if not isinstance(value, (list, tuple)) or not value:
+        return []
+    if all(_is_number(v) for v in value):
+        return [float(v) for v in value]
+    if (all(isinstance(v, (list, tuple)) and v
+            and all(_is_number(x) for x in v) for v in value)
+            and len({len(v) for v in value}) == 1):
+        rows = [[float(x) for x in v] for v in value]
+        return [sum(column) / float(len(rows)) for column in zip(*rows)]
+    return []
 
 
 def _episode_key(kind, what):
@@ -55,8 +87,9 @@ def _episode_key(kind, what):
 
 class LongTermEpisodes:
     """
-    Holds episodes.  Three jobs, all of them called by sleep() and nowhere
-    else (OPEN-14: forgetting happens during sleep only).
+    Holds episodes.  Storage and forgetting happen during sleep (OPEN-14);
+    retrieval and its rehearsal happen during wake (OPEN-26).  The read side
+    never creates an episode - it only brings existing ones back.
     """
 
     def __init__(self, data_dir="data/memory", budget=LONG_TERM_BUDGET):
@@ -64,6 +97,11 @@ class LongTermEpisodes:
         self.budget = int(budget)
         self.episodes = []          # [{when_first, when_last_rehearsed, where, what, kind}]
         self._index = {}            # key -> position, rebuilt on load
+        # Retrieval is a process, not a field: the context each episode was
+        # encoded in and its pooled content vector live in this index, not
+        # inside the episode dict (DATA-5).  Both are rebuilt on load.
+        self._contexts = {}         # key -> flat context vector or None
+        self._vectors = {}          # key -> pooled content vector
         # Promotion happens one entry at a time inside sleep(), and rewriting
         # the whole file per entry was O(n^2) in the store's size: a pass that
         # transferred 300 entries wrote 22 MB and took 3.1 s under the same
@@ -76,7 +114,7 @@ class LongTermEpisodes:
     # ------------------------------------------------------------------
     # Write side - called by the pipeline during sleep
     # ------------------------------------------------------------------
-    def promote(self, entry, now=None):
+    def promote(self, entry, now=None, context=None):
         """
         Move one short term entry into long term.
 
@@ -84,6 +122,11 @@ class LongTermEpisodes:
         one is refreshed instead (its `when_last_rehearsed` moves forward,
         which is what buys it more time on the forgetting curve).  Returns
         True when an episode now holds this content, False if it was refused.
+
+        `context` is the slow perceptual situation the event was encoded in.
+        It is kept in the separate retrieval index, not added to the episode
+        fields (DATA-5); old episodes simply have no context and can still be
+        found by content.
         """
         now = time.time() if now is None else now
         if not isinstance(entry, dict):
@@ -99,6 +142,8 @@ class LongTermEpisodes:
         if pos is not None:
             # Re-seeing it is a rehearsal: same episode, later clock.
             self.episodes[pos]["when_last_rehearsed"] = now
+            if context and not self._contexts.get(key):
+                self._contexts[key] = [float(v) for v in context]
             self._dirty = True
             return True
 
@@ -117,6 +162,9 @@ class LongTermEpisodes:
             # None rather than a fabricated summary (2026-10-31).
             "summary": entry.get("summary"),
         })
+        self._vectors[key] = _content_vector(what)
+        if context:
+            self._contexts[key] = [float(v) for v in context]
         self._dirty = True
         return True
 
@@ -167,6 +215,82 @@ class LongTermEpisodes:
         pos = self._index.get(_episode_key(kind, what))
         return self.episodes[pos] if pos is not None else None
 
+    def rehearse(self, episode, now=None):
+        """
+        A successful retrieval is itself a rehearsal.
+
+        Roediger & Karpicke (2006) is the evidence that retrieval does more
+        than read: it changes what survives later.  This only moves the
+        existing `when_last_rehearsed` clock; it does not add a strength
+        field (DATA-5).
+        """
+        now = time.time() if now is None else now
+        if not isinstance(episode, dict):
+            return False
+        episode["when_last_rehearsed"] = now
+        self._dirty = True
+        return True
+
+    def retrieve(self, kind, payload, context=None, k=RETRIEVAL_CANDIDATES,
+                 now=None, threshold=None):
+        """
+        Bring back the episodes a cue makes available.
+
+        A cue is (content, context).  Content is the pooled descriptor of the
+        current observation; context is the slow perceptual situation around
+        it.  The score is content similarity, weighted by how well the
+        retrieval context matches the context the episode was encoded in,
+        multiplied by the episode's current availability - an available
+        memory that cannot be reached now is not retrieved (Tulving &
+        Pearlstone 1966).
+
+        Returns a list of dicts, best first:
+            {"episode", "score", "content", "context", "availability"}
+        It never writes to the episode; the caller may `rehearse()` a hit.
+        """
+        now = time.time() if now is None else now
+        cue = _content_vector(payload)
+        if not cue:
+            return []
+        cue_context = [float(v) for v in context] if context else None
+
+        hits = []
+        for key, pos in self._index.items():
+            episode = self.episodes[pos]
+            if episode.get("kind") != kind:
+                continue
+            content = self._vectors.get(key) or []
+            if len(content) != len(cue):
+                continue
+            content_sim = categories.similarity(cue, content)
+
+            stored_context = self._contexts.get(key)
+            if cue_context and stored_context \
+                    and len(cue_context) == len(stored_context):
+                context_sim = categories.similarity(cue_context, stored_context)
+            else:
+                # No context on one side is not evidence against the match;
+                # old episodes predate this index and must stay reachable.
+                context_sim = 1.0
+            context_factor = (
+                (1.0 - CONTEXT_WEIGHT) + CONTEXT_WEIGHT * context_sim)
+
+            availability = self.accessibility_of(episode, now)
+            score = max(0.0, min(1.0,
+                                 content_sim * context_factor * availability))
+            if threshold is not None and score < threshold:
+                continue
+            hits.append({
+                "episode": episode,
+                "score": round(score, 4),
+                "content": round(content_sim, 4),
+                "context": round(context_sim, 4),
+                "availability": round(availability, 4),
+            })
+
+        hits.sort(key=lambda hit: hit["score"], reverse=True)
+        return hits[:max(1, int(k))]
+
     def accessibility_of(self, ep, now=None):
         """Current availability of one episode (nothing is stored, DATA-4)."""
         now = time.time() if now is None else now
@@ -191,6 +315,15 @@ class LongTermEpisodes:
     def _reindex(self):
         self._index = {_episode_key(e.get("kind"), e.get("what")): i
                        for i, e in enumerate(self.episodes)}
+        self._vectors = {
+            _episode_key(e.get("kind"), e.get("what")):
+                _content_vector(e.get("what"))
+            for e in self.episodes
+        }
+        # A context without an episode is an orphan; drop it here rather than
+        # letting a deleted episode keep a key alive.
+        self._contexts = {key: value for key, value in self._contexts.items()
+                          if key in self._index}
 
     def _load(self):
         data = statefile.load(self._state_path())
@@ -198,6 +331,12 @@ class LongTermEpisodes:
         self.episodes = [e for e in loaded if isinstance(e, dict)]
         for episode in self.episodes:
             episode.setdefault("summary", None)     # written before 2026-10-31
+        contexts = data.get("contexts", {}) if isinstance(data, dict) else {}
+        self._contexts = {
+            str(key): [float(v) for v in value]
+            for key, value in contexts.items()
+            if isinstance(value, (list, tuple)) and value
+        }
         self._reindex()
 
     def save(self):
@@ -208,4 +347,10 @@ class LongTermEpisodes:
 
     def _save(self):
         path = self._state_path()
-        statefile.save(path, {"episodes": self.episodes})
+        # `contexts` is a retrieval index, not a memory field: it sits beside
+        # the episodes so a cue can find them after a restart, but no episode
+        # dict carries it (DATA-5).
+        contexts = {key: value for key, value in self._contexts.items()
+                    if key in self._index and value}
+        statefile.save(path, {"episodes": self.episodes,
+                              "contexts": contexts})

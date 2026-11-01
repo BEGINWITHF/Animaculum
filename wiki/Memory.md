@@ -162,6 +162,23 @@ Sleep's job is selective transfer into `core/episodes.py` plus real forgetting
 across the stores (`OPEN-15`). The bot sleeps once more before exiting so
 nothing is lost.
 
+### How a memory is found
+
+Finding is not a lookup. A cue is (what is here now, the situation it is here
+in), and it brings back a graded set of candidates; the best match is what
+comes to mind (`OPEN-26`). Three things decide the order: how similar the
+content is, how similar the current situation is to the situation the episode
+was encoded in, and how available the episode still is on the forgetting curve.
+The context is a slow average (`CONTEXT_TAU_S = 30 s`), not a timestamp
+(Howard & Kahana 2002). The match is deliberately not exact: a cue can find an
+episode that `find()` would miss.
+
+A successful retrieval is itself a rehearsal (Roediger & Karpicke 2006), so the
+hit's existing `when_last_rehearsed` clock moves forward; no new strength field
+is written. The context vector lives in a retrieval index beside the episodes,
+not inside an episode (DATA-5), and an episode written before the index simply
+has no context and remains reachable by content.
+
 ## 7. Where the numbers live
 
 Every constant is in `core/parameters.py`, each next to the paper it came

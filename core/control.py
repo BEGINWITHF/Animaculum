@@ -245,8 +245,13 @@ h1 .sub { display: block; font-size: 10px; font-weight: 500; letter-spacing: .16
 }
 .card h2 .ico.on, .card h2 .ico.talking, .card h2 .ico.seen { color: var(--ink); }
 .card h2::after {
-  content: ""; flex: 1; height: 1px;
+  content: ""; flex: 1; order: 1; height: 1px;
   background: var(--line);
+}
+/* The line fills the middle, so the section's "i" sits at the far right. */
+.card h2 .info {
+  order: 2; flex: none; margin: 0 0 0 6px;
+  width: 15px; height: 15px; font-size: 10px;
 }
 .span3 { grid-column: span 3; } .span4 { grid-column: span 4; }
 .span5 { grid-column: span 5; } .span6 { grid-column: span 6; }
@@ -440,7 +445,7 @@ body.awake .ico-trace {
 <div class="grid">
 
   <div class="card span4">
-    <h2><svg class="ico ico-trace" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l2-6 4 12 2-6h8"/></svg><span data-i18n="rhythm">rhythm</span></h2>
+    <h2><svg class="ico ico-trace" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l2-6 4 12 2-6h8"/></svg><span data-i18n="rhythm">rhythm</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.rhythm">i</button></h2>
     <div class="row">
       <div><span class="big" id="pressure">—</span> <span class="muted">/ 1.00</span></div>
       <div class="muted" id="thresholds">—</div>
@@ -452,7 +457,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span4">
-    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg><span data-i18n="body">body</span></h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg><span data-i18n="body">body</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.body">i</button></h2>
     <div class="row"><span data-i18n="body.fatigue">fatigue</span><span id="fatigueV">—</span></div>
     <div class="bar warm" id="fatigueBar"><i></i></div>
     <div class="row"><span data-i18n="body.boredom">boredom</span><span id="boredomV">—</span></div>
@@ -472,7 +477,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span4">
-    <h2><svg class="ico ico-voice" id="voiceIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4Z"/><path class="wave" d="M16.5 9.5a4 4 0 0 1 0 5"/><path class="wave" d="M19 7a8 8 0 0 1 0 10"/></svg><span data-i18n="voice">voice</span></h2>
+    <h2><svg class="ico ico-voice" id="voiceIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4Z"/><path class="wave" d="M16.5 9.5a4 4 0 0 1 0 5"/><path class="wave" d="M19 7a8 8 0 0 1 0 10"/></svg><span data-i18n="voice">voice</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.voice">i</button></h2>
     <div class="row">
       <div><span class="big" id="spoken">—</span> <span class="muted" data-i18n="voice.calls">calls</span></div>
       <div class="muted" id="lastCall">—</div>
@@ -487,7 +492,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span6">
-    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg><span data-i18n="memory">memory</span></h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg><span data-i18n="memory">memory</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.memory">i</button></h2>
     <table>
       <tr><th data-i18n="mem.recorded">memorised</th><td id="recorded">—</td>
           <th data-i18n="mem.dropped">dropped (awake)</th><td id="dropped">—</td></tr>
@@ -503,7 +508,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span6">
-    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg><span data-i18n="learn">learning &amp; senses</span></h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg><span data-i18n="learn">learning &amp; senses</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.learn">i</button></h2>
     <table>
       <tr><th data-i18n="learn.cats">categories seen</th><td id="categories">—</td>
           <th data-i18n="learn.patterns">patterns</th><td id="patterns">—</td></tr>
@@ -527,7 +532,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span12">
-    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 6-8 3 4"/></svg><span data-i18n="trends">trends</span></h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 6-8 3 4"/></svg><span data-i18n="trends">trends</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.trends">i</button></h2>
     <div class="trend-grid">
       <div class="trend">
         <div class="legend"><span><i></i><span data-i18n="body.fatigue">fatigue</span></span><span><i class="dim"></i><span data-i18n="body.boredom">boredom</span></span><span><i class="dash"></i><span data-i18n="body.arousal">arousal</span></span></div>
@@ -557,7 +562,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span12">
-    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="10" cy="18" r="1.5"/></svg><span data-i18n="diag">diagnostics</span></h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="10" cy="18" r="1.5"/></svg><span data-i18n="diag">diagnostics</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.diag">i</button></h2>
     <div class="diag">
       <div class="row"><span data-i18n="diag.focus">attention focus (sight / sound)</span><span id="focusPair">—</span></div>
       <div class="row"><span data-i18n="diag.gain">acuity / sensitivity</span><span id="senseGain">—</span></div>
@@ -574,7 +579,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span12">
-    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 12h3M14 12h3M12 8v3M12 13v3"/></svg><span data-i18n="wm">world model</span></h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 12h3M14 12h3M12 8v3M12 13v3"/></svg><span data-i18n="wm">world model</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.wm">i</button></h2>
     <table id="wmTable">
       <tr><th data-i18n="wm.sense">sense</th><th data-i18n="wm.horizon">horizon</th>
           <th data-i18n="wm.learned">learned error</th><th data-i18n="wm.hand">hand error</th>
@@ -584,7 +589,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span12">
-    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2Z"/></svg><span data-i18n="sleep">sleep ledger</span></h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2Z"/></svg><span data-i18n="sleep">sleep ledger</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.sleep">i</button></h2>
     <table id="sleepTable">
       <tr><th data-i18n="voice.when">started</th><th data-i18n="sleep.reason">reason</th>
           <th data-i18n="sleep.state">state</th><th data-i18n="sleep.pressure">pressure</th>
@@ -594,7 +599,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span12">
-    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg><span data-i18n="knobs">knobs - live</span></h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg><span data-i18n="knobs">knobs - live</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.knobs">i</button></h2>
     <div class="knobs">
       <div class="knobrow"><span class="kname" data-i18n="knob.interval">capture interval</span>
         <button class="info" type="button" aria-label="?" data-i18n-tip="tip.capture_interval_ms">i</button>
@@ -660,7 +665,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span4" id="hostCard">
-    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4z"/><path d="M7 7h.01M7 17h.01"/></svg><span data-i18n="host">host</span></h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4z"/><path d="M7 7h.01M7 17h.01"/></svg><span data-i18n="host">host</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.host">i</button></h2>
     <div class="row"><span data-i18n="host.cpu">cpu</span><span id="cpuV">—</span></div>
     <div class="bar" id="cpuBar"><i></i></div>
     <div class="row"><span data-i18n="host.proc">this process</span><span id="procCpuV">—</span></div>
@@ -678,7 +683,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span12">
-    <h2><svg class="ico ico-mic" id="micIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0V5Z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/></svg><span data-i18n="mic">microphone</span></h2>
+    <h2><svg class="ico ico-mic" id="micIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0V5Z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/></svg><span data-i18n="mic">microphone</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.mic">i</button></h2>
     <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap">
       <button id="micBtn" onclick="toggleMic()" data-i18n="mic.start">Start listening</button>
       <div class="bar" style="flex:1;min-width:180px"><i id="micLevel"></i></div>
@@ -696,7 +701,7 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span12">
-    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg><span data-i18n="actions">actions</span></h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg><span data-i18n="actions">actions</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.actions">i</button></h2>
     <button onclick="act('/api/wake','wake')" data-i18n="btn.wake">Wake</button>
     <button onclick="act('/api/restart','restart')" data-i18n="btn.restart">Restart</button>
     <button class="warn" onclick="shutdown()" data-i18n="btn.stop">Stop</button>
@@ -803,6 +808,19 @@ const I18N = {
     "tip.voice_fatigue": "疲劳到多少它开始说“累”。0.10–0.90，默认 0.45。",
     "tip.voice_boredom": "无聊到多少它开始说“无聊”。0.10–0.99，默认 0.80。",
     "tip.recent_capacity": "意识焦点下面那一层能留多少条。10–200，默认 65；满了就挤掉最旧的。",
+    "tip.card.rhythm": "睡眠节律：睡眠压力 0–1、当前状态与两个阈值（高于上阈值入睡，低于下阈值醒来），下面是最近几分钟的睡压曲线。",
+    "tip.card.body": "身体：疲劳、无聊、唤醒、效价、心情、好奇心、心情唤醒度。它们改变记忆门槛和说话的意愿，本身不是记忆。",
+    "tip.card.voice": "它最近说了什么、为什么说、累计说了多少次。没有值得说的就不说。",
+    "tip.card.memory": "记忆账本：事件数、睡眠次数、意识焦点里的条目、最近写入与丢弃的决策数。",
+    "tip.card.learn": "感官与词：看过的类别、听过的声音类别、词单元、词配对、试听次数、自听回灌。",
+    "tip.card.trends": "六条实时曲线：身体（疲劳/无聊/唤醒）、情绪（效价/心情/好奇心）、预测置信与新颖度、三个 horizon 的预测误差、记忆负载、主机 CPU/内存。两秒一个点，只保留最近几分钟。",
+    "tip.card.diag": "诊断：注意力焦点、感官增益、预测误差、时钟修正、设备是否在线、看/听的统计与构建信息。",
+    "tip.card.wm": "世界模型：每个感官、每个 horizon 一张零初始化线性预测器；与手工预测器并排跑影子模式，误差更低才让它接管。",
+    "tip.card.sleep": "睡眠账本：每次睡眠的时间、原因、当时状态、睡压，以及重放、转存、遗忘的条数。",
+    "tip.card.knobs": "实时参数。主机参数立即生效；设备参数发给手机，下一次取配置时生效（画面高度要重启手机端）。每个参数旁的 i 有单独说明。",
+    "tip.card.host": "主机：CPU、内存、线程、进程、GPU 与运行时间。",
+    "tip.card.mic": "面板麦克风接进同一只耳朵；是否留下由记忆门槛决定。语音闭环让面板当嘴，并把自己的声音听回来。",
+    "tip.card.actions": "操作：叫醒、停止、重启、刷新。停止和重启都会先保存再退出，由守护脚本重新拉起。",
     "knobs.hint": "主机参数下一次观测即生效；设备参数会转发给手机，下次轮询生效（分辨率需重新 Start）。",
     "host": "主机", "host.cpu": "CPU", "host.proc": "本进程",
     "host.mem": "内存", "host.disk": "磁盘", "host.cores": "核数 ",
@@ -914,6 +932,19 @@ const I18N = {
     "tip.voice_fatigue": "The fatigue level at which it starts saying it is tired. 0.10-0.90, default 0.45.",
     "tip.voice_boredom": "The boredom level at which it starts saying it is bored. 0.10-0.99, default 0.80.",
     "tip.recent_capacity": "How many entries the layer below the focus can hold. 10-200, default 65; when full, the oldest is pushed out.",
+    "tip.card.rhythm": "Sleep rhythm: sleep pressure 0-1, the current state and its two thresholds (above the upper it sleeps, below the lower it wakes), with the last few minutes of pressure below.",
+    "tip.card.body": "The body: fatigue, boredom, arousal, valence, mood, curiosity, mood arousal. They move the memory gate and the wish to speak; they are not memories.",
+    "tip.card.voice": "What it said lately, why it said it, and how many calls so far. If nothing is worth saying, it says nothing.",
+    "tip.card.memory": "The memory ledger: events, sleep count, entries in the focus, and how many decisions were kept or dropped recently.",
+    "tip.card.learn": "Senses and words: categories seen, sound categories, word units, word links, auditions, self-feedback.",
+    "tip.card.trends": "Six live curves: body (fatigue/boredom/arousal), affect (valence/mood/curiosity), prediction confidence and novelty, prediction error at three horizons, memory load, and host CPU/memory. One point every two seconds, last few minutes only.",
+    "tip.card.diag": "Diagnostics: attention focus, sensory gain, prediction error, clock corrections, whether a device is live, sight and hearing counts, build info.",
+    "tip.card.wm": "World model: one zero-initialised linear predictor per sense and horizon, in shadow mode beside the hand-built one; it steers only when its error is lower.",
+    "tip.card.sleep": "Sleep ledger: when and why it slept, its state and pressure then, and how many entries were replayed, transferred or forgotten.",
+    "tip.card.knobs": "Live parameters. Host knobs apply at once; device knobs go to the phone and apply on its next config poll (frame height needs a restart). Each parameter's own i explains it.",
+    "tip.card.host": "The machine: CPU, memory, threads, process, GPU and uptime.",
+    "tip.card.mic": "The panel's microphone feeds the same ear; the memory gate decides what stays. The voice loop lets the panel be the mouth and hear its own voice back.",
+    "tip.card.actions": "Actions: wake, stop, restart, refresh. Stop and restart save first, then exit, and the supervisor brings it back.",
     "knobs.hint": "host knobs apply on the next observation; device knobs are forwarded to the phone and apply on its next poll (frame size needs a restart).",
     "host": "host", "host.cpu": "cpu", "host.proc": "this process",
     "host.mem": "memory", "host.disk": "disk", "host.cores": "cores ",
@@ -1535,7 +1566,8 @@ document.querySelectorAll(".info").forEach(owner => {
   });
 });
 window.addEventListener("scroll", hideTip, true);
-window.addEventListener("resize", hideTip);
+// Resize moves the button, so put the tip back under it rather than drop it.
+window.addEventListener("resize", () => { if (tipOwner) showTip(tipOwner); });
 
 async function act(path, label) {
   try {

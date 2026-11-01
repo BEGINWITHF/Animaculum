@@ -269,10 +269,29 @@ def test_every_knob_has_an_info_button_with_a_tip_in_both_languages(panel):
     for name in names:
         assert 'data-i18n-tip="tip.%s"' % name in page, name
         assert page.count('"tip.%s":' % name) == 2, name
-    assert page.count('class="info"') == len(names)
+    assert page.count('class="info" type="button"') == len(names)
     assert 'id="tipbox"' in page
     for fn in ("function showTip", "function hideTip", "function tipElement"):
         assert fn in page
+
+
+def test_every_section_has_an_info_button_in_both_languages(panel):
+    """
+    2026-11-01, the author: every section, not only every parameter.  Same
+    rule - a missing key would show the raw key to the operator.
+    """
+    import re
+
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+
+    keys = re.findall(r'data-i18n-tip="tip\.card\.([a-z]+)"', page)
+    assert len(keys) == 13
+    assert len(set(keys)) == 13
+    for key in keys:
+        assert page.count('"tip.card.%s":' % key) == 2, key
+    assert page.count('class="info cardinfo"') == 13
 
 
 def test_the_panel_has_trend_charts_and_diagnostics(panel):

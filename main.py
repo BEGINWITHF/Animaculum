@@ -264,6 +264,8 @@ def sense_once(camera, mic):
                     # event formation, not segregation, is what attention
                     # precludes).  Focus decides that and nothing else.
                     attention=senses.hearing.focus_level,
+                    duration_s=float(len(sound.get("data"))) / float(
+                        getattr(mic, "rate", 44100)),
                 )
                 if entry is None:
                     # Same rule as the eye above (PIPE-4, IO-6).
@@ -438,6 +440,7 @@ class Operator:
                     "boredom": round(self.body.boredom(), 3),
                     "arousal": round(self.body.arousal(), 3),
                     "valence": round(self.body.valence(), 3),
+                    "mood": round(self.body.mood(), 3),
                     "emotion": self.body.emotion()["label"],
                     "emotion_score": self.body.emotion()["score"],
                     "emotion_confidence": self.body.emotion()["confidence"],

@@ -10,6 +10,7 @@ import sys
 from datetime import datetime
 
 from core import categories
+from core import parameters as P
 from core import statefile
 
 # Hue bands over OpenCV's 0-179 hue range, **unnamed**.  A colour NAME is a
@@ -422,6 +423,7 @@ class SeeingSystem:
         self.saccades = []  # Eye movements
         self._attention_center = None  # where attention sat last frame
         self._attention_at = None      # and when
+        self._switch_until = 0.0       # attention-switch cooldown (OPEN-30)
 
         self._load_state()
         self._check_camera()
@@ -768,6 +770,15 @@ class SeeingSystem:
         if previous is not None and last is not None:
             moved = math.hypot(center[0] - previous[0], center[1] - previous[1])
             holding = moved <= tolerance
+
+        # A switch costs a fraction of the hold; the cooldown stops a moving
+        # target from charging every frame (OPEN-30).  This is not a delay:
+        # the new hold starts immediately, one step down.
+        switched = previous is not None and not holding
+        stamp = now.timestamp()
+        if switched and stamp >= self._switch_until:
+            self.focus_level *= (1.0 - P.ATTENTION_SWITCH_COST)
+            self._switch_until = stamp + P.ATTENTION_SWITCH_RECOVERY_S
 
         # R1 and R2 both read this: an exact exponential over real time, so
         # the value means the same thing at any frame rate.

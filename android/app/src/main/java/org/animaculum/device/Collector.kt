@@ -199,6 +199,7 @@ class Collector(private val context: Context) {
             record.startRecording()
             Trace.note("microphone recording")
             while (running) {
+                val capturedAtMs = System.currentTimeMillis()
                 var read = 0
                 while (read < wanted && running) {
                     val got = record.read(buffer, read, wanted - read)
@@ -210,7 +211,7 @@ class Collector(private val context: Context) {
                     Observation(
                         contentType = "audio/pcm",
                         body = buffer.copyOf(read),
-                        capturedAtMs = System.currentTimeMillis(),
+                        capturedAtMs = capturedAtMs,
                         sampleRate = rate,
                         channels = 1,
                     )

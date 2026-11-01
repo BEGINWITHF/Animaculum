@@ -287,6 +287,56 @@ CATEGORY_PLASTICITY_FLOOR = 0.25
 
 
 # ---------------------------------------------------------------------------
+# Attention switching - OPEN-30 (2026-11-01)
+# ---------------------------------------------------------------------------
+# Moving attention is not free.  A person who switches to a new place or a new
+# sound has to rebuild the hold; the old hold does not continue through the
+# switch.  This is a transient cost, not a delay and not a second focus.
+#
+# SOURCE: Monsell (2003), "Task switching", Trends in Cognitive Sciences
+#         7:134-140, doi:10.1016/s1364-6613(03)00028-7 - switching has a
+#         measurable cost; the task-set account is the general shape.
+# SOURCE: Klein (2000), "Inhibition of return", Trends in Cognitive Sciences
+#         4:138-147, doi:10.1016/s1364-6613(00)01452-2 - returning to a place
+#         that was just attended is slower; spatial attention has a history,
+#         not a memoryless peak.
+# SOURCE: Posner & Cohen (1984), "Components of visual orienting", in
+#         Attention and Performance X - the original cue-back cost.
+#
+# # ASSUMPTION: the cost and the recovery.  The papers give the existence and
+#             direction; none maps a task-switch cost onto a 0..1 focus value.
+#             0.35 is a third of the hold, recovering in 1.2 s.
+ATTENTION_SWITCH_COST = 0.35
+ATTENTION_SWITCH_RECOVERY_S = 1.2
+
+
+# ---------------------------------------------------------------------------
+# Multisensory binding - OPEN-32 (2026-11-01)
+# ---------------------------------------------------------------------------
+# A sight and a sound that land together are more likely to be one event than
+# two, and the brain gives the pair more weight than either alone.  This is a
+# salience first step, not a joint episode: the visual and auditory streams
+# still segment separately, because merging their event models would change
+# OPEN-16 and needs its own evidence.
+#
+# SOURCE: Spence & Squire (2003), "Multisensory integration: maintaining the
+#         perception of synchrony", Current Biology 13:R519-R521,
+#         doi:10.1016/s0960-9822(03)00445-7 - the binding window exists and is
+#         not one fixed number across senses.
+# SOURCE: Stein & Stanford (2008), "Multisensory integration: current issues
+#         from the perspective of the single neuron", Nature Reviews
+#         Neuroscience 9:255-266, doi:10.1038/nrn2331 - a coincident pair can
+#         produce a response larger than either input alone.
+#
+# # ASSUMPTION: the window and the boost.  The frame interval is 0.25 s and
+#             the audio block is 1 s, so a sub-100 ms window is not measurable
+#             with this hardware; 0.25 s is the honest width of the frame
+#             clock, and 0.10 is a small salience lift.
+MULTISENSORY_BINDING_WINDOW_S = 0.25
+MULTISENSORY_SALIENCE_BOOST = 0.10
+
+
+# ---------------------------------------------------------------------------
 # What even counts as an observation - the filters before the gate
 # ---------------------------------------------------------------------------
 
@@ -625,6 +675,18 @@ AROUSAL_ONSET_GAIN = 1.0
 # (0.05 at 1 s): rhythm is fast, harmony is slow, which is exactly the split
 # Gu et al. 2026 report between arousal and valence.
 TAU_VALENCE_S = 4.0
+# The slow layer (OPEN-31).  TAU_VALENCE_S is the integration of one sound or
+# one act; mood is what survives across events.  Kuppens, Oravecz & Tuerlinckx
+# (2010), "Feelings change: accounting for individual differences in the
+# temporal dynamics of affect", J Personality and Social Psychology
+# 99:1042-1060, doi:10.1037/a0020962, and Kuppens, Allen & Sheeber (2010),
+# "Emotional inertia and psychological maladjustment", Psychological Science
+# 21:984-991, doi:10.1177/0956797610372634, support a persisting affective
+# state with individual differences in its inertia.
+# # ASSUMPTION: 30 min and the small gate bias.  Neither paper gives a
+#             half-life for this agent; the sign of the bias is a guess too.
+MOOD_TAU_S = 30 * 60
+MOOD_GATE = 0.05
 # MEASURED 2026-10-30 on the same four minutes: a key estimate integrated
 # over four seconds switched 86 times (mean run 2.3 s), which is a key per
 # scene change at best and noise at worst.  At twenty seconds the same clip

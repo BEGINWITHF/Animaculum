@@ -394,6 +394,9 @@ class MemoryPipeline:
         self.last_prediction = {}    # horizon -> last error
         self.last_confidence = 0.0
         self.last_novelty = 0.0
+        # Last perceived window per sense, for multisensory binding
+        # (OPEN-32): (start, end) in host seconds.  Not a memory.
+        self.last_sensory = {}
 
         # Rhythm state - OPEN-12 two-process model.  Nothing here is a
         # schedule: `asleep` flips when Process S crosses a circadian-modulated
@@ -450,7 +453,8 @@ class MemoryPipeline:
     # ------------------------------------------------------------------
     # When to memorize
     # ------------------------------------------------------------------
-    def record(self, kind, payload, salience=0.5, now=None, attention=1.0):
+    def record(self, kind, payload, salience=0.5, now=None, attention=1.0,
+               duration_s=None):
         """
         Try to encode one sensed event.
 
@@ -465,6 +469,24 @@ class MemoryPipeline:
         """
         now = time.time() if now is None else now
         salience = max(0.0, min(1.0, float(salience)))
+        duration = max(0.0, float(duration_s or 0.0))
+
+        # A sight and a sound that overlap in time get a small salience lift
+        # (OPEN-32).  The streams still segment separately; this is a
+        # weighting, not a joint episode.  The window is stored even when the
+        # gate later rejects the observation, because perception happened
+        # whether or not memory kept it.
+        if kind in ("seeing", "hearing") and not self.asleep:
+            other = "hearing" if kind == "seeing" else "seeing"
+            previous = self.last_sensory.get(other)
+            if previous:
+                start, end = previous
+                window = P.MULTISENSORY_BINDING_WINDOW_S
+                if now - window <= end and start <= now + duration + window:
+                    salience = min(
+                        1.0, salience + P.MULTISENSORY_SALIENCE_BOOST)
+        if kind in ("seeing", "hearing"):
+            self.last_sensory[kind] = (now, now + duration)
 
         # OPEN-18b: while asleep the senses keep running (PIPE-4) but routine
         # observations are not memorised - "常规事情感知不到".  A severe one

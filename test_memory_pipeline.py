@@ -899,6 +899,41 @@ def test_prediction_state_survives_a_restart(tmp_path):
         str(h) for h in P.PREDICTION_HORIZONS_S}
 
 
+def test_a_sight_and_a_sound_that_coincide_get_a_small_lift(tmp_path):
+    """OPEN-32: a coincident pair is weighted more than either alone."""
+    both = new_pipeline(tmp_path / "both", min_salience=0.0)
+    both.record("seeing", {"what": [[0.0] * 11]}, salience=0.10, now=0.0)
+    entry = both.record("hearing", {"what": [[1.0] * 11]},
+                        salience=0.10, now=0.10, duration_s=1.0)
+
+    alone = new_pipeline(tmp_path / "alone", min_salience=0.0)
+    solo = alone.record("hearing", {"what": [[1.0] * 11]},
+                        salience=0.10, now=0.10, duration_s=1.0)
+
+    assert entry["salience"] == pytest.approx(
+        solo["salience"] + P.MULTISENSORY_SALIENCE_BOOST)
+
+
+def test_a_sight_and_a_sound_far_apart_get_no_lift(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    p.record("seeing", {"what": [[0.0] * 11]}, salience=0.10, now=0.0)
+    entry = p.record("hearing", {"what": [[1.0] * 11]},
+                     salience=0.10, now=5.0, duration_s=1.0)
+
+    assert entry["salience"] == pytest.approx(0.10)
+
+
+def test_a_sound_block_covers_a_sight_that_arrives_during_it(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    p.record("hearing", {"what": [[1.0] * 11]}, salience=0.10,
+             now=0.0, duration_s=1.0)
+    entry = p.record("seeing", {"what": [[0.0] * 11]},
+                     salience=0.10, now=0.50)
+
+    assert entry["salience"] == pytest.approx(
+        0.10 + P.MULTISENSORY_SALIENCE_BOOST)
+
+
 def test_a_corrupt_episode_store_is_quarantined(tmp_path):
     root = tmp_path / "mem"
     root.mkdir()

@@ -450,7 +450,8 @@ def test_what_the_ear_attends_to_is_what_weighs_the_cut(tmp_path):
     arrivals = []
     real = pipeline.record
 
-    def spy(kind, payload, salience=0.5, now=None, attention=1.0):
+    def spy(kind, payload, salience=0.5, now=None, attention=1.0,
+            duration_s=None):
         arrivals.append((kind, attention))
         return real(kind, payload, salience=salience, now=now,
                     attention=attention)

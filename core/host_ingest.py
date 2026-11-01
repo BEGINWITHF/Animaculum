@@ -323,6 +323,9 @@ class HostIngest:
             # Stamped by when it was heard, not when it arrived - the same
             # backlog rule the eye above follows, and the same bound.
             now=captured_at,
+            # The block's duration is what a multisensory binding window
+            # needs (OPEN-32); the host knows it from the sample count.
+            duration_s=float(samples.size) / float(max(1, rate)),
         )
         if entry is None:
             # Same rule as the eye above: no memory, no category.

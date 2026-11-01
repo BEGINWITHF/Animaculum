@@ -255,6 +255,29 @@ def test_a_still_sound_does_not_calm_it_down():
     assert body.arousal(0.0) == pytest.approx(before)
 
 
+def test_mood_outlasts_the_sound_that_moved_it():
+    """OPEN-31: valence is the act; mood is what survives it."""
+    body = Body(now=0.0)
+    descriptor = [0.5] * 11
+    descriptor[8] = 1.0
+    for second in range(4):
+        body.heard(descriptor, float(second))
+
+    high_mood = body.mood(4.0)
+    assert high_mood > 0.5
+    assert body.mood(4.0 + P.TAU_VALENCE_S) > 0.5
+    assert body.mood(4.0 + 10 * P.MOOD_TAU_S) == pytest.approx(0.5, abs=0.02)
+
+
+def test_a_low_mood_narrows_the_gate():
+    body = Body(now=0.0)
+    neutral = body.gate(0.25, 0.0)
+    body._mood = 0.1
+    body._mood_ts = 0.0
+    low = body.gate(0.25, 0.0)
+    assert low > neutral
+
+
 def test_consonant_sound_moves_valence_up_and_rough_sound_down():
     """
     OPEN-24: consonant intervals read as positive, dissonant ones as sad and

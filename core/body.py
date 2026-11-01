@@ -122,6 +122,9 @@ class Body:
         # groups); the scale is ours.
         self._valence = 0.5
         self._valence_ts = now
+        # A slow layer above valence: what survives across events (OPEN-31).
+        self._mood = 0.5
+        self._mood_ts = now
         self._emotion = {"label": "neutral", "scores": {}, "score": 0.0,
                          "confidence": 0.0}
 
@@ -143,6 +146,8 @@ class Body:
             "arousal_ts": self._arousal_ts,
             "valence": self._valence,
             "valence_ts": self._valence_ts,
+            "mood": self._mood,
+            "mood_ts": self._mood_ts,
             "work_units": self.work_units,
             "engaged_count": self.engaged_count,
             "emotion": self._emotion,
@@ -160,6 +165,8 @@ class Body:
         self._arousal_ts = float(state.get("arousal_ts", self._arousal_ts))
         self._valence = float(state.get("valence", self._valence))
         self._valence_ts = float(state.get("valence_ts", self._valence_ts))
+        self._mood = float(state.get("mood", self._mood))
+        self._mood_ts = float(state.get("mood_ts", self._mood_ts))
         self.work_units = float(state.get("work_units", self.work_units))
         self.engaged_count = int(state.get("engaged_count",
                                            self.engaged_count))
@@ -188,6 +195,18 @@ class Body:
         neutral = 0.5
         return max(0.0, min(1.0, neutral + (self._valence - neutral) * math.exp(
             -dt / P.TAU_VALENCE_S)))
+
+    def mood(self, now=None):
+        """
+        The slow affective layer, 0..1, decaying toward neutral much slower
+        than valence (OPEN-31).  It is not a memory and carries no label; a
+        person has a mood that outlasts the last thing they heard.
+        """
+        now = time.time() if now is None else now
+        dt = max(0.0, now - self._mood_ts)
+        neutral = 0.5
+        return max(0.0, min(1.0, neutral + (self._mood - neutral) * math.exp(
+            -dt / P.MOOD_TAU_S)))
 
     def emotion(self):
         """
@@ -339,6 +358,13 @@ class Body:
             self._valence += step * (target - self._valence)
             self._valence_ts = now
 
+            # The slow layer follows the fast one, not the raw sound: a mood
+            # is built from many moments, not from one (OPEN-31).
+            mood_step = 1.0 - math.exp(
+                -max(0.0, now - self._mood_ts) / P.MOOD_TAU_S)
+            self._mood += mood_step * (self._valence - self._mood)
+            self._mood_ts = now
+
             # OPEN-24: the discrete read-out.  Scores are kept, not just the
             # label: "joy 0.41 / anger 0.38" is an honest answer where "joy"
             # alone would overstate it.
@@ -366,7 +392,11 @@ class Body:
         """
         value = (float(base)
                  + P.FATIGUE_GATE * self.fatigue(now)
-                 - P.BOREDOM_GATE * self.boredom(now))
+                 - P.BOREDOM_GATE * self.boredom(now)
+                 # A low mood narrows the door a little; a good one widens
+                 # it.  The sign is Bower's mood-congruent account, the size
+                 # is ours (OPEN-31).
+                 + P.MOOD_GATE * (0.5 - self.mood(now)))
         # Never below 0.21.  An empty frame scores exactly 0.2 on
         # `visual_salience` (0.2 with no regions), so a bored bot must not be
         # able to let "nothing there" through the door - boredom is a search

@@ -18,6 +18,7 @@ from datetime import datetime
 from core import categories
 from core import formants as formant_tools
 from core import parameters as P
+from core import parameters as P
 from core import statefile
 from core import tonality
 
@@ -206,6 +207,7 @@ class HearingSystem:
         self.focus_level = 0.0        # 0 spread over everything, 1 held
         self._attention_band = None   # the band attention was last on
         self._attention_at = None
+        self._switch_until = 0.0      # attention-switch cooldown (OPEN-30)
 
         # OPEN-24: the key.  Chroma is integrated over the same four seconds
         # the valence axis uses (measured on film dialogue), because a key is
@@ -393,6 +395,13 @@ class HearingSystem:
         previous, last = self._attention_band, self._attention_at
         holding = (previous is not None and last is not None
                    and band is not None and band == previous)
+        # A new stream costs a fraction of the hold; the cooldown stops a
+        # flickering band from charging every act (OPEN-30).
+        switched = previous is not None and band is not None and not holding
+        stamp = now.timestamp()
+        if switched and stamp >= self._switch_until:
+            self.focus_level *= (1.0 - P.ATTENTION_SWITCH_COST)
+            self._switch_until = stamp + P.ATTENTION_SWITCH_RECOVERY_S
         dt = 0.0 if last is None else max(0.0, (now - last).total_seconds())
         tau = FOCUS_HOLD_TAU_S if holding else FOCUS_RELEASE_TAU_S
         alpha = 1.0 - math.exp(-dt / max(tau, 1e-9))

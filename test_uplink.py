@@ -159,7 +159,8 @@ def host(tmp_path):
     ingest.spy = []
     real = pipeline.record
 
-    def spy(kind, payload, salience=0.5, now=None, attention=1.0):
+    def spy(kind, payload, salience=0.5, now=None, attention=1.0,
+            duration_s=None):
         ingest.spy.append((kind, payload, salience))
         return real(kind, payload, salience=salience, now=now,
                     attention=attention)
@@ -488,7 +489,8 @@ def test_a_late_observation_is_stamped_by_when_it_was_seen(tmp_path):
     stamps = []
     real = pipeline.record
 
-    def spy(kind, payload, salience=0.5, now=None, attention=1.0):
+    def spy(kind, payload, salience=0.5, now=None, attention=1.0,
+            duration_s=None):
         stamps.append(now)
         return real(kind, payload, salience=salience, now=now,
                     attention=attention)

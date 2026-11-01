@@ -24,6 +24,13 @@ running for real, long enough for the data to mean anything.
   novelty reading, and curiosity is weighted by precision.
 - **A category that settles without freezing** (`OPEN-29`) — a prototype met
   many times drifts less, but a floor keeps it open to strong evidence.
+- **Attention with a switching cost** (`OPEN-30`) — moving the focus costs a
+  fraction of the hold and recovers; a moving target is not charged every frame.
+- **Mood under valence** (`OPEN-31`) — a slow affective layer that outlasts the
+  act and biases the gate slightly.
+- **A first multisensory weighting** (`OPEN-32`) — a sight and a sound that
+  overlap in time lift each other's salience; the two event models still stay
+  separate.
 - **Event segmentation** by a 30-second window plus a content shock
   (`OPEN-16`).
 - **Sleep** with selective transfer, real forgetting across all five stores,

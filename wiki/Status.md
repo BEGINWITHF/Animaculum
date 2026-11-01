@@ -45,6 +45,10 @@ running for real, long enough for the data to mean anything.
 - **Curiosity with a tail** (`OPEN-33`) — the per-event learning-progress
   bonus raises a slow information-seeking state that takes minutes to fade and
   slightly widens the gate; habituation remains a different mechanism.
+- **A panel that shows the whole state** — every numeric read-out has a place:
+  six live monochrome line charts (body, affect, prediction, prediction error,
+  memory load, host load) plus a diagnostics block for attention, sensory
+  gains, clock corrections, ledgers and build identity.
 - **Event segmentation** by a 30-second window plus a content shock
   (`OPEN-16`).
 - **Sleep** with selective transfer, real forgetting across all five stores,

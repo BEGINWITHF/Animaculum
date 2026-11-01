@@ -202,6 +202,19 @@ def test_every_live_parameter_has_a_slider(panel):
         assert 'data-name="%s"' % name in page
 
 
+def test_the_panel_has_trend_charts_and_diagnostics(panel):
+    """Every numeric read-out that is not a bar still has a visible place."""
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    for element in ("bodyChart", "affectChart", "predChart", "predErrChart",
+                    "memChart", "hostChart",
+                    "focusPair", "senseGain", "predErrors", "clockAdjust",
+                    "deviceStale", "sightStats", "hearStats", "buildInfo",
+                    "wakeCounts", "senseFlags", "keyConf"):
+        assert 'id="%s"' % element in page
+
+
 def test_an_empty_token_would_open_the_panel():
     with pytest.raises(ValueError):
         ControlServer(lambda: {}, lambda: {}, lambda: {}, token="")

@@ -266,6 +266,35 @@ h1 .sub { display: block; font-size: 10px; font-weight: 500; letter-spacing: .16
 .row span:last-child { font-variant-numeric: tabular-nums; }
 canvas { width: 100%; height: 96px; display: block;
          border: 1px solid var(--line); background: var(--panel2); }
+canvas.chart { height: 132px; }
+canvas.chart.small { height: 104px; }
+.trend-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+@media (max-width: 1180px) {
+  .trend-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .trend-grid { grid-template-columns: 1fr; }
+}
+.trend { min-width: 0; }
+.legend {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 6px; color: var(--dim2); font-size: 11px;
+}
+.legend span { white-space: nowrap; }
+.legend i {
+  display: inline-block; width: 14px; height: 0;
+  border-top: 2px solid var(--ink); margin-right: 5px;
+  vertical-align: middle;
+}
+.legend i.dim { border-color: var(--dim); }
+.legend i.dash { border-top-style: dashed; }
+.legend i.dot { border-top-style: dotted; }
+.diag { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; }
+@media (max-width: 900px) { .diag { grid-template-columns: 1fr; } }
+.diag .row span:last-child { text-align: right; }
 table { width: 100%; border-collapse: collapse; }
 td, th { text-align: left; padding: 6px 7px; border-bottom: 1px solid var(--line);
          font-size: 12px; }
@@ -467,6 +496,53 @@ body.awake .ico-trace {
   </div>
 
   <div class="card span12">
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 6-8 3 4"/></svg><span data-i18n="trends">trends</span></h2>
+    <div class="trend-grid">
+      <div class="trend">
+        <div class="legend"><span><i></i><span data-i18n="body.fatigue">fatigue</span></span><span><i class="dim"></i><span data-i18n="body.boredom">boredom</span></span><span><i class="dash"></i><span data-i18n="body.arousal">arousal</span></span></div>
+        <canvas id="bodyChart" class="chart"></canvas>
+      </div>
+      <div class="trend">
+        <div class="legend"><span><i></i><span data-i18n="body.valence">valence</span></span><span><i class="dim"></i><span data-i18n="body.mood">mood</span></span><span><i class="dash"></i><span data-i18n="body.curiosity">curiosity</span></span><span><i class="dot"></i><span data-i18n="body.moodArousal">mood arousal</span></span></div>
+        <canvas id="affectChart" class="chart"></canvas>
+      </div>
+      <div class="trend">
+        <div class="legend"><span><i></i><span data-i18n="learn.predconf">prediction confidence</span></span><span><i class="dim"></i><span data-i18n="learn.novelty">novelty</span></span></div>
+        <canvas id="predChart" class="chart"></canvas>
+      </div>
+      <div class="trend">
+        <div class="legend"><span><i></i><span>0.25 s</span></span><span><i class="dim"></i><span>2 s</span></span><span><i class="dash"></i><span>10 s</span></span></div>
+        <canvas id="predErrChart" class="chart"></canvas>
+      </div>
+      <div class="trend">
+        <div class="legend"><span><i></i><span data-i18n="mem.recentLoad">recent load</span></span><span><i class="dim"></i><span data-i18n="mem.focusLoad">focus load</span></span></div>
+        <canvas id="memChart" class="chart"></canvas>
+      </div>
+      <div class="trend">
+        <div class="legend"><span><i></i><span data-i18n="host.cpu">cpu</span></span><span><i class="dim"></i><span data-i18n="host.proc">this process</span></span><span><i class="dash"></i><span data-i18n="host.mem">memory</span></span></div>
+        <canvas id="hostChart" class="chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="card span12">
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="10" cy="18" r="1.5"/></svg><span data-i18n="diag">diagnostics</span></h2>
+    <div class="diag">
+      <div class="row"><span data-i18n="diag.focus">attention focus (sight / sound)</span><span id="focusPair">—</span></div>
+      <div class="row"><span data-i18n="diag.gain">acuity / sensitivity</span><span id="senseGain">—</span></div>
+      <div class="row"><span data-i18n="diag.perrors">prediction error 0.25 / 2 / 10 s</span><span id="predErrors">—</span></div>
+      <div class="row"><span data-i18n="diag.clock">clock adjustments</span><span id="clockAdjust">—</span></div>
+      <div class="row"><span data-i18n="diag.stale">device stale</span><span id="deviceStale">—</span></div>
+      <div class="row"><span data-i18n="diag.sight">sight ledger (objects / things / memory)</span><span id="sightStats">—</span></div>
+      <div class="row"><span data-i18n="diag.hearing">hearing (categories / streams)</span><span id="hearStats">—</span></div>
+      <div class="row"><span data-i18n="diag.wakes">startles / operator wakes</span><span id="wakeCounts">—</span></div>
+      <div class="row"><span data-i18n="diag.camera">camera / sensory fatigue</span><span id="senseFlags">—</span></div>
+      <div class="row"><span data-i18n="diag.keyconf">key confidence</span><span id="keyConf">—</span></div>
+      <div class="row"><span data-i18n="diag.build">schema / boot</span><span id="buildInfo">—</span></div>
+    </div>
+  </div>
+
+  <div class="card span12">
     <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2Z"/></svg><span data-i18n="sleep">sleep ledger</span></h2>
     <table id="sleepTable">
       <tr><th data-i18n="voice.when">started</th><th data-i18n="sleep.reason">reason</th>
@@ -591,7 +667,8 @@ body.awake .ico-trace {
 const KEY = "animaculum.control.token";
 const LANG_KEY = "animaculum.lang";
 const $ = id => document.getElementById(id);
-const history = [];
+const MAX_SAMPLES = 180;
+const samples = [];
 // The host's boot identity and uptime at the previous poll.  If the boot id
 // changes (or, for an older host, uptime goes backwards) the process
 // restarted and this tab holds a page from before it did - which is how a
@@ -617,6 +694,19 @@ const I18N = {
     "call.startle": "被吓到", "call.tired": "累了", "call.bored": "无聊",
     "why.startle": "刚才那下太快了", "why.tired": "累了",
     "why.bored": "没什么可看的",
+    "trends": "趋势", "diag": "诊断",
+    "mem.recentLoad": "近期负载", "mem.focusLoad": "焦点负载",
+    "diag.focus": "注意焦点（视 / 听）",
+    "diag.gain": "视力 / 听力",
+    "diag.perrors": "预测误差 0.25 / 2 / 10 秒",
+    "diag.clock": "时钟修正",
+    "diag.stale": "设备离线阈值",
+    "diag.sight": "视觉台账（类别 / 次数 / 记忆）",
+    "diag.hearing": "听觉（类别 / 声流）",
+    "diag.wakes": "惊醒 / 手动唤醒",
+    "diag.camera": "相机 / 感官疲劳",
+    "diag.keyconf": "调性置信度",
+    "diag.build": "schema / boot",
     "memory": "记忆", "mem.recorded": "已记住", "mem.dropped": "丢弃（醒着）",
     "mem.asleep": "丢弃（睡着）", "mem.recent": "近期缓存 / 容量",
     "mem.focus": "焦点", "mem.episodes": "长期情节",
@@ -685,6 +775,19 @@ const I18N = {
     "call.startle": "startle", "call.tired": "tired", "call.bored": "bored",
     "why.startle": "something moved faster than expected",
     "why.tired": "spent", "why.bored": "nothing worth looking at",
+    "trends": "trends", "diag": "diagnostics",
+    "mem.recentLoad": "recent load", "mem.focusLoad": "focus load",
+    "diag.focus": "attention focus (sight / sound)",
+    "diag.gain": "acuity / sensitivity",
+    "diag.perrors": "prediction error 0.25 / 2 / 10 s",
+    "diag.clock": "clock adjustments",
+    "diag.stale": "device stale",
+    "diag.sight": "sight ledger (objects / things / memory)",
+    "diag.hearing": "hearing (categories / streams)",
+    "diag.wakes": "startles / operator wakes",
+    "diag.camera": "camera / sensory fatigue",
+    "diag.keyconf": "key confidence",
+    "diag.build": "schema / boot",
     "memory": "memory", "mem.recorded": "memorised",
     "mem.dropped": "dropped (awake)", "mem.asleep": "dropped (asleep)",
     "mem.recent": "recent / capacity", "mem.focus": "focus",
@@ -778,23 +881,138 @@ function hum(seconds) {
   return (seconds / 3600).toFixed(1) + "h";
 }
 
-function drawSpark() {
-  const c = $("spark"), ctx = c.getContext("2d");
-  const w = c.width, h = c.height;
-  ctx.clearRect(0, 0, w, h);
-  if (history.length < 2) return;
-  ctx.strokeStyle = "#2a2a2a"; ctx.lineWidth = 1;
-  for (const v of [0.25, 0.5, 0.75]) {
-    ctx.beginPath(); ctx.moveTo(0, h - v * h); ctx.lineTo(w, h - v * h); ctx.stroke();
+function sample(j) {
+  const b = j.body || {};
+  const p = j.prediction || {};
+  const h = j.hardware || {};
+  const proc = h.process || {};
+  const mem = h.memory || {};
+  const errs = p.errors || {};
+  return {
+    pressure: j.pressure ?? 0,
+    fatigue: b.fatigue ?? 0,
+    boredom: b.boredom ?? 0,
+    arousal: b.arousal ?? 0,
+    valence: b.valence ?? 0.5,
+    mood: b.mood ?? 0.5,
+    curiosity: b.curiosity ?? 0,
+    moodArousal: b.mood_arousal ?? 0,
+    confidence: p.confidence ?? 0,
+    novelty: p.novelty ?? 0,
+    err025: errs["0.25"] ?? 0,
+    err2: errs["2.0"] ?? 0,
+    err10: errs["10.0"] ?? 0,
+    recentLoad: (j.recent ?? 0) / Math.max(1, j.recent_capacity ?? 1),
+    focusLoad: (j.consciousness ?? 0) / Math.max(1, j.conscious_capacity ?? 1),
+    cpu: (h.cpu_percent ?? 0) / 100,
+    procCpu: (proc.cpu_percent ?? 0) / 100,
+    memPct: (mem.percent ?? 0) / 100,
+  };
+}
+
+function recordSample(j) {
+  samples.push(sample(j));
+  if (samples.length > MAX_SAMPLES) samples.shift();
+}
+
+function drawLineChart(canvas, series, opts = {}) {
+  if (!canvas) return;
+  const cssW = canvas.clientWidth || canvas.parentElement.clientWidth || 320;
+  const cssH = canvas.clientHeight || 132;
+  const dpr = window.devicePixelRatio || 1;
+  const width = Math.max(1, Math.round(cssW * dpr));
+  const height = Math.max(1, Math.round(cssH * dpr));
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
   }
-  ctx.strokeStyle = "#f2f2f2"; ctx.lineWidth = 2;
-  ctx.beginPath();
-  history.forEach((v, i) => {
-    const x = (i / (history.length - 1)) * w;
-    const y = h - Math.max(0, Math.min(1, v)) * h;
-    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const pad = 6;
+  const plotW = Math.max(1, cssW - pad * 2);
+  const plotH = Math.max(1, cssH - pad * 2);
+
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "#2a2a2a";
+  for (let i = 0; i <= 4; i++) {
+    const y = pad + (plotH * i) / 4;
+    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(pad + plotW, y); ctx.stroke();
+  }
+  ctx.strokeStyle = "#1f1f1f";
+  for (let i = 0; i <= 6; i++) {
+    const x = pad + (plotW * i) / 6;
+    ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, pad + plotH); ctx.stroke();
+  }
+
+  const count = Math.max(2, samples.length);
+  let top = opts.max ?? 1;
+  if (opts.auto) {
+    let peak = 0;
+    series.forEach(s => s.values.forEach(v => {
+      if (isFinite(v)) peak = Math.max(peak, v);
+    }));
+    top = Math.max(0.05, peak * 1.1);
+  }
+
+  series.forEach(s => {
+    ctx.beginPath();
+    let started = false;
+    s.values.forEach((v, i) => {
+      if (!isFinite(v)) return;
+      const x = pad + (i / (count - 1)) * plotW;
+      const y = pad + plotH - Math.max(0, Math.min(1, v / top)) * plotH;
+      if (started) ctx.lineTo(x, y); else { ctx.moveTo(x, y); started = true; }
+    });
+    ctx.strokeStyle = s.color || "#f2f2f2";
+    ctx.lineWidth = s.width || 1.5;
+    ctx.setLineDash(s.dash || []);
+    ctx.stroke();
+    ctx.setLineDash([]);
   });
-  ctx.stroke();
+}
+
+function drawCharts() {
+  const col = key => samples.map(s => s[key]);
+  const ink = "#f2f2f2", dim = "#a6a6a6", dim2 = "#707070";
+
+  drawLineChart($("spark"), [{ values: col("pressure"), width: 2 }]);
+
+  drawLineChart($("bodyChart"), [
+    { values: col("fatigue"), color: ink },
+    { values: col("boredom"), color: dim },
+    { values: col("arousal"), color: ink, dash: [4, 4] },
+  ]);
+
+  drawLineChart($("affectChart"), [
+    { values: col("valence"), color: ink },
+    { values: col("mood"), color: dim },
+    { values: col("curiosity"), color: ink, dash: [4, 4] },
+    { values: col("moodArousal"), color: dim, dash: [1, 3] },
+  ]);
+
+  drawLineChart($("predChart"), [
+    { values: col("confidence"), color: ink },
+    { values: col("novelty"), color: dim },
+  ]);
+
+  drawLineChart($("predErrChart"), [
+    { values: col("err025"), color: ink },
+    { values: col("err2"), color: dim },
+    { values: col("err10"), color: dim2, dash: [4, 4] },
+  ], { auto: true });
+
+  drawLineChart($("memChart"), [
+    { values: col("recentLoad"), color: ink },
+    { values: col("focusLoad"), color: dim },
+  ]);
+
+  drawLineChart($("hostChart"), [
+    { values: col("cpu"), color: ink },
+    { values: col("procCpu"), color: dim },
+    { values: col("memPct"), color: dim2, dash: [4, 4] },
+  ]);
 }
 
 function drawCall(notes) {
@@ -929,6 +1147,37 @@ function fill(j) {
   $("predNovelty").textContent = pred.novelty !== undefined
     ? Number(pred.novelty).toFixed(2) : "—";
 
+  const sightNow = j.senses?.seeing || {};
+  const soundNow = j.senses?.hearing || {};
+  $("focusPair").textContent =
+    (sightNow.focus_level ?? 0).toFixed(2) + " / " +
+    (soundNow.focus_level ?? 0).toFixed(2);
+  $("senseGain").textContent =
+    (sightNow.visual_acuity ?? 0).toFixed(2) + " / " +
+    (soundNow.hearing_sensitivity ?? 0).toFixed(2);
+  const errors = pred.errors || {};
+  $("predErrors").textContent = ["0.25", "2.0", "10.0"].map(h =>
+    errors[h] !== undefined ? Number(errors[h]).toFixed(3) : "—"
+  ).join(" / ");
+  $("clockAdjust").textContent = j.clock_adjustments ?? "—";
+  $("deviceStale").textContent =
+    j.device_stale_s !== undefined ? Number(j.device_stale_s).toFixed(0) + " s" : "—";
+  $("sightStats").textContent =
+    (sightNow.unique_objects ?? "—") + " / " +
+    (sightNow.total_things_seen ?? "—") + " / " +
+    (sightNow.visual_memory_size ?? "—");
+  $("hearStats").textContent =
+    (soundNow.sound_categories ?? "—") + " / " +
+    (soundNow.streams_this_act ?? "—");
+  $("wakeCounts").textContent =
+    (j.startle_count ?? 0) + " / " + (j.operator_wakes ?? 0);
+  $("senseFlags").textContent =
+    (sightNow.camera_available ? "on" : "off") + " / " +
+    (j.senses?.fatigue_level ?? 0).toFixed(2);
+  $("keyConf").textContent = (soundNow.mode_confidence ?? 0).toFixed(2);
+  $("buildInfo").textContent =
+    "v" + (j.schema_version ?? "?") + " · " + (j.boot_id ?? "—");
+
   const table = $("sleepTable");
   while (table.rows.length > 1) table.deleteRow(1);
   (j.sleep_recent || []).slice().reverse().forEach(r => {
@@ -1009,9 +1258,8 @@ async function tick() {
       upAt = j.uptime_s;
     }
     fill(j);
-    history.push(j.pressure);
-    if (history.length > 180) history.shift();
-    drawSpark();
+    recordSample(j);
+    drawCharts();
     note(t("live"));
   } catch (e) {
     note(t("nohost") + e);

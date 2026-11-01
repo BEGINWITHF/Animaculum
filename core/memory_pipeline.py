@@ -386,6 +386,15 @@ class MemoryPipeline:
         self.context = {}         # kind -> flat descriptor vector
         self.context_ts = {}      # kind -> last update time
 
+        # Multi-scale prediction (OPEN-28): per sense, one model + velocity
+        # per horizon, and an error history per horizon.  This is a process
+        # state, not a memory field; the event model above is left alone.
+        self.predictors = {}      # kind -> {"0.25": {model, velocity, ts}, ...}
+        self.prediction_errors = {}  # kind -> {"0.25": [error, ...], ...}
+        self.last_prediction = {}    # horizon -> last error
+        self.last_confidence = 0.0
+        self.last_novelty = 0.0
+
         # Rhythm state - OPEN-12 two-process model.  Nothing here is a
         # schedule: `asleep` flips when Process S crosses a circadian-modulated
         # threshold, and `pressure` is integrated with the exact exponential.
@@ -498,8 +507,14 @@ class MemoryPipeline:
         amount = 1.0 + 0.5 * len(payload.get("what") or [])
         gate = self.policy["min_salience"]
         if self.body is not None and not self.asleep:
+            # Precision-weighted prediction error: the same error is more
+            # informative when the model has been reliable.  The floor keeps
+            # a cold start from switching learning off (OPEN-28).
+            confidence = max(P.PREDICTION_CONFIDENCE_FLOOR,
+                             self.last_confidence)
             salience = min(1.0, salience
-                           + P.CURIOSITY_GAIN * self.body.surprise(error, now))
+                           + P.CURIOSITY_GAIN * self.body.surprise(
+                               error * confidence, now))
             self.body.work(now, amount)
             gate = self.body.gate(gate, now)
 
@@ -549,6 +564,9 @@ class MemoryPipeline:
                 now=now, threshold=P.RETRIEVAL_THRESHOLD)
             if hits:
                 self.episodes.rehearse(hits[0]["episode"], now)
+                # The winner makes its close rivals temporarily harder to
+                # reach (OPEN-27); this is not a forgetting curve.
+                self.episodes.suppress_competitors(hits, now=now)
         self._to_focus(entry)
         self.total_recorded += 1
         self.events_since_sleep += 1
@@ -672,6 +690,102 @@ class MemoryPipeline:
             ]
         self.context_ts[kind] = now
 
+    def _predict(self, kind, situation, now):
+        """
+        Predict on several horizons, and score each prediction.
+
+        Each horizon has its own leaky model and its own velocity; the
+        prediction for horizon h is model + velocity * h, clamped to the
+        descriptor's 0..1 range.  The model that is compared against the
+        current input is the one from before this input was absorbed, so the
+        error is a real prediction error, not a reconstruction.
+
+        Confidence is 1 / (1 + variance of that horizon's errors): a stream
+        that has been predictable earns confidence, and a noisy one does not.
+        Novelty is the mean error discounted by confidence - a surprise in a
+        confident model is informative; the same error in an unpredictable
+        one is not.  None of these values is stored in a memory (DATA-5).
+        """
+        if not situation:
+            return
+        horizons = P.PREDICTION_HORIZONS_S
+        states = self.predictors.setdefault(kind, {})
+        histories = self.prediction_errors.setdefault(kind, {})
+        errors = {}
+        confidences = {}
+        n = len(situation)
+
+        for horizon in horizons:
+            key = str(horizon)
+            entry = states.get(key)
+            if not entry or len(entry.get("model") or []) != n:
+                states[key] = {
+                    "model": [float(v) for v in situation],
+                    "velocity": [0.0] * n,
+                    "ts": now,
+                }
+                history = histories.setdefault(key, [])
+                history.append(0.0)
+                del history[:-P.PREDICTION_CONFIDENCE_WINDOW]
+                errors[horizon] = 0.0
+                confidences[horizon] = 0.0
+                continue
+
+            model = [float(v) for v in entry.get("model") or []]
+            velocity = [float(v) for v in entry.get("velocity") or [0.0] * n]
+            ts = float(entry.get("ts", now))
+            dt = max(0.0, float(now) - ts)
+
+            if dt <= 0.0:
+                predicted = model
+            else:
+                predicted = [
+                    max(0.0, min(1.0, m + v * horizon))
+                    for m, v in zip(model, velocity)
+                ]
+                alpha = 1.0 - math.exp(
+                    -dt / max(float(horizon), 1e-9))
+                observed = [
+                    (new - old) / dt for new, old in zip(situation, model)
+                ]
+                velocity = [
+                    max(-P.PREDICTION_VELOCITY_MAX,
+                        min(P.PREDICTION_VELOCITY_MAX,
+                            v + alpha * (o - v)))
+                    for v, o in zip(velocity, observed)
+                ]
+                model = [
+                    old + alpha * (new - old)
+                    for old, new in zip(model, situation)
+                ]
+                states[key] = {
+                    "model": model, "velocity": velocity, "ts": now,
+                }
+
+            error = sum(abs(new - pred)
+                        for new, pred in zip(situation, predicted)) / float(n)
+            history = histories.setdefault(key, [])
+            history.append(error)
+            del history[:-P.PREDICTION_CONFIDENCE_WINDOW]
+            errors[horizon] = error
+
+            if len(history) < 2:
+                confidences[horizon] = 0.0
+            else:
+                mean = sum(history) / float(len(history))
+                variance = sum((x - mean) ** 2 for x in history) / float(
+                    len(history))
+                confidences[horizon] = 1.0 / (1.0 + variance)
+
+        self.last_prediction = errors
+        self.last_confidence = (
+            sum(confidences.values()) / float(len(confidences))
+            if confidences else 0.0)
+        mean_error = (
+            sum(errors.values()) / float(len(errors)) if errors else 0.0)
+        self.last_novelty = max(
+            0.0, min(1.0, mean_error * (1.0 - self.last_confidence)))
+
     def _segment(self, kind, payload, now, attention=1.0):
         """
         Decide which event this observation belongs to, and return its key.
@@ -701,6 +815,7 @@ class MemoryPipeline:
         state = self.segments.get(kind)
         situation = _payload_vector(payload)
         self._update_context(kind, situation, now)
+        self._predict(kind, situation, now)
         window = float(self.policy["window_s"])
         slot = int(now // window) if window > 0 else 0
 
@@ -1068,6 +1183,15 @@ class MemoryPipeline:
             "sleep_count": len(self.sleep_reports),
             "registered_stores": sorted(self.stores),
             "last_sleep": self.sleep_reports[-1]["started"] if self.sleep_reports else None,
+            "prediction": {
+                "horizons": list(P.PREDICTION_HORIZONS_S),
+                "errors": {
+                    str(horizon): round(value, 4)
+                    for horizon, value in self.last_prediction.items()
+                },
+                "confidence": round(self.last_confidence, 4),
+                "novelty": round(self.last_novelty, 4),
+            },
         }
 
     def last_report(self):
@@ -1115,6 +1239,8 @@ class MemoryPipeline:
             # should still know what the room was like a moment ago.
             self.context = state.get("context", {}) or {}
             self.context_ts = state.get("context_ts", {}) or {}
+            self.predictors = state.get("predictors", {}) or {}
+            self.prediction_errors = state.get("prediction_errors", {}) or {}
             # OPEN-12: the rhythm itself survives a restart - a sleeping bot
             # that is switched off is still asleep when it comes back.
             self.asleep = state.get("asleep", self.asleep)
@@ -1201,6 +1327,8 @@ class MemoryPipeline:
             "segment_seq": self.segment_seq,
             "context": self.context,
             "context_ts": self.context_ts,
+            "predictors": self.predictors,
+            "prediction_errors": self.prediction_errors,
             "sleep_reports": self.sleep_reports,
             "last_updated": datetime.now().isoformat(),
         }

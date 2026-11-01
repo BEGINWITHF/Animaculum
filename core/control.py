@@ -451,6 +451,8 @@ body.awake .ico-trace {
           <th data-i18n="learn.streams">streams, this act</th><td id="streams">—</td></tr>
       <tr><th data-i18n="learn.awareness">awareness</th><td id="awareness">—</td>
           <th data-i18n="learn.load">sensory load</th><td id="senseLoad">—</td></tr>
+      <tr><th data-i18n="learn.predconf">prediction confidence</th><td id="predConf">—</td>
+          <th data-i18n="learn.novelty">novelty</th><td id="predNovelty">—</td></tr>
     </table>
     <div class="device-line">
       <svg class="ico" id="deviceIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8v20H8z"/><path d="M11 18h2"/></svg>
@@ -618,6 +620,7 @@ const I18N = {
     "learn.key": "调性", "learn.streams": "本次声流",
     "mode.major": "大调", "mode.minor": "小调",
     "learn.awareness": "警觉", "learn.load": "感官负荷",
+    "learn.predconf": "预测置信度", "learn.novelty": "新奇性",
     "sleep": "睡眠账本", "sleep.reason": "原因", "sleep.state": "当时状态",
     "sleep.pressure": "睡压", "sleep.replayed": "重放",
     "sleep.promoted": "转存", "sleep.forgotten": "遗忘",
@@ -684,6 +687,7 @@ const I18N = {
     "learn.key": "key", "learn.streams": "streams, this act",
     "mode.major": "major", "mode.minor": "minor",
     "learn.awareness": "awareness", "learn.load": "sensory load",
+    "learn.predconf": "prediction confidence", "learn.novelty": "novelty",
     "sleep": "sleep ledger", "sleep.reason": "reason", "sleep.state": "state",
     "sleep.pressure": "pressure", "sleep.replayed": "replayed",
     "sleep.promoted": "promoted", "sleep.forgotten": "forgotten",
@@ -902,6 +906,11 @@ function fill(j) {
     : t("device.none");
   $("awareness").textContent = (j.senses?.awareness_level ?? 0).toFixed(2);
   $("senseLoad").textContent = (j.senses?.sensory_load ?? 0).toFixed(2);
+  const pred = j.prediction || {};
+  $("predConf").textContent = pred.confidence !== undefined
+    ? Number(pred.confidence).toFixed(2) : "—";
+  $("predNovelty").textContent = pred.novelty !== undefined
+    ? Number(pred.novelty).toFixed(2) : "—";
 
   const table = $("sleepTable");
   while (table.rows.length > 1) table.deleteRow(1);

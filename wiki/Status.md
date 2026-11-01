@@ -19,6 +19,11 @@ running for real, long enough for the data to mean anything.
   drifting situation brings back a graded set, not an exact key; a successful
   retrieval is rehearsal, and the context lives in an index rather than in the
   episode.
+- **Prediction on several horizons** (`OPEN-28`) — 0.25 s, 2 s and 10 s models
+  run beside the event model; their error histories give a confidence and a
+  novelty reading, and curiosity is weighted by precision.
+- **A category that settles without freezing** (`OPEN-29`) — a prototype met
+  many times drifts less, but a floor keeps it open to strong evidence.
 - **Event segmentation** by a 30-second window plus a content shock
   (`OPEN-16`).
 - **Sleep** with selective transfer, real forgetting across all five stores,

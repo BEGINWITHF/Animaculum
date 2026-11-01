@@ -197,6 +197,94 @@ RETRIEVAL_THRESHOLD = 0.35
 # panel's history length; it bounds the work one act of recall may do.
 RETRIEVAL_CANDIDATES = 8
 
+# Retrieval-induced forgetting (OPEN-27).  When one candidate wins, close
+# competitors are temporarily harder to reach.  This is suppression, not a
+# second forgetting curve: it recovers, and it never touches the episode.
+#
+# SOURCE: Anderson, Bjork & Bjork (1994), "Remembering can cause forgetting:
+#         retrieval dynamics in long-term memory", JEP: Learning, Memory, and
+#         Cognition 20:1063-1087, doi:10.1037/0278-7393.20.5.1063 - retrieving
+#         some members of a category impairs later recall of the others.
+# SOURCE: Storm & Levy (2012), "A progress report on the inhibitory account of
+#         retrieval-induced forgetting", Memory & Cognition 40:827-843,
+#         doi:10.3758/s13421-012-0211-7 - the impairment is inhibitory and
+#         cue-independent, not merely associative interference.
+# SOURCE: Anderson & Neely (1996), "Interference and inhibition in memory
+#         retrieval", in Memory, pp.237-313, doi:10.1016/b978-012102570-0/50010-0
+#         - competition at retrieval is part of the account, not a bolt-on.
+#
+# # ASSUMPTION: the three magnitudes.  The papers establish the mechanism and
+#             its temporary, cue-independent character; they do not give a
+#             suppression constant for a 19-number descriptor.  0.25 per win,
+#             capped at 0.6, recovering in ten minutes is ours.
+INTERFERENCE_GAIN = 0.25
+INTERFERENCE_MAX = 0.60
+INTERFERENCE_RECOVERY_TAU_S = 600.0
+# How many losing candidates one win may suppress.  Engineering budget.
+INTERFERENCE_COMPETITORS = 3
+
+
+# ---------------------------------------------------------------------------
+# Multi-scale prediction - OPEN-28 (2026-11-01)
+# ---------------------------------------------------------------------------
+# The event model has one time constant (`EVENT_MODEL_TAU_S = 5 s`), which is
+# the right shape for "what is this event", but not for "what happens next".
+# A person predicts on several horizons at once: the next fixation, the next
+# phrase, the next few seconds of a scene.
+#
+# SOURCE: Rao & Ballard (1999), "Predictive coding in the visual cortex: a
+#         functional interpretation of some extra-classical receptive-field
+#         effects", Nature Neuroscience 2:79-87, doi:10.1038/4580 - top-down
+#         predictions and bottom-up prediction errors.
+# SOURCE: Kiebel, Daunizeau & Friston (2008), "A hierarchy of time-scales and
+#         the brain", PLoS Computational Biology 4:e1000209,
+#         doi:10.1371/journal.pcbi.1000209 - the hierarchy is over temporal
+#         scales, not over one window.
+# SOURCE: Hasson, Chen & Honey (2015), "Hierarchical process memory: memory as
+#         an integral component of information processing", Trends in
+#         Cognitive Sciences 19:304-313, doi:10.1016/j.tics.2015.04.006 -
+#         processing windows of different lengths coexist.
+# SOURCE: Hodson, Mehta & Smith (2024), "The empirical status of predictive
+#         coding and active inference", Neuroscience & Biobehavioral Reviews
+#         157:105473, doi:10.1016/j.neubiorev.2023.105473 - the framework is
+#         not a settled measurement; this is why the numbers below are
+#         assumptions and the old event model is left in place.
+#
+# # ASSUMPTION: the three horizons and the velocity cap.  No paper in this
+#             project measures a visual/auditory prediction window for this
+#             agent.  0.25 s is the phone's frame interval, 2 s is a phrase,
+#             10 s is a short scene; that is an ordering, not a measurement.
+PREDICTION_HORIZONS_S = (0.25, 2.0, 10.0)
+PREDICTION_CONFIDENCE_WINDOW = 16   # engineering: error history length
+PREDICTION_CONFIDENCE_FLOOR = 0.25  # do not let a cold start switch learning off
+PREDICTION_VELOCITY_MAX = 2.0       # descriptors per second, a stability cap
+
+
+# ---------------------------------------------------------------------------
+# Developmental plasticity - OPEN-29 (2026-11-01)
+# ---------------------------------------------------------------------------
+# A category that has been met a hundred times should not be dragged around by
+# its hundred-and-first instance as easily as a category met once.  This is the
+# category-learning version of perceptual narrowing: experience makes a
+# discrimination sharper and a prototype more stable, but it must not make the
+# category unable to change at all - over-stability is rigidity, not maturity.
+#
+# SOURCE: Maurer & Werker (2014), "Perceptual narrowing during infancy: a
+#         comparison of language and faces", Developmental Psychobiology
+#         56:154-178, doi:10.1002/dev.21177 - experience narrows discrimination
+#         rather than only adding information.
+# SOURCE: Smith & Minda (2002), "Distinguishing prototype-based and
+#         exemplar-based processes in dot-pattern category learning", JEP:
+#         Learning, Memory, and Cognition 28:800-811,
+#         doi:10.1037/0278-7393.28.4.800 - prototypes abstract over instances.
+#
+# # ASSUMPTION: the half-life and the floor.  Neither paper gives a step-size
+#             for this agent's 19-number descriptor.  Twenty meetings is where
+#             the drift rate halves; a quarter of the original rate is the
+#             floor, so an old category can still be moved by strong evidence.
+CATEGORY_PLASTICITY_HALF_LIFE = 20.0
+CATEGORY_PLASTICITY_FLOOR = 0.25
+
 
 # ---------------------------------------------------------------------------
 # What even counts as an observation - the filters before the gate

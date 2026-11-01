@@ -20,6 +20,8 @@ index to be (Quest L10: *holds no specific information and is agnostic to
 its contents*) - it may name a row and it may never name a thing.
 """
 
+from core import parameters as P
+
 # # ASSUMPTION: Barsalou offers "similar enough" as a judgement and never
 # says how similar, nor how fast a simulation should drift toward the
 # instance that just matched it.  Both numbers are ours.
@@ -115,8 +117,16 @@ def induct(descriptor, ledger, next_key=0, tau=INDUCTION_TAU,
             # than mutating a shared list.
             journal["rows"].append((best_key, dict(entry)))
         simulation = entry.get("simulation") or descriptor
+        # A familiar prototype is harder to move, but never impossible: the
+        # floor keeps a mature category open to strong evidence (OPEN-29).
+        seen = max(1, int(entry.get("times_seen", 1)))
+        familiarity = seen / (seen + P.CATEGORY_PLASTICITY_HALF_LIFE)
+        effective_alpha = alpha * (
+            P.CATEGORY_PLASTICITY_FLOOR
+            + (1.0 - P.CATEGORY_PLASTICITY_FLOOR) * (1.0 - familiarity)
+        )
         entry["simulation"] = [
-            (1.0 - alpha) * old + alpha * new
+            (1.0 - effective_alpha) * old + effective_alpha * new
             for old, new in zip(simulation, descriptor)
         ]
         # No strength, and none to add.  A category carries how often it was

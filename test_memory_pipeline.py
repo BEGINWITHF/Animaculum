@@ -817,6 +817,88 @@ def test_a_new_event_retrieves_and_rehearses_an_old_episode(tmp_path):
     assert p.episodes.episodes[0]["when_last_rehearsed"] == 10.0
 
 
+def test_a_retrieved_winner_suppresses_its_close_rival(tmp_path):
+    """Anderson, Bjork & Bjork 1994: remembering one member hurts the others."""
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.10] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+
+    cue = {"what": [[0.02] * 11]}
+    hits = store.retrieve("hearing", cue, context=[0.0] * 11, now=1000.0)
+    assert len(hits) == 2
+    winner_key, loser_key = hits[0]["key"], hits[1]["key"]
+
+    store.suppress_competitors(hits, now=1000.0)
+    assert store.suppression_of(winner_key, 1000.0) == 0.0
+    assert store.suppression_of(loser_key, 1000.0) == pytest.approx(0.25)
+
+    again = store.retrieve("hearing", cue, context=[0.0] * 11, now=1000.0)
+    assert again[0]["key"] == winner_key
+    assert again[1]["score"] < hits[1]["score"]
+
+
+def test_retrieval_suppression_recovers_and_never_touches_the_episode(tmp_path):
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.10] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+    cue = {"what": [[0.02] * 11]}
+    hits = store.retrieve("hearing", cue, context=[0.0] * 11, now=1000.0)
+    loser_key = hits[1]["key"]
+    before = dict(hits[1]["episode"])
+
+    store.suppress_competitors(hits, now=1000.0)
+    later = store.suppression_of(loser_key, 1000.0 + 600.0)
+    gone = store.suppression_of(loser_key, 1000.0 + 6000.0)
+    assert 0.0 < later < 0.25
+    assert gone < 0.001
+    assert hits[1]["episode"] == before      # suppression is an index, not a field
+
+
+def test_prediction_is_kept_on_several_horizons(tmp_path):
+    """OPEN-28: the next quarter-second and the next ten seconds are not one window."""
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    for step in range(4):
+        p.record("hearing", {"what": [[0.0] * 11]}, salience=0.9,
+                 now=float(step))
+
+    assert set(p.last_prediction) == set(P.PREDICTION_HORIZONS_S)
+    assert p.last_confidence > 0.9          # a perfectly steady stream
+    assert p.last_novelty == pytest.approx(0.0)
+
+
+def test_a_prediction_failure_lowers_confidence_and_raises_novelty(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    for step in range(6):
+        p.record("hearing", {"what": [[0.0] * 11]}, salience=0.9,
+                 now=float(step))
+    steady = p.last_confidence
+    p.record("hearing", {"what": [[1.0] * 11]}, salience=0.9, now=6.0)
+
+    assert p.last_confidence < steady
+    assert p.last_novelty > 0.0
+
+
+def test_prediction_state_survives_a_restart(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    for step in range(3):
+        p.record("hearing", {"what": [[0.2] * 11]}, salience=0.9,
+                 now=float(step))
+    p.save()
+
+    again = new_pipeline(tmp_path, min_salience=0.0)
+    assert again.predictors
+    assert set(again.predictors["hearing"]) == {
+        str(h) for h in P.PREDICTION_HORIZONS_S}
+
+
 def test_a_corrupt_episode_store_is_quarantined(tmp_path):
     root = tmp_path / "mem"
     root.mkdir()

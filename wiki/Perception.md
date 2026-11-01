@@ -94,6 +94,12 @@ perceptual symbol systems *"simply assume that two similar representations are
 compared"*, where an amodal theory would have to explain *"how two very
 different types of representation are compared"*.
 
+A prototype is not frozen once built. A category met many times drifts more
+slowly toward a new instance, but never stops: the learning rate falls with
+familiarity and keeps a floor (`OPEN-29`; perceptual narrowing, Maurer &
+Werker 2014; prototype abstraction, Smith & Minda 2002). That is where a
+history of experience becomes an individual difference without a random seed.
+
 ## 4. What `what` holds
 
 Every memory has a `what` — the content of the record itself, as opposed to

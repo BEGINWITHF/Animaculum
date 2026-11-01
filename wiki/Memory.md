@@ -179,6 +179,11 @@ is written. The context vector lives in a retrieval index beside the episodes,
 not inside an episode (DATA-5), and an episode written before the index simply
 has no context and remains reachable by content.
 
+The winner also makes its close rivals temporarily harder to reach: a separate
+suppression index, not a second forgetting curve (`OPEN-27`; Anderson, Bjork &
+Bjork 1994). It is capped, recovers in minutes, and never touches the episode,
+so remembering one thing is not the same as erasing another.
+
 ## 7. Where the numbers live
 
 Every constant is in `core/parameters.py`, each next to the paper it came

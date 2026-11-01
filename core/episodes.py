@@ -33,6 +33,7 @@ everything else, and only during sleep.  There is no "kept forever" layer.
 """
 
 import json
+import math
 import os
 import time
 
@@ -41,6 +42,10 @@ from core import statefile
 from core.parameters import (
     CONTEXT_WEIGHT,
     FORGET_THRESHOLD,
+    INTERFERENCE_COMPETITORS,
+    INTERFERENCE_GAIN,
+    INTERFERENCE_MAX,
+    INTERFERENCE_RECOVERY_TAU_S,
     LONG_TERM_BUDGET,
     RETRIEVAL_CANDIDATES,
     accessibility,
@@ -102,6 +107,11 @@ class LongTermEpisodes:
         # inside the episode dict (DATA-5).  Both are rebuilt on load.
         self._contexts = {}         # key -> flat context vector or None
         self._vectors = {}          # key -> pooled content vector
+        # Retrieval-induced suppression: key -> (amount, at).  It is a
+        # temporary retrieval state, not a memory field and not a second
+        # forgetting curve; it recovers on its own (OPEN-27) and is not
+        # written to disk.
+        self._suppression = {}
         # Promotion happens one entry at a time inside sleep(), and rewriting
         # the whole file per entry was O(n^2) in the store's size: a pass that
         # transferred 300 entries wrote 22 MB and took 3.1 s under the same
@@ -231,6 +241,46 @@ class LongTermEpisodes:
         self._dirty = True
         return True
 
+    def suppression_of(self, key, now=None):
+        """
+        How hard this episode is to reach right now, 0..1.
+
+        Retrieval-induced forgetting decays; it is not stored on the episode
+        and it is not the forgetting curve (OPEN-27).  A missing entry is
+        zero suppression, so an old store needs no migration.
+        """
+        now = time.time() if now is None else now
+        entry = self._suppression.get(key)
+        if not entry:
+            return 0.0
+        amount, at = entry
+        if amount <= 0.0:
+            return 0.0
+        decayed = float(amount) * math.exp(
+            -max(0.0, now - float(at)) / INTERFERENCE_RECOVERY_TAU_S)
+        return max(0.0, min(INTERFERENCE_MAX, decayed))
+
+    def suppress_competitors(self, hits, now=None,
+                             competitors=INTERFERENCE_COMPETITORS):
+        """
+        The winner of a retrieval makes its close rivals temporarily harder.
+
+        `hits` is the list returned by `retrieve()`, best first.  The first
+        hit is the winner and is not suppressed; the next few lose a little
+        accessibility, capped and recovering with INTERFERENCE_RECOVERY_TAU_S.
+        Anderson, Bjork & Bjork (1994) and Storm & Levy (2012) are the
+        evidence that this is inhibition rather than a second decay.
+        """
+        now = time.time() if now is None else now
+        for hit in list(hits)[1:1 + max(0, int(competitors))]:
+            key = hit.get("key")
+            if not key:
+                continue
+            amount = self.suppression_of(key, now)
+            amount = min(INTERFERENCE_MAX, amount + INTERFERENCE_GAIN)
+            self._suppression[key] = (amount, now)
+        return True
+
     def retrieve(self, kind, payload, context=None, k=RETRIEVAL_CANDIDATES,
                  now=None, threshold=None):
         """
@@ -245,7 +295,8 @@ class LongTermEpisodes:
         Pearlstone 1966).
 
         Returns a list of dicts, best first:
-            {"episode", "score", "content", "context", "availability"}
+            {"episode", "key", "score", "content", "context", "availability",
+             "suppression"}
         It never writes to the episode; the caller may `rehearse()` a hit.
         """
         now = time.time() if now is None else now
@@ -276,16 +327,19 @@ class LongTermEpisodes:
                 (1.0 - CONTEXT_WEIGHT) + CONTEXT_WEIGHT * context_sim)
 
             availability = self.accessibility_of(episode, now)
+            reach = 1.0 - self.suppression_of(key, now)
             score = max(0.0, min(1.0,
-                                 content_sim * context_factor * availability))
+                                 content_sim * context_factor * availability * reach))
             if threshold is not None and score < threshold:
                 continue
             hits.append({
                 "episode": episode,
+                "key": key,
                 "score": round(score, 4),
                 "content": round(content_sim, 4),
                 "context": round(context_sim, 4),
                 "availability": round(availability, 4),
+                "suppression": round(1.0 - reach, 4),
             })
 
         hits.sort(key=lambda hit: hit["score"], reverse=True)
@@ -324,6 +378,8 @@ class LongTermEpisodes:
         # letting a deleted episode keep a key alive.
         self._contexts = {key: value for key, value in self._contexts.items()
                           if key in self._index}
+        self._suppression = {key: value for key, value in self._suppression.items()
+                             if key in self._index}
 
     def _load(self):
         data = statefile.load(self._state_path())

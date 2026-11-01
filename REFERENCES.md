@@ -1,0 +1,51 @@
+# References used by the recent mechanisms
+
+This is the committed index for the papers behind `OPEN-26` to `OPEN-37`.
+Where a full text exists locally it lives in `Diary/articles/papers/` (that
+directory is intentionally not committed); every entry below is traceable by
+DOI even without the file.
+
+| Paper | DOI | Used for |
+| --- | --- | --- |
+| Tulving & Thomson (1973), *Encoding specificity and retrieval processes in episodic memory*, Psychological Review 80:352-373 | [10.1037/h0020071](https://doi.org/10.1037/h0020071) | cue-dependent retrieval (`OPEN-26`) |
+| Tulving & Pearlstone (1966), *Availability versus accessibility of information in memory for words*, JVLVB 5:381-391 | [10.1016/s0022-5371(66)80048-8](https://doi.org/10.1016/s0022-5371(66)80048-8) | availability is not accessibility (`OPEN-26`) |
+| Godden & Baddeley (1975), *Context-dependent memory in two natural environments*, British Journal of Psychology 66:325-331 | [10.1111/j.2044-8295.1975.tb01468.x](https://doi.org/10.1111/j.2044-8295.1975.tb01468.x) | context-dependent retrieval (`OPEN-26`) |
+| Smith & Vela (2001), *Environmental context-dependent memory: a review and meta-analysis*, Psychonomic Bulletin & Review 8:203-220 | [10.3758/bf03196157](https://doi.org/10.3758/bf03196157) | the context effect is small but reliable (`OPEN-26`) |
+| Howard & Kahana (2002), *A distributed representation of temporal context*, Journal of Mathematical Psychology 46:269-299 | [10.1006/jmps.2001.1388](https://doi.org/10.1006/jmps.2001.1388) | slowly drifting context (`OPEN-26`) |
+| Roediger & Karpicke (2006), *Test-enhanced learning*, Psychological Science 17:249-255 | [10.1111/j.1467-9280.2006.01693.x](https://doi.org/10.1111/j.1467-9280.2006.01693.x) | retrieval is rehearsal (`OPEN-26`) |
+| Anderson, Bjork & Bjork (1994), *Remembering can cause forgetting*, JEP:LMC 20:1063-1087 | [10.1037/0278-7393.20.5.1063](https://doi.org/10.1037/0278-7393.20.5.1063) | retrieval-induced forgetting (`OPEN-27`) |
+| Storm & Levy (2012), *A progress report on the inhibitory account of retrieval-induced forgetting*, Memory & Cognition 40:827-843 | [10.3758/s13421-012-0211-7](https://doi.org/10.3758/s13421-012-0211-7) | inhibition, not a second decay (`OPEN-27`) |
+| Anderson & Neely (1996), *Interference and inhibition in memory retrieval*, in Memory, 237-313 | [10.1016/b978-012102570-0/50010-0](https://doi.org/10.1016/b978-012102570-0/50010-0) | retrieval competition (`OPEN-27`) |
+| Raaijmakers & Shiffrin (1981), *Search of associative memory*, Psychological Review 88:93-134 | [10.1037/0033-295x.88.2.93](https://doi.org/10.1037/0033-295x.88.2.93) | competition at retrieval (`OPEN-27`) |
+| Rao & Ballard (1999), *Predictive coding in the visual cortex*, Nature Neuroscience 2:79-87 | [10.1038/4580](https://doi.org/10.1038/4580) | prediction and prediction error (`OPEN-28`) |
+| Kiebel, Daunizeau & Friston (2008), *A hierarchy of time-scales and the brain*, PLoS Computational Biology 4:e1000209 | [10.1371/journal.pcbi.1000209](https://doi.org/10.1371/journal.pcbi.1000209) | several temporal scales (`OPEN-28`) |
+| Hasson, Chen & Honey (2015), *Hierarchical process memory*, TiCS 19:304-313 | [10.1016/j.tics.2015.04.006](https://doi.org/10.1016/j.tics.2015.04.006) | processing windows of different lengths (`OPEN-28`) |
+| Hodson, Mehta & Smith (2024), *The empirical status of predictive coding and active inference*, Neuroscience & Biobehavioral Reviews 157:105473 | [10.1016/j.neubiorev.2023.105473](https://doi.org/10.1016/j.neubiorev.2023.105473) | the framework is not a measurement (`OPEN-28`) |
+| Maurer & Werker (2014), *Perceptual narrowing during infancy*, Developmental Psychobiology 56:154-178 | [10.1002/dev.21177](https://doi.org/10.1002/dev.21177) | experience narrows discrimination (`OPEN-29`) |
+| Smith & Minda (2002), *Distinguishing prototype-based and exemplar-based processes in dot-pattern category learning*, JEP:LMC 28:800-811 | [10.1037/0278-7393.28.4.800](https://doi.org/10.1037/0278-7393.28.4.800) | prototypes abstract over instances (`OPEN-29`) |
+| Monsell (2003), *Task switching*, TiCS 7:134-140 | [10.1016/s1364-6613(03)00028-7](https://doi.org/10.1016/s1364-6613(03)00028-7) | switching has a cost (`OPEN-30`) |
+| Klein (2000), *Inhibition of return*, TiCS 4:138-147 | [10.1016/s1364-6613(00)01452-2](https://doi.org/10.1016/s1364-6613(00)01452-2) | spatial attention has a history (`OPEN-30`) |
+| Posner & Cohen (1984), *Components of visual orienting*, in Attention and Performance X | no DOI (book chapter) | cue-back cost (`OPEN-30`) |
+| Kuppens, Oravecz & Tuerlinckx (2010), *Feelings change*, JPSP 99:1042-1060 | [10.1037/a0020962](https://doi.org/10.1037/a0020962) | fast and slow affect (`OPEN-31`, `OPEN-34`) |
+| Kuppens, Allen & Sheeber (2010), *Emotional inertia and psychological maladjustment*, Psychological Science 21:984-991 | [10.1177/0956797610372634](https://doi.org/10.1177/0956797610372634) | emotional inertia (`OPEN-31`) |
+| Spence & Squire (2003), *Multisensory integration: maintaining the perception of synchrony*, Current Biology 13:R519-R521 | [10.1016/s0960-9822(03)00445-7](https://doi.org/10.1016/s0960-9822(03)00445-7) | the binding window (`OPEN-32`) |
+| Stein & Stanford (2008), *Multisensory integration: current issues from the perspective of the single neuron*, Nature Reviews Neuroscience 9:255-266 | [10.1038/nrn2331](https://doi.org/10.1038/nrn2331) | a coincident pair can sum (`OPEN-32`) |
+| Körding et al. (2007), *Causal inference in multisensory perception*, PLoS ONE 2:e943 | [10.1371/journal.pone.0000943](https://doi.org/10.1371/journal.pone.0000943) | common-cause posterior (`OPEN-36`) |
+| Shams & Beierholm (2010), *Causal inference in perception*, TiCS 14:425-432 | [10.1016/j.tics.2010.07.001](https://doi.org/10.1016/j.tics.2010.07.001) | prior and likelihood are separate (`OPEN-36`) |
+| Gottlieb, Oudeyer, Lopes & Baranes (2013), *Information-seeking, curiosity, and attention*, TiCS 17:585-593 | [10.1016/j.tics.2013.09.001](https://doi.org/10.1016/j.tics.2013.09.001) | curiosity is a sustained drive (`OPEN-33`) |
+| Kidd & Hayden (2015), *The psychology and neuroscience of curiosity*, Neuron 88:449-460 | [10.1016/j.neuron.2015.09.010](https://doi.org/10.1016/j.neuron.2015.09.010) | curiosity is not novelty (`OPEN-33`) |
+
+## Local full texts already in `Diary/articles/papers/`
+
+- Murre & Dros (2015), Ebbinghaus forgetting curve: `2015-Murre-Dros-...txt`
+- Zacks et al. (2007), event perception: `2007-Zacks-Speer-Swallow-...pdf`
+- Kurby & Zacks (2008), event segmentation: `2008-Kurby-Zacks-...pdf`
+- Cowan (2001), working-memory capacity: `2001-Cowan-...pdf`
+- Rasch & Born (2013), sleep and memory: `2013-Rasch-Born-...pdf`
+- Reyna (2016), fuzzy-trace theory: `2016-Reyna-...txt`
+- Oudeyer, Gottlieb & Lopes (2016), intrinsic motivation: see `Diary/articles/2026-10-30-fatigue-and-attention.md`
+- Barsalou (1999), perceptual symbol systems: `1999-Barsalou-...pdf`
+
+The new papers above are indexed by DOI; several are paywalled and are not
+copied into the repository. If a local PDF is obtained later, put it in
+`Diary/articles/papers/` and add its filename here.

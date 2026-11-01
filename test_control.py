@@ -173,6 +173,22 @@ def test_the_page_has_the_learning_readouts(panel):
         assert 'id="%s"' % element in page
 
 
+def test_every_state_icon_the_script_reads_is_on_the_page(panel):
+    """
+    The icons are driven by ids, so a missing one is silent: the read-out
+    simply stops moving.  Each id below is written by fill(), toggleMic()
+    or stopMic().
+    """
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    for element in ("stateText", "voiceIcon", "micIcon",
+                    "deviceIcon", "deviceNote"):
+        assert 'id="%s"' % element in page
+    assert 'class="ic-awake"' in page
+    assert 'class="ic-asleep"' in page
+
+
 def test_an_empty_token_would_open_the_panel():
     with pytest.raises(ValueError):
         ControlServer(lambda: {}, lambda: {}, lambda: {}, token="")

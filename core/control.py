@@ -152,21 +152,20 @@ PANEL_HTML = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Animaculum</title>
-<style>
-:root {
-  --bg: #0b0e14;
-  --panel: #121722;
-  --panel2: #171e2b;
-  --line: #232c3c;
-  --line2: #34415a;
-  --ink: #e9eef7;
-  --dim: #96a1b3;
-  --dim2: #677285;
-  --accent: #2dd4bf;
-  --accent2: #5aa9f8;
-  --warn: #f2b45a;
-  --bad: #ef6b72;
-  --good: #7fd67f;
+<style>:root {
+  --bg: #0a0a0a;
+  --panel: #141414;
+  --panel2: #1a1a1a;
+  --line: #2a2a2a;
+  --line2: #3d3d3d;
+  --ink: #f2f2f2;
+  --dim: #a6a6a6;
+  --dim2: #707070;
+  --accent: #ffffff;
+  --accent2: #bfbfbf;
+  --warn: #c9c9c9;
+  --bad: #e5484d;
+  --good: #e8e8e8;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -190,18 +189,28 @@ body {
   width: 34px; height: 34px;
   border: 1px solid var(--line2);
   object-fit: cover;
+  filter: grayscale(1) contrast(1.05);
 }
 h1 { font-size: 17px; font-weight: 650; margin: 0; letter-spacing: .2px; }
 h1 .sub { display: block; font-size: 10px; font-weight: 500; letter-spacing: .16em;
           text-transform: uppercase; color: var(--dim2); margin-top: 2px; }
 .top .spacer { flex: 1; }
 .pill {
+  display: inline-flex; align-items: center; gap: 7px;
   padding: 4px 10px; border: 1px solid var(--line2);
   font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
   color: var(--dim); background: var(--panel);
 }
-.pill.awake { color: #04201d; background: var(--accent); border-color: var(--accent); }
-.pill.asleep { color: #0a0d12; background: #b7c0cf; border-color: #b7c0cf; }
+.pill.awake { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.pill.asleep { color: var(--ink); background: var(--panel2); border-color: var(--line2); }
+.pill svg { width: 14px; height: 14px; flex: 0 0 auto;
+            stroke: currentColor; fill: none; stroke-width: 1.7;
+            stroke-linecap: round; stroke-linejoin: round; }
+.pill .ic-asleep { display: none; }
+.pill.asleep .ic-awake { display: none; }
+.pill.asleep .ic-asleep { display: block; }
+.pill.awake .ic-awake { animation: breathe 2.6s ease-in-out infinite; }
+.pill.asleep .ic-asleep { animation: breathe 5.5s ease-in-out infinite; }
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(12, minmax(0, 1fr)); }
 .card {
   position: relative; overflow: hidden;
@@ -211,17 +220,23 @@ h1 .sub { display: block; font-size: 10px; font-weight: 500; letter-spacing: .16
 }
 .card::before {
   content: ""; position: absolute; inset: 0 auto 0 0; width: 3px;
-  background: var(--accent);
-  opacity: .8;
+  background: var(--ink);
+  opacity: .85;
 }
 .card h2 {
   font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase;
   color: var(--dim2); margin: 0 0 14px; font-weight: 650;
   display: flex; align-items: center; gap: 8px;
 }
+.card h2 .ico {
+  width: 14px; height: 14px; flex: 0 0 auto; color: var(--dim2);
+  stroke: currentColor; fill: none; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.card h2 .ico.on, .card h2 .ico.talking, .card h2 .ico.seen { color: var(--ink); }
 .card h2::after {
   content: ""; flex: 1; height: 1px;
-  background: var(--line2);
+  background: var(--line);
 }
 .span3 { grid-column: span 3; } .span4 { grid-column: span 4; }
 .span5 { grid-column: span 5; } .span6 { grid-column: span 6; }
@@ -234,17 +249,17 @@ h1 .sub { display: block; font-size: 10px; font-weight: 500; letter-spacing: .16
 .muted { color: var(--dim); }
 .tiny { font-size: 11px; color: var(--dim2); }
 .bar {
-  height: 6px; background: #1c2432; overflow: hidden;
+  height: 6px; background: var(--line); overflow: hidden;
   position: relative; margin: 7px 0 3px;
 }
 .bar > i {
   display: block; height: 100%; width: 0;
-  background: var(--accent);
+  background: var(--ink);
   transition: width .25s ease;
 }
-.bar.warm > i { background: var(--warn); }
-.bar.hot > i  { background: var(--bad); }
-.tick { position: absolute; top: -3px; bottom: -3px; width: 1px; background: #59657a; }
+.bar.warm > i { background: var(--dim); }
+.bar.hot > i  { background: var(--accent2); }
+.tick { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--dim2); }
 .row { display: flex; justify-content: space-between; align-items: baseline;
        gap: 10px; padding: 2px 0; }
 .row span:first-child { color: var(--dim); font-size: 12px; }
@@ -263,26 +278,26 @@ button {
   background: var(--panel2); color: var(--ink);
   transition: border-color .15s, background .15s;
 }
-button:hover { border-color: var(--accent); background: #1d2635; }
-button:active { background: #233046; }
-button.warn { border-color: rgba(239,107,114,.55); color: #f6b3b7; }
-button.warn:hover { background: rgba(239,107,114,.12); border-color: var(--bad); }
+button:hover { border-color: var(--ink); background: #202020; }
+button:active { background: #282828; }
+button.warn { border-color: var(--bad); color: var(--ink); }
+button.warn:hover { background: var(--bad); border-color: var(--bad); color: #0a0a0a; }
 input {
-  font: inherit; padding: 8px 10px; background: #0e131c; color: var(--ink);
+  font: inherit; padding: 8px 10px; background: var(--bg); color: var(--ink);
   border: 1px solid var(--line2); width: 280px;
 }
-input:focus { outline: 1px solid var(--accent); outline-offset: 1px;
-              border-color: var(--accent); }
+input:focus { outline: 1px solid var(--ink); outline-offset: 1px;
+              border-color: var(--ink); }
 details { margin-top: 4px; }
 summary { cursor: pointer; }
 pre {
-  background: #0e131c; border: 1px solid var(--line);
-  padding: 12px; overflow: auto; max-height: 340px; color: #9fd3c4;
+  background: var(--bg); border: 1px solid var(--line);
+  padding: 12px; overflow: auto; max-height: 340px; color: #d0d0d0;
   font: 11.5px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
        background: var(--line2); margin-right: 7px; vertical-align: 1px; }
-.dot.live { background: var(--accent); }
+.dot.live { background: var(--ink); animation: blink 2.2s ease-in-out infinite; }
 .dot.dead { background: var(--bad); }
 .knobs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 34px; }
 @media (max-width: 900px) { .knobs { grid-template-columns: 1fr; } }
@@ -290,25 +305,58 @@ pre {
 .kname { width: 140px; color: var(--dim); font-size: 12px; }
 .knobrow input[type=range] {
   flex: 1; height: 4px; -webkit-appearance: none; appearance: none;
-  background: #1c2432; outline: none;
+  background: var(--line); outline: none;
 }
 .knobrow input[type=range]::-webkit-slider-thumb {
   -webkit-appearance: none; width: 12px; height: 16px;
-  background: var(--accent); cursor: pointer; border: 1px solid #0a1216;
+  background: var(--ink); cursor: pointer; border: 1px solid var(--bg);
 }
 .knobrow input[type=range]::-moz-range-thumb {
-  width: 12px; height: 16px; background: var(--accent);
-  cursor: pointer; border: 1px solid #0a1216;
+  width: 12px; height: 16px; background: var(--ink);
+  cursor: pointer; border: 1px solid var(--bg);
 }
 .kval { width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
 .kunit { width: 24px; color: var(--dim2); font-size: 11px; }
+.device-line {
+  display: flex; align-items: center; gap: 8px;
+  margin-top: 10px; color: var(--dim2); font-size: 11px;
+}
+.device-line .ico {
+  width: 14px; height: 14px; flex: 0 0 auto;
+  stroke: currentColor; fill: none; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.device-line .ico.seen { color: var(--ink); animation: breathe 2s ease-in-out infinite; }
 .foot {
   max-width: 1560px; margin: 26px auto 0; padding: 16px 26px 0;
   border-top: 1px solid var(--line); display: flex; align-items: center;
   gap: 12px; color: var(--dim2); font-size: 11.5px;
 }
-.foot img { width: 22px; height: 22px; }
+.foot img { width: 22px; height: 22px; filter: grayscale(1); }
 .foot .spacer { flex: 1; }
+
+@keyframes breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .35; }
+}
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .45; }
+}
+@keyframes dash {
+  to { stroke-dashoffset: -20; }
+}
+@keyframes wave {
+  0%, 100% { opacity: .25; }
+  50% { opacity: 1; }
+}
+body.awake .ico-trace {
+  stroke-dasharray: 4 4;
+  animation: dash 2.2s linear infinite;
+}
+.ico-voice.talking .wave { animation: wave 1.1s ease-in-out infinite; }
+.ico-voice.talking .wave:nth-of-type(2) { animation-delay: .18s; }
+.ico-mic.on { animation: breathe 1.4s ease-in-out infinite; }
 </style>
 </head>
 <body>
@@ -318,7 +366,11 @@ pre {
        title="Team Daydream">
   <h1>Animaculum <span class="muted" style="font-size:11px;font-weight:400" data-i18n="subtitle">operator panel</span>
     <span class="muted" style="font-size:10px;font-weight:400;display:block" data-i18n="team">Team Daydream</span></h1>
-  <span class="pill" id="state">—</span>
+  <span class="pill" id="state">
+    <svg class="ic-awake" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>
+    <svg class="ic-asleep" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2Z"/></svg>
+    <span id="stateText">—</span>
+  </span>
   <span class="muted" id="uptime">—</span>
   <span class="muted" id="note"></span>
   <span style="flex:1"></span>
@@ -330,7 +382,7 @@ pre {
 <div class="grid">
 
   <div class="card span4">
-    <h2 data-i18n="rhythm">rhythm</h2>
+    <h2><svg class="ico ico-trace" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l2-6 4 12 2-6h8"/></svg><span data-i18n="rhythm">rhythm</span></h2>
     <div class="row">
       <div><span class="big" id="pressure">—</span> <span class="muted">/ 1.00</span></div>
       <div class="muted" id="thresholds">—</div>
@@ -342,7 +394,7 @@ pre {
   </div>
 
   <div class="card span4">
-    <h2 data-i18n="body">body</h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg><span data-i18n="body">body</span></h2>
     <div class="row"><span data-i18n="body.fatigue">fatigue</span><span id="fatigueV">—</span></div>
     <div class="bar warm" id="fatigueBar"><i></i></div>
     <div class="row"><span data-i18n="body.boredom">boredom</span><span id="boredomV">—</span></div>
@@ -356,7 +408,7 @@ pre {
   </div>
 
   <div class="card span4">
-    <h2 data-i18n="voice">voice</h2>
+    <h2><svg class="ico ico-voice" id="voiceIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4Z"/><path class="wave" d="M16.5 9.5a4 4 0 0 1 0 5"/><path class="wave" d="M19 7a8 8 0 0 1 0 10"/></svg><span data-i18n="voice">voice</span></h2>
     <div class="row">
       <div><span class="big" id="spoken">—</span> <span class="muted" data-i18n="voice.calls">calls</span></div>
       <div class="muted" id="lastCall">—</div>
@@ -371,7 +423,7 @@ pre {
   </div>
 
   <div class="card span6">
-    <h2 data-i18n="memory">memory</h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg><span data-i18n="memory">memory</span></h2>
     <table>
       <tr><th data-i18n="mem.recorded">memorised</th><td id="recorded">—</td>
           <th data-i18n="mem.dropped">dropped (awake)</th><td id="dropped">—</td></tr>
@@ -387,7 +439,7 @@ pre {
   </div>
 
   <div class="card span6">
-    <h2 data-i18n="learn">learning &amp; senses</h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg><span data-i18n="learn">learning &amp; senses</span></h2>
     <table>
       <tr><th data-i18n="learn.cats">categories seen</th><td id="categories">—</td>
           <th data-i18n="learn.patterns">patterns</th><td id="patterns">—</td></tr>
@@ -400,10 +452,14 @@ pre {
       <tr><th data-i18n="learn.awareness">awareness</th><td id="awareness">—</td>
           <th data-i18n="learn.load">sensory load</th><td id="senseLoad">—</td></tr>
     </table>
+    <div class="device-line">
+      <svg class="ico" id="deviceIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8v20H8z"/><path d="M11 18h2"/></svg>
+      <span id="deviceNote">—</span>
+    </div>
   </div>
 
   <div class="card span12">
-    <h2 data-i18n="sleep">sleep ledger</h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2Z"/></svg><span data-i18n="sleep">sleep ledger</span></h2>
     <table id="sleepTable">
       <tr><th data-i18n="voice.when">started</th><th data-i18n="sleep.reason">reason</th>
           <th data-i18n="sleep.state">state</th><th data-i18n="sleep.pressure">pressure</th>
@@ -413,7 +469,7 @@ pre {
   </div>
 
   <div class="card span12">
-    <h2 data-i18n="knobs">knobs - live</h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg><span data-i18n="knobs">knobs - live</span></h2>
     <div class="knobs">
       <div class="knobrow"><span class="kname" data-i18n="knob.interval">capture interval</span>
         <input class="knob" data-name="capture_interval_ms" type="range"
@@ -448,7 +504,7 @@ pre {
   </div>
 
   <div class="card span4" id="hostCard">
-    <h2 data-i18n="host">host</h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v6H4zM4 14h16v6H4z"/><path d="M7 7h.01M7 17h.01"/></svg><span data-i18n="host">host</span></h2>
     <div class="row"><span data-i18n="host.cpu">cpu</span><span id="cpuV">—</span></div>
     <div class="bar" id="cpuBar"><i></i></div>
     <div class="row"><span data-i18n="host.proc">this process</span><span id="procCpuV">—</span></div>
@@ -466,7 +522,7 @@ pre {
   </div>
 
   <div class="card span12">
-    <h2 data-i18n="mic">microphone</h2>
+    <h2><svg class="ico ico-mic" id="micIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0V5Z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/></svg><span data-i18n="mic">microphone</span></h2>
     <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap">
       <button id="micBtn" onclick="toggleMic()" data-i18n="mic.start">Start listening</button>
       <div class="bar" style="flex:1;min-width:180px"><i id="micLevel"></i></div>
@@ -480,7 +536,7 @@ pre {
   </div>
 
   <div class="card span12">
-    <h2 data-i18n="actions">actions</h2>
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg><span data-i18n="actions">actions</span></h2>
     <button onclick="act('/api/wake','wake')" data-i18n="btn.wake">Wake</button>
     <button onclick="act('/api/restart','restart')" data-i18n="btn.restart">Restart</button>
     <button class="warn" onclick="shutdown()" data-i18n="btn.stop">Stop</button>
@@ -569,6 +625,8 @@ const I18N = {
     "hint.awake": "清醒 —— 已持续 ", "hint.asleep": "睡眠中 —— 感官在跑，不记忆",
     "body.work": "工作量 ", "body.engaged": "投入 ",
     "up": "已运行 ", "live": "在线", "refused": "令牌被拒绝",
+    "device.none": "还没有设备上报",
+    "device.live": "在线", "device.silent": "静默",
     "needtoken": "先粘贴控制令牌并点“记住”",
     "nohost": "主机没有响应：", "remembered": "令牌已记住",
     "applied": "已生效 ", "forwarded": "已发给设备 ",
@@ -630,6 +688,8 @@ const I18N = {
     "hint.awake": "awake - ", "hint.asleep": "sleeping it off - senses on, nothing memorised",
     "body.work": "work ", "body.engaged": "engaged ",
     "up": "up ", "live": "live", "refused": "token refused",
+    "device.none": "no device has reported",
+    "device.live": "live", "device.silent": "silent",
     "needtoken": "paste the control token and press Remember",
     "nohost": "host not answering: ", "remembered": "token remembered",
     "applied": "applied ", "forwarded": "sent to device ",
@@ -682,11 +742,11 @@ function drawSpark() {
   const w = c.width, h = c.height;
   ctx.clearRect(0, 0, w, h);
   if (history.length < 2) return;
-  ctx.strokeStyle = "#2b2f37"; ctx.lineWidth = 1;
+  ctx.strokeStyle = "#2a2a2a"; ctx.lineWidth = 1;
   for (const v of [0.25, 0.5, 0.75]) {
     ctx.beginPath(); ctx.moveTo(0, h - v * h); ctx.lineTo(w, h - v * h); ctx.stroke();
   }
-  ctx.strokeStyle = "#7fd1c1"; ctx.lineWidth = 2;
+  ctx.strokeStyle = "#f2f2f2"; ctx.lineWidth = 2;
   ctx.beginPath();
   history.forEach((v, i) => {
     const x = (i / (history.length - 1)) * w;
@@ -705,7 +765,7 @@ function drawCall(notes) {
   ctx.clearRect(0, 0, w, h);
   if (!notes || !notes.f1) return;
   const low = 80, high = 3600;
-  [["f1", "rgba(127,209,193,"], ["f2", "rgba(209,193,127,"]].forEach(
+  [["f1", "rgba(242,242,242,"], ["f2", "rgba(166,166,166,"]].forEach(
     ([key, tone]) => {
       const hz = notes[key] || 0;
       if (hz <= 0) return;
@@ -718,8 +778,10 @@ function drawCall(notes) {
 }
 
 function fill(j) {
-  $("state").textContent = t("state." + j.state);
+  $("stateText").textContent = t("state." + j.state);
   $("state").className = "pill " + j.state;
+  $("state").title = t("state." + j.state);
+  document.body.classList.toggle("awake", j.state === "awake");
   $("uptime").textContent = t("up") + hum(j.uptime_s);
   $("pressure").textContent = (j.pressure ?? 0).toFixed(3);
   $("thresholds").textContent = "≥" + j.thresholds[0].toFixed(3) + " / ≤" +
@@ -750,6 +812,7 @@ function fill(j) {
     " · " + t("body.engaged") + (b.engaged_count ?? 0);
 
   const v = j.voice || {};
+  $("voiceIcon").classList.toggle("talking", (j.commands_pending ?? 0) > 0);
   $("spoken").textContent = v.spoken ?? 0;
   $("lastCall").textContent = v.last
     ? t("call." + v.last) + " · " + new Date(v.at * 1000).toLocaleTimeString()
@@ -797,6 +860,19 @@ function fill(j) {
   $("uplink").textContent = j.uplink
     ? j.uplink.received + " / " + j.uplink.rejected
     : "off";
+  // One icon per question: is a device actually reporting?  A name that is
+  // listed but silent is a different fact from a room with no phone in it.
+  const devices = j.uplink?.devices || {};
+  const names = Object.keys(devices);
+  const nowS = Date.now() / 1000;
+  const liveNames = names.filter(
+    n => nowS - (devices[n].last_seen || 0) < 90);
+  $("deviceIcon").classList.toggle("seen", liveNames.length > 0);
+  $("deviceNote").textContent = names.length
+    ? names.map(n => n + " · " + (
+        liveNames.includes(n) ? t("device.live") : t("device.silent")
+      )).join("  |  ")
+    : t("device.none");
   $("awareness").textContent = (j.senses?.awareness_level ?? 0).toFixed(2);
   $("senseLoad").textContent = (j.senses?.sensory_load ?? 0).toFixed(2);
 
@@ -984,6 +1060,7 @@ async function toggleMic() {
     mic.node.connect(mic.ctx.destination);
     $("micBtn").textContent = t("mic.stop");
     $("micNote").textContent = t("mic.on") + Math.round(mic.rate) + " Hz";
+    $("micIcon").classList.add("on");
   } catch (e) {
     $("micNote").textContent = t("mic.denied") + e;
   }
@@ -998,6 +1075,7 @@ function stopMic() {
   $("micLevel").style.width = "0%";
   $("micBtn").textContent = t("mic.start");
   $("micNote").textContent = t("mic.off");
+  $("micIcon").classList.remove("on");
 }
 
 async function flushMic() {

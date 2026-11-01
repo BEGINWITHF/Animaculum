@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The same flat palette the operator panel uses. -->
+<!-- Monochrome first.  Red appears only where stopping must be unmistakable. -->
 <resources>
-    <color name="bg">#0B0E14</color>
-    <color name="panel">#121722</color>
-    <color name="panel2">#171E2B</color>
-    <color name="line">#232C3C</color>
-    <color name="ink">#E9EEF7</color>
-    <color name="dim">#96A1B3</color>
-    <color name="dim2">#677285</color>
-    <color name="accent">#2DD4BF</color>
-    <color name="danger">#EF6B72</color>
-    <color name="warn">#F2B45A</color>
+    <color name="bg">#0A0A0A</color>
+    <color name="panel">#141414</color>
+    <color name="panel2">#1A1A1A</color>
+    <color name="line">#2A2A2A</color>
+    <color name="ink">#F2F2F2</color>
+    <color name="dim">#A6A6A6</color>
+    <color name="dim2">#707070</color>
+    <color name="accent">#FFFFFF</color>
+    <color name="danger">#E5484D</color>
+    <color name="warn">#C9C9C9</color>
 </resources>

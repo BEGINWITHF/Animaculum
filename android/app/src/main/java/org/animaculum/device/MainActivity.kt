@@ -1,6 +1,8 @@
 package org.animaculum.device
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -10,6 +12,7 @@ import android.os.SystemClock
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 
@@ -36,12 +39,13 @@ class MainActivity : Activity() {
     private lateinit var token: EditText
     private lateinit var status: TextView
     private lateinit var stateLabel: TextView
-    private lateinit var stateDot: TextView
+    private lateinit var stateIcon: ImageView
     private lateinit var queueView: TextView
     private lateinit var uptimeView: TextView
 
     private var collector: Collector? = null
     private var startedAt = 0L
+    private var statePulse: ObjectAnimator? = null
     private val ticker = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,7 +58,7 @@ class MainActivity : Activity() {
         token = findViewById(R.id.token)
         status = findViewById(R.id.status)
         stateLabel = findViewById(R.id.stateLabel)
-        stateDot = findViewById(R.id.stateDot)
+        stateIcon = findViewById(R.id.stateIcon)
         queueView = findViewById(R.id.queueV)
         uptimeView = findViewById(R.id.uptimeV)
 
@@ -82,24 +86,34 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         ticker.removeCallbacksAndMessages(null)
+        stopStatePulse()
     }
 
     override fun onDestroy() {
         stopCollecting()
+        ticker.removeCallbacksAndMessages(null)
+        stopStatePulse()
         super.onDestroy()
     }
 
     private fun refresh() {
+        ticker.removeCallbacksAndMessages(null)
         val collecting = collector != null
         stateLabel.setText(
             if (collecting) R.string.state_collecting else R.string.state_idle
         )
-        stateLabel.setTextColor(
-            getColor(if (collecting) R.color.accent else R.color.ink)
+        stateLabel.setTextColor(getColor(R.color.ink))
+        stateIcon.setImageResource(
+            if (collecting) R.drawable.ic_state_collecting
+            else R.drawable.ic_state_idle
         )
-        stateDot.setTextColor(
-            getColor(if (collecting) R.color.accent else R.color.dim2)
+        stateIcon.setColorFilter(
+            getColor(if (collecting) R.color.ink else R.color.dim2)
         )
+        stateIcon.contentDescription = getString(
+            if (collecting) R.string.state_collecting else R.string.state_idle
+        )
+        if (collecting) startStatePulse() else stopStatePulse()
         status.text = statusText()
         queueView.text = collector?.status()
             ?: getString(R.string.queue_placeholder)
@@ -144,6 +158,27 @@ class MainActivity : Activity() {
         collector = null
         startedAt = 0L
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        refresh()
+    }
+
+    /**
+     * The icon is the state, not decoration: a still ring when nothing is
+     * running, a beating centre while the camera and microphone are on.
+     */
+    private fun startStatePulse() {
+        if (statePulse != null) return
+        statePulse = ObjectAnimator.ofFloat(stateIcon, "alpha", 1f, 0.3f).apply {
+            duration = 900L
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            start()
+        }
+    }
+
+    private fun stopStatePulse() {
+        statePulse?.cancel()
+        statePulse = null
+        stateIcon.alpha = 1f
     }
 
     private fun readForm() = UplinkConfig(

@@ -407,6 +407,8 @@ body.awake .ico-trace {
     <div class="bar" id="moodBar"><i></i></div>
     <div class="row"><span data-i18n="body.curiosity">curiosity</span><span id="curiosityV">—</span></div>
     <div class="bar" id="curiosityBar"><i></i></div>
+    <div class="row"><span data-i18n="body.moodArousal">mood arousal</span><span id="moodArousalV">—</span></div>
+    <div class="bar" id="moodArousalBar"><i></i></div>
     <div class="row"><span data-i18n="body.emotion">emotion</span><span id="emotionV">—</span></div>
     <div class="muted" id="bodyExtra">—</div>
   </div>
@@ -604,7 +606,8 @@ const I18N = {
     "body": "身体", "body.fatigue": "疲劳", "body.boredom": "无聊",
     "body.arousal": "唤醒", "body.valence": "效价",
     "body.mood": "心情",
-    "body.curiosity": "好奇心",    "body.emotion": "情绪",
+    "body.curiosity": "好奇心",
+    "body.moodArousal": "心情唤醒度",    "body.emotion": "情绪",
     "emotion.neutral": "平静", "emotion.joy": "喜悦", "emotion.anger": "愤怒",
     "emotion.fear": "恐惧", "emotion.sadness": "悲伤",
     "emotion.tenderness": "温柔", "emotion.surprise": "惊讶",
@@ -671,6 +674,7 @@ const I18N = {
     "body.arousal": "arousal", "body.valence": "valence",
     "body.mood": "mood",
     "body.curiosity": "curiosity",
+    "body.moodArousal": "mood arousal",
     "body.emotion": "emotion",
     "emotion.neutral": "calm", "emotion.joy": "joy", "emotion.anger": "anger",
     "emotion.fear": "fear", "emotion.sadness": "sadness",
@@ -838,6 +842,7 @@ function fill(j) {
   $("valenceV").textContent = (b.valence ?? 0.5).toFixed(2);
   $("moodV").textContent = (b.mood ?? 0.5).toFixed(2);
   $("curiosityV").textContent = (b.curiosity ?? 0).toFixed(2);
+  $("moodArousalV").textContent = (b.mood_arousal ?? 0).toFixed(2);
   $("emotionV").textContent = b.emotion
     ? t("emotion." + b.emotion) +
       (typeof b.emotion_confidence === "number"
@@ -849,6 +854,7 @@ function fill(j) {
   setBar("valenceBar", b.valence ?? 0.5);
   setBar("moodBar", b.mood ?? 0.5);
   setBar("curiosityBar", b.curiosity ?? 0);
+  setBar("moodArousalBar", b.mood_arousal ?? 0);
   $("bodyExtra").textContent = t("body.work") + (b.work_units ?? 0) +
     " · " + t("body.engaged") + (b.engaged_count ?? 0);
 

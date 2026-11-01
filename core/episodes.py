@@ -47,6 +47,7 @@ from core.parameters import (
     INTERFERENCE_MAX,
     INTERFERENCE_RECOVERY_TAU_S,
     LONG_TERM_BUDGET,
+    MULTISENSORY_BINDING_WINDOW_S,
     RETRIEVAL_CANDIDATES,
     accessibility,
 )
@@ -296,8 +297,10 @@ class LongTermEpisodes:
 
         Returns a list of dicts, best first:
             {"episode", "key", "score", "content", "context", "availability",
-             "suppression"}
-        It never writes to the episode; the caller may `rehearse()` a hit.
+             "suppression", "bound"}
+        `bound` is the other-modality episodes that started in the same
+        binding window; it is computed at retrieval time, not stored on the
+        episode.  It never writes to the episode; the caller may `rehearse()`.
         """
         now = time.time() if now is None else now
         cue = _content_vector(payload)
@@ -343,7 +346,33 @@ class LongTermEpisodes:
             })
 
         hits.sort(key=lambda hit: hit["score"], reverse=True)
-        return hits[:max(1, int(k))]
+        hits = hits[:max(1, int(k))]
+
+        # Cross-modal binding at retrieval, not in the episode fields.  A
+        # sight and a sound whose events began within the binding window are
+        # treated as one occasion for recall: retrieving either brings the
+        # other along.  The episode schema is untouched (OPEN-32/OPEN-35).
+        for hit in hits:
+            episode = hit["episode"]
+            other_kind = ("hearing" if episode.get("kind") == "seeing"
+                          else "seeing")
+            start = episode.get("when_first")
+            bound = []
+            if isinstance(start, (int, float)):
+                for other in self.episodes:
+                    if other.get("kind") != other_kind:
+                        continue
+                    other_start = other.get("when_first")
+                    if not isinstance(other_start, (int, float)):
+                        continue
+                    if abs(float(other_start) - float(start)) <= \
+                            MULTISENSORY_BINDING_WINDOW_S:
+                        bound.append(other)
+                        if len(bound) >= 3:
+                            break
+            hit["bound"] = bound
+
+        return hits
 
     def accessibility_of(self, ep, now=None):
         """Current availability of one episode (nothing is stored, DATA-4)."""

@@ -128,6 +128,9 @@ class Body:
         # Curiosity as a drive that outlives one event (OPEN-33).
         self._curiosity = 0.0
         self._curiosity_ts = now
+        # Slow arousal, the second affect dimension (OPEN-34).
+        self._mood_arousal = 0.0
+        self._mood_arousal_ts = now
         self._emotion = {"label": "neutral", "scores": {}, "score": 0.0,
                          "confidence": 0.0}
 
@@ -153,6 +156,8 @@ class Body:
             "mood_ts": self._mood_ts,
             "curiosity": self._curiosity,
             "curiosity_ts": self._curiosity_ts,
+            "mood_arousal": self._mood_arousal,
+            "mood_arousal_ts": self._mood_arousal_ts,
             "work_units": self.work_units,
             "engaged_count": self.engaged_count,
             "emotion": self._emotion,
@@ -174,6 +179,10 @@ class Body:
         self._mood_ts = float(state.get("mood_ts", self._mood_ts))
         self._curiosity = float(state.get("curiosity", self._curiosity))
         self._curiosity_ts = float(state.get("curiosity_ts", self._curiosity_ts))
+        self._mood_arousal = float(state.get("mood_arousal",
+                                             self._mood_arousal))
+        self._mood_arousal_ts = float(state.get("mood_arousal_ts",
+                                                self._mood_arousal_ts))
         self.work_units = float(state.get("work_units", self.work_units))
         self.engaged_count = int(state.get("engaged_count",
                                            self.engaged_count))
@@ -229,6 +238,19 @@ class Body:
         return max(0.0, min(1.0,
                             self._curiosity * math.exp(
                                 -dt / P.CURIOSITY_DECAY_TAU_S)))
+
+    def mood_arousal(self, now=None):
+        """The slow arousal layer, 0..1 (OPEN-34)."""
+        now = time.time() if now is None else now
+        dt = max(0.0, now - self._mood_arousal_ts)
+        return max(0.0, min(1.0, self._mood_arousal * math.exp(
+            -dt / P.MOOD_AROUSAL_TAU_S)))
+
+    def felt_arousal(self, now=None):
+        """What the emotion read-out uses: fast arousal plus its slow tail."""
+        return max(0.0, min(1.0,
+                            (1.0 - P.MOOD_AROUSAL_WEIGHT) * self.arousal(now)
+                            + P.MOOD_AROUSAL_WEIGHT * self.mood_arousal(now)))
 
     def emotion(self):
         """
@@ -327,11 +349,19 @@ class Body:
             self._arouse(error, now)
         return bonus
 
+    def _slow_arousal(self, now):
+        """Move the slow arousal layer toward the fast one (OPEN-34)."""
+        step = 1.0 - math.exp(
+            -max(0.0, now - self._mood_arousal_ts) / P.MOOD_AROUSAL_TAU_S)
+        self._mood_arousal += step * (self.arousal(now) - self._mood_arousal)
+        self._mood_arousal_ts = now
+
     def _arouse(self, error, now):
         peak = min(1.0, error / P.AROUSAL_ERROR_REF)
         if peak > self.arousal(now):
             self._arousal = peak
             self._arousal_ts = now
+        self._slow_arousal(now)
 
     def heard(self, descriptor, now=None, tonality=None):
         """
@@ -359,6 +389,7 @@ class Body:
         if peak > self.arousal(now):
             self._arousal = peak
             self._arousal_ts = now
+        self._slow_arousal(now)
 
         # Valence, slowly: consonance reads as pleasant and dissonance as
         # sad or tragic (Pillay et al. 2026, 303 listeners, 13 intervals;
@@ -395,7 +426,7 @@ class Body:
             # label: "joy 0.41 / anger 0.38" is an honest answer where "joy"
             # alone would overstate it.
             self._emotion = emotion_tools.assess(
-                descriptor, self.valence(now), self.arousal(now), tonality)
+                descriptor, self.valence(now), self.felt_arousal(now), tonality)
 
     def rest_fully(self, now=None):
         """A night's sleep.  Capacity back, arousal gone."""

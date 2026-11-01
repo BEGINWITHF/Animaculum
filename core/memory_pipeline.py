@@ -482,9 +482,21 @@ class MemoryPipeline:
             if previous:
                 start, end = previous
                 window = P.MULTISENSORY_BINDING_WINDOW_S
-                if now - window <= end and start <= now + duration + window:
+                # Temporal distance between the two windows: zero when they
+                # overlap, positive otherwise.
+                gap = max(0.0, max(start, now) - min(end, now + duration))
+                likelihood = max(0.0, 1.0 - gap / max(window, 1e-9))
+                if likelihood > 0.0:
+                    prior = max(1e-6, min(1 - 1e-6,
+                                        P.MULTISENSORY_COMMON_CAUSE_PRIOR))
+                    odds = prior / (1.0 - prior)
+                    posterior = (
+                        odds * likelihood
+                        / max(1e-12, odds * likelihood + (1.0 - likelihood))
+                    )
                     salience = min(
-                        1.0, salience + P.MULTISENSORY_SALIENCE_BOOST)
+                        1.0,
+                        salience + P.MULTISENSORY_SALIENCE_BOOST * posterior)
         if kind in ("seeing", "hearing"):
             self.last_sensory[kind] = (now, now + duration)
 
@@ -586,6 +598,10 @@ class MemoryPipeline:
                 now=now, threshold=P.RETRIEVAL_THRESHOLD)
             if hits:
                 self.episodes.rehearse(hits[0]["episode"], now)
+                # A bound partner in the other modality came back with the
+                # cue; rehearse it too (OPEN-35).
+                for partner in hits[0].get("bound", []):
+                    self.episodes.rehearse(partner, now)
                 # The winner makes its close rivals temporarily harder to
                 # reach (OPEN-27); this is not a forgetting curve.
                 self.episodes.suppress_competitors(hits, now=now)

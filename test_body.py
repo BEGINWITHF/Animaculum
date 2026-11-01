@@ -298,6 +298,18 @@ def test_sustained_curiosity_widens_the_gate_slightly():
     assert curious < neutral
 
 
+def test_slow_arousal_outlasts_the_fast_axis():
+    """OPEN-34: mood arousal is slower than TAU_AROUSAL_S, not a second copy."""
+    body = Body(now=0.0)
+    body._arousal = 1.0
+    body._arousal_ts = 0.0
+    body._mood_arousal = 1.0
+    body._mood_arousal_ts = 0.0
+
+    assert body.mood_arousal(600.0) > body.arousal(600.0)
+    assert body.felt_arousal(600.0) > body.arousal(600.0)
+
+
 def test_consonant_sound_moves_valence_up_and_rough_sound_down():
     """
     OPEN-24: consonant intervals read as positive, dissonant ones as sad and

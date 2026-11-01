@@ -31,6 +31,14 @@ running for real, long enough for the data to mean anything.
 - **A first multisensory weighting** (`OPEN-32`) — a sight and a sound that
   overlap in time lift each other's salience; the two event models still stay
   separate.
+- **A graded common-cause prior** (`OPEN-36`) — the lift is not binary: the
+  temporal gap gives a likelihood, and a neutral prior turns it into a
+  posterior.
+- **Cross-modal recall binding** (`OPEN-35`) — retrieving one modality brings
+  the near-simultaneous episode from the other along, without merging the two
+  episodes.
+- **Slow arousal** (`OPEN-34`) — a second affect dimension that outlasts the
+  fast arousal and feeds the emotion read-out.
 - **Curiosity with a tail** (`OPEN-33`) — the per-event learning-progress
   bonus raises a slow information-seeking state that takes minutes to fade and
   slightly widens the gate; habituation remains a different mechanism.

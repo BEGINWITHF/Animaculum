@@ -334,6 +334,20 @@ ATTENTION_SWITCH_RECOVERY_S = 1.2
 #             clock, and 0.10 is a small salience lift.
 MULTISENSORY_BINDING_WINDOW_S = 0.25
 MULTISENSORY_SALIENCE_BOOST = 0.10
+# A prior that a sight and a sound close in time share a cause.  The posterior
+# is graded, not a binary "bound / not bound": the closer the overlap, the
+# more likely the pair is one event.
+#
+# SOURCE: Körding et al. (2007), "Causal inference in multisensory
+#         perception", PLoS ONE 2:e943, doi:10.1371/journal.pone.0000943 -
+#         observers infer a common cause from the statistics of the cues.
+# SOURCE: Shams & Beierholm (2010), "Causal inference in perception",
+#         Trends in Cognitive Sciences 14:425-432,
+#         doi:10.1016/j.tics.2010.07.001 - the prior and the likelihood are
+#         separate; the posterior is what drives integration.
+# # ASSUMPTION: 0.5 is a neutral prior, not a measured one; the likelihood
+#             is only the temporal gap because there is no spatial channel.
+MULTISENSORY_COMMON_CAUSE_PRIOR = 0.5
 
 
 # ---------------------------------------------------------------------------
@@ -704,6 +718,14 @@ TAU_VALENCE_S = 4.0
 #             half-life for this agent; the sign of the bias is a guess too.
 MOOD_TAU_S = 30 * 60
 MOOD_GATE = 0.05
+# Arousal has a slow layer too (OPEN-34).  The fast axis is TAU_AROUSAL_S=10
+# min; mood arousal is the part that survives longer and keeps an emotional
+# reading from snapping back the moment the sound stops.
+# SOURCE: Kuppens, Oravecz & Tuerlinckx (2010), doi:10.1037/a0020962 - affect
+#         has both fast variation and a slower, person-specific baseline.
+# # ASSUMPTION: 30 min and a 0.3 weight in the emotion read-out.
+MOOD_AROUSAL_TAU_S = 30 * 60
+MOOD_AROUSAL_WEIGHT = 0.30
 # MEASURED 2026-10-30 on the same four minutes: a key estimate integrated
 # over four seconds switched 86 times (mean run 2.3 s), which is a key per
 # scene change at best and noise at worst.  At twenty seconds the same clip

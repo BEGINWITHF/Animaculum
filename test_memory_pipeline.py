@@ -904,11 +904,11 @@ def test_a_sight_and_a_sound_that_coincide_get_a_small_lift(tmp_path):
     both = new_pipeline(tmp_path / "both", min_salience=0.0)
     both.record("seeing", {"what": [[0.0] * 11]}, salience=0.10, now=0.0)
     entry = both.record("hearing", {"what": [[1.0] * 11]},
-                        salience=0.10, now=0.10, duration_s=1.0)
+                        salience=0.10, now=0.0, duration_s=1.0)
 
     alone = new_pipeline(tmp_path / "alone", min_salience=0.0)
     solo = alone.record("hearing", {"what": [[1.0] * 11]},
-                        salience=0.10, now=0.10, duration_s=1.0)
+                        salience=0.10, now=0.0, duration_s=1.0)
 
     assert entry["salience"] == pytest.approx(
         solo["salience"] + P.MULTISENSORY_SALIENCE_BOOST)
@@ -932,6 +932,46 @@ def test_a_sound_block_covers_a_sight_that_arrives_during_it(tmp_path):
 
     assert entry["salience"] == pytest.approx(
         0.10 + P.MULTISENSORY_SALIENCE_BOOST)
+
+
+def test_a_partial_temporal_gap_gets_a_partial_binding(tmp_path):
+    """OPEN-32's posterior is graded, not a binary bound/unbound."""
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    p.record("seeing", {"what": [[0.0] * 11]}, salience=0.10, now=0.0)
+    entry = p.record("hearing", {"what": [[1.0] * 11]},
+                     salience=0.10, now=0.10, duration_s=0.0)
+
+    assert 0.10 < entry["salience"] < 0.10 + P.MULTISENSORY_SALIENCE_BOOST
+
+
+def test_a_retrieved_episode_brings_its_other_modality_with_it(tmp_path):
+    """OPEN-35: temporal binding at recall, without merging the episodes."""
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "seeing", "payload": {"what": [[0.0] * 19]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 19)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.10, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+
+    hits = store.retrieve("seeing", {"what": [[0.01] * 19]},
+                          context=[0.0] * 19, now=1000.0)
+    assert hits
+    assert [e["kind"] for e in hits[0]["bound"]] == ["hearing"]
+
+
+def test_a_sound_far_from_the_sight_is_not_bound(tmp_path):
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "seeing", "payload": {"what": [[0.0] * 19]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 19)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1005.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+
+    hits = store.retrieve("seeing", {"what": [[0.01] * 19]},
+                          context=[0.0] * 19, now=1000.0)
+    assert hits[0]["bound"] == []
 
 
 def test_a_corrupt_episode_store_is_quarantined(tmp_path):

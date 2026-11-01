@@ -1,6 +1,6 @@
 # References used by the recent mechanisms
 
-This is the committed index for the papers behind `OPEN-26` to `OPEN-37`.
+This is the committed index for the papers behind `OPEN-26` to `OPEN-39`.
 Where a full text exists locally it lives in `Diary/articles/papers/` (that
 directory is intentionally not committed); every entry below is traceable by
 DOI even without the file.
@@ -35,6 +35,17 @@ DOI even without the file.
 | Gottlieb, Oudeyer, Lopes & Baranes (2013), *Information-seeking, curiosity, and attention*, TiCS 17:585-593 | [10.1016/j.tics.2013.09.001](https://doi.org/10.1016/j.tics.2013.09.001) | curiosity is a sustained drive (`OPEN-33`) |
 | Kidd & Hayden (2015), *The psychology and neuroscience of curiosity*, Neuron 88:449-460 | [10.1016/j.neuron.2015.09.010](https://doi.org/10.1016/j.neuron.2015.09.010) | curiosity is not novelty (`OPEN-33`) |
 | Sutton (1988), *Learning to predict by the methods of temporal differences*, Machine Learning 3:9-44 | [10.1007/bf00115009](https://doi.org/10.1007/bf00115009) | online prediction from the stream (`OPEN-38`) |
+
+## Voice and the first phrases (`OPEN-39`, 2026-11-02)
+
+| Paper | DOI | Used for |
+| --- | --- | --- |
+| Oller & Eilers (1988), *The role of audition in infant babbling*, Child Development 59:441-449 | [10.2307/1130323](https://doi.org/10.2307/1130323) | canonical babbling depends on hearing, so self-hearing is part of production |
+| MacNeilage & Davis (2000), *On the origin of internal structure of word forms*, Science 288:527-531 | [10.1126/science.288.5465.527](https://doi.org/10.1126/science.288.5465.527) | the reduplicated syllable is the first canonical shape |
+| Kuhl & Meltzoff (1996), *Infant vocalizations in response to speech: vocal imitation and developmental change*, JASA 100:2425-2438 | [10.1121/1.417951](https://doi.org/10.1121/1.417951) | imitation is the mechanism that calibrates a vowel |
+| Goldstein & Schwade (2008), *Social feedback to infants' babbling facilitates rapid phonological learning*, Psychological Science 19:515-523 | [10.1111/j.1467-9280.2008.02117.x](https://doi.org/10.1111/j.1467-9280.2008.02117.x) | feedback changes what is babbled |
+| de Boer (2000), *Self-organization in vowel systems*, Journal of Phonetics 28:441-465 | [10.1006/jpho.2000.0125](https://doi.org/10.1006/jpho.2000.0125) | a variegated phrase needs two distinct units |
+| Guenther & Vladusich (2012), *A neural theory of speech acquisition and production*, Journal of Neurolinguistics 25:408-422 | [10.1016/j.jneuroling.2009.08.006](https://doi.org/10.1016/j.jneuroling.2009.08.006) | feedforward control plus auditory feedback (CAP-11 stage 3) |
 
 ## Local full texts already in `Diary/articles/papers/`
 

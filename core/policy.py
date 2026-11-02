@@ -31,6 +31,8 @@ class ActionChooser:
         self.steps = 0
         self.side = 1
         self.saccade = (0.0, 0.0)
+        self.saccade_cooldown = 0
+        self.last_saccade_side = 0
         self.satiation = 0.0
         self.satiation_step = float(satiation)
         self.recovery = float(recovery)
@@ -88,7 +90,15 @@ class ActionChooser:
     def choose(self, frame, attention, forward=None):
         """Return 'turn', 'move' or 'reach', with `side` in the chooser."""
         self.steps += 1
+        if self.saccade_cooldown > 0:
+            self.saccade_cooldown -= 1
         scores = self.affordances(frame, attention)
+        if self.saccade_cooldown > 0:
+            # Inhibition of return: do not go straight back to where the eye
+            # just was (Klein 2000; Posner & Cohen 1984).
+            scores["saccade"] = 0.0
+        elif self.last_saccade_side and self.saccade[0] * self.last_saccade_side > 0:
+            scores["saccade"] *= 0.5
         if self.steps % 6 == 0:
             # A creature that only ever goes straight gets stuck on a wall;
             # every few steps, looking around is worth something.
@@ -116,3 +126,7 @@ class ActionChooser:
             self.satiation = self.satiation_step
         else:
             self.satiation = max(0.0, self.satiation - self.recovery)
+        if action == "saccade":
+            self.saccade_cooldown = 3
+            self.last_saccade_side = (1 if self.saccade[0] > 0 else -1
+                                      if self.saccade[0] < 0 else 0)

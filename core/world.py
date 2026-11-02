@@ -271,6 +271,28 @@ class World:
                 "things": [{"id": t.ident, "x": round(t.x, 1),
                             "y": round(t.y, 1)} for t in self.things]}
 
+def list_runs(root):
+    """
+    The timestamped world runs under `root`, newest name last.
+
+    A run is a directory whose name starts with `run-`; nothing else in the
+    data root is a life.  Age is the directory's mtime, which is a file-system
+    fact, not a memory.
+    """
+    import os
+
+    if not os.path.isdir(root):
+        return []
+    runs = []
+    for name in sorted(os.listdir(root)):
+        path = os.path.join(root, name)
+        if os.path.isdir(path) and name.startswith("run-"):
+            runs.append({"name": name, "path": path,
+                         "age_s": round(time.time() - os.path.getmtime(path),
+                                        1)})
+    return runs
+
+
 class WorldEye:
     """
     The eye and the hand for the virtual world, in one object `main.py` can

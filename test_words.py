@@ -496,6 +496,40 @@ def test_it_can_hear_a_three_syllable_form():
     assert heard["scenes"][0][1] == "cup"
 
 
+def test_two_heard_forms_name_two_scenes():
+    """
+    M4's first step: one sequence, two referents.  Word order is not used
+    yet; the split whose two halves resolve best wins.
+    """
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "red")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.observe(vowel(700, 1100), RATE, "cup")
+    assert len(words.templates) == 3
+    words.bind_phrase("red", [0])
+    words.bind_phrase("cup", [1, 2])
+
+    heard = words.listen_pair(
+        phrase((500, 1500), (300, 800), (700, 1100)), RATE,
+        candidates=["red", "cup"])
+
+    assert heard["units"] == [0, 1, 2]
+    assert heard["split"] == 1
+    assert heard["pair"][0][1] == "red"
+    assert heard["pair"][1][1] == "cup"
+
+
+def test_one_syllable_is_not_a_pair():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "red")
+    words.bind_phrase("red", [0])
+
+    heard = words.listen_pair(phrase((500, 1500)), RATE,
+                              candidates=["red"])
+
+    assert heard["pair"] is None
+
+
 def test_listening_does_not_learn():
     """Hearing is not remembering (PIPE-4): recognition must not add words."""
     words = Words()

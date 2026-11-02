@@ -149,6 +149,20 @@ def test_a_small_miss_is_a_saccade_not_a_turn():
     assert chooser.saccade == (40.0, 0.0)
 
 
+def test_a_saccade_does_not_go_straight_back():
+    """Inhibition of return: the eye does not bounce between two places."""
+    from core.policy import ActionChooser
+    chooser = ActionChooser(width=320)
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    frame[:] = World.BACKGROUND
+    attention = {"center": (200, 120), "strength": 0.4}
+
+    assert chooser.choose(frame, attention) == "saccade"
+    chooser.used("saccade")
+
+    assert chooser.choose(frame, attention) != "saccade"
+
+
 def test_a_saccade_moves_the_fovea_and_the_view():
     from core.world import WorldEye
     eye = WorldEye()
@@ -242,6 +256,17 @@ def test_an_action_outcome_reaches_the_body():
     eye.act({"attention": {"center": (160, 120), "strength": 0.4}})
 
     assert len(eye.body._action_errors) == 1
+
+
+def test_world_runs_are_listed(tmp_path):
+    from core.world import list_runs
+    (tmp_path / "run-a").mkdir()
+    (tmp_path / "not-a-run").mkdir()
+
+    runs = list_runs(str(tmp_path))
+
+    assert [run["name"] for run in runs] == ["run-a"]
+    assert runs[0]["age_s"] >= 0.0
 
 
 def test_the_same_world_and_actions_give_the_same_state():

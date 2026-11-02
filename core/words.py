@@ -665,6 +665,37 @@ class Words:
                 "confidence": [round(sim, 4) for _unit, sim in heard],
                 "scenes": self.comprehend(units, candidates)}
 
+    def listen_pair(self, samples, rate, candidates=None, minimum=0.55):
+        """
+        Hear two word forms in one utterance, and say which two scenes.
+
+        The first step of composition (M4): a sequence is tried at every
+        split point, each half is resolved with `comprehend`, and the split
+        whose two best scores average highest wins.  It is not syntax - word
+        order is not yet used - but it is the first time one heard sequence
+        names two referents instead of one.
+
+        Returns {"units": [...], "pair": [(score, scene), (score, scene)],
+        "split": k, "score": mean} or pair=None.
+        """
+        heard = self.listen(samples, rate)
+        units = heard["units"]
+        if len(units) < 2:
+            return {"units": units, "pair": None, "split": None}
+        best = None
+        for split in range(1, len(units)):
+            left = self.comprehend(units[:split], candidates)
+            right = self.comprehend(units[split:], candidates)
+            if not left or not right:
+                continue
+            score = (left[0][0] + right[0][0]) / 2.0
+            if best is None or score > best[0]:
+                best = (score, left[0], right[0], split)
+        if best is None or best[0] < float(minimum):
+            return {"units": units, "pair": None, "split": None}
+        return {"units": units, "pair": [best[1], best[2]],
+                "split": best[3], "score": round(best[0], 4)}
+
     def guess(self, scene, top=3, minimum=2):
         """
         The units that co-occurred with this scene more than chance would.

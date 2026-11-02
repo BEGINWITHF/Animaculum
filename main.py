@@ -997,7 +997,18 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
             statefile.save(body_path, body.state())
 
 if __name__ == "__main__":
-    world = "--world" in sys.argv
+    if "--world-list" in sys.argv:
+        from core.world import list_runs
+        root = os.path.join("data", "world_run")
+        runs = list_runs(root)
+        if not runs:
+            print("no world runs under %s" % root)
+        for run in runs:
+            print("%s  %s  %.1f s" % (run["name"], run["path"],
+                                     run["age_s"]))
+        sys.exit(0)
+
+    world = "--world" in sys.argv or "--world-resume" in sys.argv
     world_data = None
     if world:
         world_data = os.path.join("data", "world_run")
@@ -1005,5 +1016,9 @@ if __name__ == "__main__":
             index = sys.argv.index("--world-data")
             if index + 1 < len(sys.argv):
                 world_data = sys.argv[index + 1]
+        if "--world-resume" in sys.argv:
+            index = sys.argv.index("--world-resume")
+            if index + 1 < len(sys.argv):
+                world_data = os.path.join(world_data, sys.argv[index + 1])
     main(host_only="--host-only" in sys.argv, world_mode=world,
          world_data=world_data, fresh="--fresh" in sys.argv)

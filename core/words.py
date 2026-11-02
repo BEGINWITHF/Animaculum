@@ -140,6 +140,17 @@ FORMANT_WEIGHT = 10.0
 #               learning rate the hearing ledger drifts with.
 SELF_TOLERANCE = 0.15
 SELF_FEEDBACK_GAIN = 0.10
+# Imitation is a sensorimotor correction, not a second vocabulary.  The
+# perceptual template stays the external target; a separate motor offset is
+# what the mouth adds to it.  The feedback loop moves that offset, so the
+# next attempt comes out closer to what was heard (DIVA's feedforward map,
+# Guenther 2016).
+# # ASSUMPTION: 35% of the formant error per attempt, and 12% relative
+#               distance counts as "close enough".  The tolerance is the
+#               same order as SELF_TOLERANCE; the gain is a stable step for
+#               a first-order loop and is not from a paper.
+IMITATION_GAIN = 0.35
+IMITATION_TOLERANCE = 0.12
 
 
 def _frames(samples, rate):
@@ -340,6 +351,15 @@ class Words:
         self.order = collections.Counter()
         self.seen = 0
         self.feedback_count = 0              # own voice heard back
+        # Unit -> [F1 offset, F2 offset] in Hz.  The mouth adds this to the
+        # perceptual template; imitation moves it, so the heard output can
+        # approach the external target even if the synthesizer is biased.
+        self.motor = {}
+        # The external unit being practised now, and what happened last time.
+        self._imitation = None
+        self.imitation_attempts = 0
+        self.imitation_successes = 0
+        self.last_imitation = None
         # Self-hearing targets still owed a sound: [(f1, f2, at, window)].
         # A phrase arms one per syllable, in playback order (2026-11-02).
         self._expected = []
@@ -457,6 +477,78 @@ class Words:
         """Drop every armed target (the direct loopback already calibrated)."""
         self._expected = []
 
+    def target_formants(self, unit):
+        """The external formants this unit is trying to match, in Hz."""
+        if not (0 <= int(unit) < len(self.templates)):
+            return None
+        template = self.templates[int(unit)]
+        if len(template) < 10:
+            return None
+        return (float(formants.hz_from_fraction(template[8])),
+                float(formants.hz_from_fraction(template[9])))
+
+    def expect_imitation(self, unit, f1, f2, now=None, window=6.0):
+        """Arm one external target for the next self-hearing."""
+        now = time.time() if now is None else now
+        self._imitation = {
+            "unit": int(unit), "f1": float(f1), "f2": float(f2),
+            "at": float(now), "window": float(window)}
+
+    def imitation_target(self, now=None):
+        """The live imitation target, or None when there is none."""
+        if not isinstance(self._imitation, dict):
+            self._imitation = None
+            return None
+        now = time.time() if now is None else now
+        if now - self._imitation["at"] > self._imitation["window"]:
+            self._imitation = None
+            return None
+        return self._imitation
+
+    def _apply_imitation(self, vector, now):
+        """
+        Compare what came out with the external target, and move the motor
+        offset so the next attempt is closer.
+
+        The perceptual template is not rewritten here: it is the target.
+        What changes is `motor[unit]`, the bias between the target and the
+        mouth's actual output.  That keeps "what I heard" and "how I say it"
+        separate, which is the DIVA distinction the self-hearing path did not
+        have before.
+        """
+        target = self.imitation_target(now)
+        if target is None:
+            return None
+        heard_f1 = float(formants.hz_from_fraction(vector[8]))
+        heard_f2 = float(formants.hz_from_fraction(vector[9]))
+        error = (abs(heard_f1 - target["f1"]) / max(target["f1"], 1.0)
+                 + abs(heard_f2 - target["f2"]) / max(target["f2"], 1.0))
+        self.imitation_attempts += 1
+        self.last_imitation = {
+            "unit": target["unit"],
+            "error": round(float(error), 4),
+            "heard_f1": round(heard_f1, 1),
+            "heard_f2": round(heard_f2, 1),
+            "target_f1": round(target["f1"], 1),
+            "target_f2": round(target["f2"], 1),
+            "at": now,
+        }
+        unit = target["unit"]
+        if 0 <= unit < len(self.templates):
+            if error <= IMITATION_TOLERANCE:
+                self.imitation_successes += 1
+            else:
+                offset = list(self.motor.get(unit, [0.0, 0.0]))
+                offset[0] += IMITATION_GAIN * (target["f1"] - heard_f1)
+                offset[1] += IMITATION_GAIN * (target["f2"] - heard_f2)
+                # A motor command has limits; do not let one bad room
+                # reflection push the next attempt outside the formant range.
+                offset[0] = max(-1500.0, min(1500.0, offset[0]))
+                offset[1] = max(-2500.0, min(2500.0, offset[1]))
+                self.motor[unit] = offset
+        self._imitation = None
+        return float(error)
+
     def is_self(self, vector, now=None):
         """
         Is this descriptor the bot's own voice, right now?
@@ -496,6 +588,12 @@ class Words:
         matched = self._match_expected(vector, now)
         if matched is None:
             return False
+        if self._apply_imitation(vector, now) is not None:
+            # An imitation attempt has its own target and its own correction;
+            # do not also drift the perceptual template toward the output.
+            del self._expected[matched]
+            self.feedback_count += 1
+            return True
         # It is mine: drift the unit toward what actually came out.  The
         # nearest existing unit, never a new one - the mouth is trying to say
         # something it already knows, and a self-hearing must not invent a
@@ -865,8 +963,14 @@ class Words:
             return None
         f1 = formants.hz_from_fraction(template[8])
         f2 = formants.hz_from_fraction(template[9])
+        offset = self.motor.get(int(unit), [0.0, 0.0])
+        f1 += float(offset[0])
+        f2 += float(offset[1])
         if f1 <= 0 or f2 <= 0:
             return None
+        # Keep a motor correction inside the range a vocal tract can make.
+        f1 = min(max(f1, 100.0), 3000.0)
+        f2 = min(max(f2, 200.0), 5000.0)
         return {"f1": round(f1), "f2": round(f2)}
 
     def forget_pass(self, now=None, capacity=None, threshold=None):
@@ -956,6 +1060,10 @@ class Words:
                              in self.phrase_votes.items()],
             "order": [[first, second, count]
                       for (first, second), count in self.order.items()],
+            "motor": [[int(unit), float(offset[0]), float(offset[1])]
+                      for unit, offset in self.motor.items()],
+            "imitation": {"attempts": self.imitation_attempts,
+                          "successes": self.imitation_successes},
             "seen": self.seen,
         }
 
@@ -977,6 +1085,7 @@ class Words:
                 self.order = collections.Counter()
                 self.spreads = []
                 self.last_heard = {}
+                self.motor = {}
                 self.seen = 0
                 return
             self.templates = [np.array(row, dtype=np.float64)
@@ -999,12 +1108,19 @@ class Words:
             self.scenes = collections.Counter(state.get("scenes", {}))
             self.units = collections.Counter(
                 {int(k): int(v) for k, v in state.get("units", {}).items()})
+            size = len(self.templates)
+            self.motor = {
+                int(unit): [float(offset[0]), float(offset[1])]
+                for unit, offset in state.get("motor", [])
+                if 0 <= int(unit) < size and len(offset) == 2}
+            imitation = state.get("imitation") or {}
+            self.imitation_attempts = int(imitation.get("attempts", 0))
+            self.imitation_successes = int(imitation.get("successes", 0))
             # Phrases were added on 2026-11-02.  A format-2 count came from
             # the per-cycle bug, so it is not a number of utterances and is
             # dropped rather than migrated.  In any format, a form that
             # points past the templates is dropped too: it would otherwise
             # silence the scene it belongs to.
-            size = len(self.templates)
             if state.get("format", 2) < 3:
                 self.phrases = collections.Counter()
                 self.phrase_votes = collections.Counter()
@@ -1029,6 +1145,9 @@ class Words:
             self.order = collections.Counter()
             self.spreads = []
             self.last_heard = {}
+            self.motor = {}
+            self.imitation_attempts = 0
+            self.imitation_successes = 0
 
     def stats(self):
         """
@@ -1050,6 +1169,9 @@ class Words:
             "auditions": self.seen,
             "feedback": self.feedback_count,
             "phrases": len(settled),
+            "imitation": {"attempts": self.imitation_attempts,
+                          "successes": self.imitation_successes,
+                          "last": self.last_imitation},
             "best": self.guess(max(self.scenes, key=self.scenes.get))
             if self.scenes else [],
             "scenes": scenes,

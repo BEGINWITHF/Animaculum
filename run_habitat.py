@@ -20,6 +20,7 @@ from core import statefile
 from core.body import Body
 from core.habitat import HabitatEye
 from core.host_ingest import HostIngest
+from core.imitation import ImitationLoop
 from core.memory_pipeline import MemoryPipeline, visual_salience
 from core.sensory import SensorySystem
 from core.voice import Voice
@@ -53,6 +54,7 @@ def main():
     ingest = HostIngest(senses, pipeline, threading.RLock(),
                         learn=lambda *a, **k: None)
     voice = Voice()
+    imitation = ImitationLoop()
     said = 0
     answer = {}
 
@@ -74,12 +76,19 @@ def main():
 
         action = eye.act(analysis)
 
+        imitation_calls = []
+        if answer and not answer.get("self"):
+            imitation_calls = imitation.consider(
+                senses.words, voice, answer.get("heard_units") or [],
+                time.time(), body)
+
         scene = "|".join(sorted(set(str(key) for key in
                                      (senses.seeing.last_induction or []))))
-        calls = ([] if pipeline.asleep else
-                 voice.name(senses.words, scene, time.time(), body,
-                            scene_at=getattr(senses.seeing,
-                                             "last_induction_at", 0.0)))
+        calls = imitation_calls or ([] if pipeline.asleep else
+                                    voice.name(senses.words, scene, time.time(),
+                                               body, scene_at=getattr(
+                                                   senses.seeing,
+                                                   "last_induction_at", 0.0)))
         if calls:
             for command in calls:
                 if command.get("cmd") == "say" and command.get("f1"):
@@ -89,12 +98,13 @@ def main():
             said += 1
 
         if not args.quiet and (step % 10 == 0 or calls):
+            tag = ("IMITATE %s" % calls[0].get("f1")) if imitation_calls else (
+                ("SAY %s" % calls[0].get("f1")) if calls else "")
             print("step %3d  %-7s  tv %-3s phone %-3s  units %d  %s"
                   % (step, action,
                      "on" if eye.habitat.tv_on else "off",
                      "on" if eye.habitat.phone_on else "off",
-                     len(senses.words.templates),
-                     ("SAY %s" % calls[0].get("f1")) if calls else ""))
+                     len(senses.words.templates), tag))
 
     statefile.save(world_path, eye.state())
     statefile.save(os.path.join(data, "body_state.json"), body.state())
@@ -103,6 +113,7 @@ def main():
     print("actions %d  said %d  units %d  pairs %d  heard %s"
           % (args.steps, said, len(senses.words.templates),
              len(senses.words.pairs), answer.get("recorded")))
+    print("imitation %s" % imitation.stats())
     if args.frame:
         import cv2
         cv2.imwrite(args.frame, cv2.cvtColor(eye.see(), cv2.COLOR_RGB2BGR))

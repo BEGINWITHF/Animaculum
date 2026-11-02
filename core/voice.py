@@ -319,6 +319,51 @@ class Voice:
         })
         return commands
     
+    def imitate(self, words, unit, now, body=None):
+        """
+        Try to say one heard unit, and arm its external target for feedback.
+
+        The command carries the *motor* realisation (`words.render`), while
+        `expect_imitation` keeps the perceptual target (`words.target_formants`).
+        The next self-hearing compares the two and moves the motor offset.
+        """
+        if words is None or not (0 <= int(unit) < len(words.templates)):
+            return []
+        target = words.target_formants(unit)
+        partials = words.render(unit)
+        if target is None or partials is None:
+            return []
+        slot = "imitate:%d" % int(unit)
+        if now - self.last_spoken.get(slot, -1e9) < P.VOICE_GAP_S:
+            return []
+        self.last_spoken[slot] = now
+        self.last_call = "imitate"
+        self.last_call_at = now
+        self.spoken_count += 1
+        words.expect_imitation(unit, target[0], target[1], now, window=6.0)
+        self.log.append({
+            "t": round(now, 1), "call": "imitate",
+            "why": "trying to say what I heard",
+            "unit": int(unit),
+            "f1": partials["f1"], "f2": partials["f2"],
+            "target_f1": round(float(target[0]), 1),
+            "target_f2": round(float(target[1]), 1),
+            "fatigue": round(body.fatigue(now), 3) if body else 0.0,
+            "boredom": round(body.boredom(now), 3) if body else 0.0,
+            "asleep": False,
+        })
+        del self.log[:-20]
+        return [
+            {"cmd": "say", "call": "imitate",
+             "why": "trying to say what I heard",
+             "f1": partials["f1"], "f2": partials["f2"],
+             "ms": int(P.VOICE_SYLLABLE_MS),
+             "onset": "stop", "burst_hz": stop_burst_hz(partials["f2"]),
+             "unit": int(unit)},
+            {"cmd": "tone", "call": "gap", "why": "after the attempt",
+             "notes": [[0, int(P.VOICE_SYLLABLE_GAP_MS)]]},
+        ]
+
     def speak_pair(self, words, first, second, now, body=None):
         """
         Say two word forms together, with a longer gap at the boundary.

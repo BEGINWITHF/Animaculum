@@ -239,6 +239,7 @@ def test_the_room_feeds_the_same_host_ingest_as_a_device(tmp_path):
     assert answer["channel"] == "sound"
     assert (host.pipeline.total_recorded + host.pipeline.total_dropped) >= 1
     assert host.senses.hearing.what
+    assert isinstance(answer.get("heard_units"), list)
 
 
 def test_the_eye_can_see_hear_and_act():

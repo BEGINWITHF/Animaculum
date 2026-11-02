@@ -18,6 +18,7 @@ from core.memory_pipeline import MemoryPipeline, visual_salience, audio_salience
 from core.parameters import VOICE_TTL_S
 from core import parameters as P
 from core.host_ingest import HostIngest
+from core.imitation import ImitationLoop
 from core.uplink import ObservationServer, API_VERSION
 from core import control as control_panel
 from core import statefile
@@ -837,6 +838,7 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
                         HostIngest(senses, pipeline, INGEST_LOCK,
                                    learn=brain.learn_from))
         operator.ingest = world_ingest
+    imitation = ImitationLoop() if world_mode else None
     if uplink is not None:
         # CAP-11 stage 3: the self-hearing window opens when the device takes
         # the command, because that is when playback starts.  It used to open
@@ -858,50 +860,63 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
 
             # The room's ear.  It is one PCM buffer from the same microphone
             # model as any device; HostIngest decides what reached the gate.
+            answer = {}
             if world_ingest is not None:
                 try:
                     pcm = camera.hear(0.5)
                     if pcm is not None and len(pcm):
-                        world_ingest(
+                        answer = world_ingest(
                             "sound", pcm.tobytes(),
                             {"device": "room", "sample_rate": camera.rate,
-                             "channels": 1})
+                             "channels": 1}) or {}
                 except Exception as exc:      # noqa: BLE001 - sound must not kill the loop
                     print("\n[world] audio error: %s" % exc)
 
-            # CAP-9: does it have anything to say?  One decision per cycle,
-            # made here rather than inside the pipeline, because speaking is
-            # output and the pipeline is memory.
-            call = voice.consider(pipeline, body, time.time())
-            if call is None:
-                # CAP-11 stage 2: the sound that keeps arriving with what is
-                # in front of it.  Said only when the association is strong
-                # and it has not just said it.  A name is a short phrase
-                # (2026-11-02): say, gap, say.
-                #
-                # A sleeping creature does not name things (2026-11-02): the
-                # guard in consider() only covers the prosodic calls, so the
-                # name branch used to talk in its sleep.
-                induction = [str(key) for key in
-                             (senses.seeing.last_induction or [])]
-                scene = "|".join(sorted(set(induction)))
-                calls = []
-                if not pipeline.asleep:
-                    # Two things in front of it, and both have forms: say
-                    # them as two words (M4 production).
-                    pair = senses.words.best_pair(induction)
-                    if pair:
-                        calls = voice.speak_pair(
-                            senses.words, pair[0], pair[1],
-                            time.time(), body)
-                if not calls:
-                    calls = ([] if pipeline.asleep else
-                             voice.name(senses.words, scene, time.time(),
-                                        body, scene_at=getattr(
-                                            senses.seeing,
-                                            "last_induction_at", 0.0)))
+            # Imitation has priority over naming: a unit that just arrived
+            # is a target to practise, not a reason to talk about the room.
+            imitation_calls = []
+            if (imitation is not None and answer
+                    and not answer.get("self")):
+                imitation_calls = imitation.consider(
+                    senses.words, voice, answer.get("heard_units") or [],
+                    time.time(), body)
+
+            if imitation_calls:
+                calls = imitation_calls
             else:
-                calls = [call]
+                # CAP-9: does it have anything to say?  One decision per
+                # cycle, made here rather than inside the pipeline, because
+                # speaking is output and the pipeline is memory.
+                call = voice.consider(pipeline, body, time.time())
+                if call is None:
+                    # CAP-11 stage 2: the sound that keeps arriving with what
+                    # is in front of it.  Said only when the association is
+                    # strong and it has not just said it.  A name is a short
+                    # phrase (2026-11-02): say, gap, say.
+                    #
+                    # A sleeping creature does not name things (2026-11-02):
+                    # the guard in consider() only covers the prosodic calls,
+                    # so the name branch used to talk in its sleep.
+                    induction = [str(key) for key in
+                                 (senses.seeing.last_induction or [])]
+                    scene = "|".join(sorted(set(induction)))
+                    calls = []
+                    if not pipeline.asleep:
+                        # Two things in front of it, and both have forms:
+                        # say them as two words (M4 production).
+                        pair = senses.words.best_pair(induction)
+                        if pair:
+                            calls = voice.speak_pair(
+                                senses.words, pair[0], pair[1],
+                                time.time(), body)
+                    if not calls:
+                        calls = ([] if pipeline.asleep else
+                                 voice.name(senses.words, scene, time.time(),
+                                            body, scene_at=getattr(
+                                                senses.seeing,
+                                                "last_induction_at", 0.0)))
+                else:
+                    calls = [call]
             if calls:
                 if world_mode:
                     # The mouth is in the room now, not in a phone.  Arm the

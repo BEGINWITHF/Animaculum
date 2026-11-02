@@ -317,6 +317,20 @@ class HostIngest:
         # (core/uplink.py `on_commands`), so the window starts when playback
         # does, not when the host queued it.
         words = getattr(self.senses, "words", None)
+        heard_units = []
+        heard_scene = None
+        if words is not None and what:
+            # The same read-only recognition the mouth uses: it says which
+            # learned units this buffer contains, and learns nothing.  The
+            # imitation loop needs the ids, not just the first formant pair.
+            try:
+                heard = words.recognize(samples, rate)
+                heard_units = [int(unit) for unit, _similarity in heard]
+                if heard_units:
+                    ranked = words.comprehend(heard_units)
+                    heard_scene = ranked[0][1] if ranked else None
+            except Exception:                 # noqa: BLE001 - hearing must not kill the host
+                heard_units, heard_scene = [], None
         if words is not None and what:
             own = any(words.is_self(stream) for stream in what)
             if own:
@@ -327,7 +341,9 @@ class HostIngest:
                 return {"channel": "sound", "recorded": False, "self": True,
                         "heard_f1": heard_f1, "heard_f2": heard_f2,
                         "expected_f1": expected_f1,
-                        "expected_f2": expected_f2}
+                        "expected_f2": expected_f2,
+                        "heard_units": heard_units,
+                        "heard_scene": heard_scene}
 
         # OPEN-24/25: the body answers to *hearing*, not to memory.  A quiet
         # piece that never clears the gate can still move valence and
@@ -373,6 +389,7 @@ class HostIngest:
         return {"channel": "sound", "recorded": entry is not None,
                 "heard_f1": heard_f1, "heard_f2": heard_f2,
                 "expected_f1": expected_f1, "expected_f2": expected_f2,
+                "heard_units": heard_units, "heard_scene": heard_scene,
                 "salience": decision.get("salience"),
                 "gate": decision.get("gate")}
 

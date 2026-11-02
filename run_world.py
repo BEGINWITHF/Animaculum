@@ -19,6 +19,7 @@ import time
 import numpy as np
 
 from core.body import Body
+from core.forward import FEATURE_DIM, ForwardModel, frame_feature
 from core.memory_pipeline import MemoryPipeline, visual_salience
 from core.sensory import SensorySystem
 from core.world import World
@@ -81,8 +82,9 @@ def main():
     kept = dropped = 0
     cooldown = 0
     actions = {"turn": 0, "move": 0, "reach": 0}
+    forward = ForwardModel(dim=FEATURE_DIM)
+    frame = world.render()
     for step in range(args.steps):
-        frame = world.render()
         result = senses.see_frame(frame, source="world")
         analysis = result.get("analysis") or {}
         what = analysis.get("what") or []
@@ -99,6 +101,7 @@ def main():
             kept += 1
 
         attention = analysis.get("attention")
+        before = frame_feature(frame)
         action = steer(frame, attention, step, cooldown)
         cooldown = max(0, cooldown - 1)
         actions[action[0]] += 1
@@ -118,17 +121,28 @@ def main():
                     outcome["touched"] not in touched:
                 touched.append(outcome["touched"])
 
+        # The action has happened; the next picture is the consequence, and
+        # the forward model learns from the difference (Wolpert et al. 1998).
+        frame = world.render()
+        forward.observe(before, action[0], frame_feature(frame))
+
         if not args.quiet and step % 10 == 0:
             centre = (attention or {}).get("center")
             strength = (attention or {}).get("strength")
+            error = forward.mean_error() or 0.0
             print("step %3d  centre %-12s  s %.2f  %-6s  things %d  kept %d"
+                  "  fwd %.4f"
                   % (step, centre, float(strength or 0.0), action[0],
-                     len(senses.seeing.known_objects), kept))
+                     len(senses.seeing.known_objects), kept, error))
 
     print("\ntouched %s" % touched)
     print("actions %s" % actions)
     print("seen %d  kept %d  dropped %d  categories %d"
           % (args.steps, kept, dropped, len(senses.seeing.known_objects)))
+    print("forward error: %s" % {
+        action: (round(forward.mean_error(action), 4)
+                 if forward.mean_error(action) is not None else None)
+        for action in sorted(actions)})
     if args.frame:
         import cv2
         cv2.imwrite(args.frame, world.render())

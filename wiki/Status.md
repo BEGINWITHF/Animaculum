@@ -295,7 +295,9 @@ shapes and not words.
 - **A window into the world** (`OPEN-48`) - in `--world` mode the panel can
   fetch `/api/world.jpg`: one JPEG of the current view, token-protected and
   encoded on request. It is an operator view, not a memory and not a sense;
-  the frame is never written down.
+  the frame is never written down. The same card shows the run name, its age,
+  how many actions it has taken, what it has touched, and each action's recent
+  forward-model error (`OPEN-52`).
 - **The world's own life** (`OPEN-49`) - `--world-data` gives the world its
   own memory, senses, learning and body, and `--fresh` starts a timestamped
   run instead of inheriting the live host's sleep pressure. A fresh run begins

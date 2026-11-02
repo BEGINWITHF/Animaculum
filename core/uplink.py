@@ -192,6 +192,15 @@ class _Handler(BaseHTTPRequestHandler):
 
     # -- POST --------------------------------------------------------------
 
+    def _drain(self, length, cap=1024 * 1024):
+        """Read and throw away a bounded body before answering."""
+        remaining = min(max(0, int(length)), cap)
+        while remaining > 0:
+            block = self.rfile.read(min(64 * 1024, remaining))
+            if not block:
+                break
+            remaining -= len(block)
+
     def do_POST(self):
         slots = getattr(self.server, "uplink_slots", None)
         if slots is None:
@@ -199,7 +208,15 @@ class _Handler(BaseHTTPRequestHandler):
         if not slots.acquire(blocking=False):
             # More observations in flight than the host agreed to run at once.
             # Saying so is better than growing a thread per connection until
-            # the machine stops answering (found 2026-10-31).
+            # the machine stops answering (found 2026-10-31).  Drain first:
+            # answering and closing while the client is still writing turns
+            # the 503 into a reset, and the phone only sees a dead socket
+            # (found 2026-11-02 in the flaky slot test).
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            self._drain(length)
             return self._send_json(503, {"ok": False, "error": "busy",
                                          "max_concurrent": self.server.uplink_max},
                                    close=True)

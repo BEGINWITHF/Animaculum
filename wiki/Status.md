@@ -319,8 +319,11 @@ shapes and not words.
   timestamped runs, and `--world-resume NAME` continues one. A run is a
   directory, not a memory.
 - **Two heard forms** (`OPEN-56`) - a sequence is tried at every split point
-  and the two halves are resolved separately (`red` + `cup`). It is the first
-  two-referent comprehension; word order is not used yet.
+  and the two halves are resolved separately (`red` + `cup`). When two splits
+  tie on meaning, the order that has been heard more often wins, and
+  `compose()` returns the two forms' units with the boundary between them.
+  It is usage-based order, not grammar, and the mouth does not say two words
+  yet.
 
 ## The longer arc
 

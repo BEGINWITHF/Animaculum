@@ -279,6 +279,11 @@ shapes and not words.
   (sustained against transient, a focus about one degree across) and no value
   for any. How far the lowered threshold drops was settled the same day and
   left this list: 0.33, from the measured 50% contrast gain.
+- **Action is not wired yet** (`M2`): a minimal 320x240 world with `turn`,
+  `move` and `reach` exists as `core/world.py` and a hand-written harness, but
+  `main.py` does not drive it. The next steps are feeding its frames to the
+  eye, replacing the harness with the bot's own choice, and adding a forward
+  model of what an action will do.
 
 ## The longer arc
 

@@ -519,6 +519,37 @@ def test_two_heard_forms_name_two_scenes():
     assert heard["pair"][1][1] == "cup"
 
 
+def test_order_is_learned_from_use():
+    """Usage, not a rule: the order that keeps being heard wins."""
+    words = Words()
+    words.learn_order("red", "cup")
+    words.learn_order("red", "cup")
+
+    assert words.order_score("red", "cup") > 0.9
+    assert words.order_score("cup", "red") < 0.1
+
+
+def test_order_survives_a_restart():
+    words = Words()
+    words.learn_order("red", "cup", count=3)
+
+    other = Words()
+    other.load(words.state())
+
+    assert other.order[("red", "cup")] == 3
+
+
+def test_two_forms_compose_with_a_boundary():
+    words = Words()
+    words.bind_phrase("red", [0])
+    words.bind_phrase("cup", [1, 2])
+
+    composed = words.compose("red", "cup")
+
+    assert composed == {"units": [0, 1, 2], "boundary": 1}
+    assert words.compose("red", "plate") is None
+
+
 def test_one_syllable_is_not_a_pair():
     words = Words()
     words.observe(vowel(500, 1500), RATE, "red")

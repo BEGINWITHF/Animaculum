@@ -335,6 +335,9 @@ class Words:
         # Candidate forms heard while a scene was present, before there is
         # enough evidence to bind one: (scene, (unit, ...)) -> hearings.
         self.phrase_votes = collections.Counter()
+        # Which order two scenes have been named in: (first, second) -> times.
+        # Usage-based order, not a grammatical rule (Tomasello 2003).
+        self.order = collections.Counter()
         self.seen = 0
         self.feedback_count = 0              # own voice heard back
         # Self-hearing targets still owed a sound: [(f1, f2, at, window)].
@@ -671,9 +674,9 @@ class Words:
 
         The first step of composition (M4): a sequence is tried at every
         split point, each half is resolved with `comprehend`, and the split
-        whose two best scores average highest wins.  It is not syntax - word
-        order is not yet used - but it is the first time one heard sequence
-        names two referents instead of one.
+        whose two best scores average highest wins.  When two splits tie on
+        meaning, the order that has been heard more often wins - usage, not a
+        grammatical rule (Tomasello 2003).
 
         Returns {"units": [...], "pair": [(score, scene), (score, scene)],
         "split": k, "score": mean} or pair=None.
@@ -689,12 +692,44 @@ class Words:
             if not left or not right:
                 continue
             score = (left[0][0] + right[0][0]) / 2.0
-            if best is None or score > best[0]:
-                best = (score, left[0], right[0], split)
+            order = self.order_score(left[0][1], right[0][1])
+            if best is None or (score, order) > (best[0], best[1]):
+                best = (score, order, left[0], right[0], split)
         if best is None or best[0] < float(minimum):
             return {"units": units, "pair": None, "split": None}
-        return {"units": units, "pair": [best[1], best[2]],
-                "split": best[3], "score": round(best[0], 4)}
+        return {"units": units, "pair": [best[2], best[3]],
+                "split": best[4], "score": round(best[0], 4),
+                "order": round(best[1], 3)}
+
+    def learn_order(self, first, second, count=1):
+        """Count one time two scenes were named in this order."""
+        if not first or not second or first == second:
+            return
+        self.order[(first, second)] += int(count)
+
+    def order_score(self, first, second):
+        """
+        How much this direction is preferred, 0..1; 0.5 when unknown.
+
+        This is usage, not a rule: the order that keeps being heard wins.
+        """
+        forward = self.order[(first, second)]
+        backward = self.order[(second, first)]
+        total = forward + backward
+        return 0.5 if total <= 0 else forward / float(total)
+
+    def compose(self, first, second, minimum=1):
+        """
+        The units of two word forms, with the boundary between them.
+
+        Returns None unless both scenes have a form.  Production still needs a
+        mouth that keeps the boundary as a longer gap; this is the units half.
+        """
+        left = self.phrase_for(first, minimum=minimum)
+        right = self.phrase_for(second, minimum=minimum)
+        if not left or not right:
+            return None
+        return {"units": list(left) + list(right), "boundary": len(left)}
 
     def guess(self, scene, top=3, minimum=2):
         """
@@ -880,6 +915,8 @@ class Words:
             "phrase_votes": [[scene, [int(unit) for unit in units], count]
                              for (scene, units), count
                              in self.phrase_votes.items()],
+            "order": [[first, second, count]
+                      for (first, second), count in self.order.items()],
             "seen": self.seen,
         }
 
@@ -898,6 +935,7 @@ class Words:
                                            collections.Counter())
                 self.phrases = collections.Counter()
                 self.phrase_votes = collections.Counter()
+                self.order = collections.Counter()
                 self.spreads = []
                 self.last_heard = {}
                 self.seen = 0
@@ -931,6 +969,7 @@ class Words:
             if state.get("format", 2) < 3:
                 self.phrases = collections.Counter()
                 self.phrase_votes = collections.Counter()
+                self.order = collections.Counter()
             else:
                 self.phrases = collections.Counter({
                     (scene, tuple(int(unit) for unit in units)): int(count)
@@ -940,10 +979,15 @@ class Words:
                     (scene, tuple(int(unit) for unit in units)): int(count)
                     for scene, units, count in state.get("phrase_votes", [])
                     if all(0 <= int(unit) < size for unit in units)})
+                self.order = collections.Counter({
+                    (first, second): int(count)
+                    for first, second, count in state.get("order", [])})
             self.seen = int(state.get("seen", 0))
         except (TypeError, ValueError):
             self.templates, self.pairs = [], collections.Counter()
             self.phrases = collections.Counter()
+            self.phrase_votes = collections.Counter()
+            self.order = collections.Counter()
             self.spreads = []
             self.last_heard = {}
 

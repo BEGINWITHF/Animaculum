@@ -677,9 +677,14 @@ class Words:
         be F1/F2 as ratios of 8000 Hz; they are now positions on the ERB
         scale.  Same length, different meaning - a format-1 row would be
         read as the wrong vowel, so `load` drops those and says how many.
+
+        `format` 3 (2026-11-02): word-form counts used to be incremented on
+        every cycle instead of every utterance, so a form could claim 64
+        uses after nine.  The counts in a format-2 file are not comparable,
+        so `load` drops the forms and keeps the units and associations.
         """
         return {
-            "format": 2,
+            "format": 3,
             "templates": [[float(x) for x in row] for row in self.templates],
             "spreads": [float(x) for x in self.spreads],
             "last_heard": {str(k): float(v)
@@ -731,14 +736,19 @@ class Words:
             self.scenes = collections.Counter(state.get("scenes", {}))
             self.units = collections.Counter(
                 {int(k): int(v) for k, v in state.get("units", {}).items()})
-            # Phrases were added on 2026-11-02; an older file simply has none.
-            # A form that points past the templates is dropped: it would
-            # otherwise silence the scene it belongs to.
+            # Phrases were added on 2026-11-02.  A format-2 count came from
+            # the per-cycle bug, so it is not a number of utterances and is
+            # dropped rather than migrated.  In any format, a form that
+            # points past the templates is dropped too: it would otherwise
+            # silence the scene it belongs to.
             size = len(self.templates)
-            self.phrases = collections.Counter({
-                (scene, tuple(int(unit) for unit in units)): int(count)
-                for scene, units, count in state.get("phrases", [])
-                if all(0 <= int(unit) < size for unit in units)})
+            if state.get("format", 2) < 3:
+                self.phrases = collections.Counter()
+            else:
+                self.phrases = collections.Counter({
+                    (scene, tuple(int(unit) for unit in units)): int(count)
+                    for scene, units, count in state.get("phrases", [])
+                    if all(0 <= int(unit) < size for unit in units)})
             self.seen = int(state.get("seen", 0))
         except (TypeError, ValueError):
             self.templates, self.pairs = [], collections.Counter()

@@ -581,6 +581,22 @@ def test_word_forms_survive_a_restart():
     assert other.phrase_for("cup", minimum=2) == [0, 1]
 
 
+def test_a_format_two_file_keeps_its_units_but_drops_form_counts():
+    """Format-2 counts came from the per-cycle bug and mean nothing."""
+    words = Words()
+    words.observe(vowel(300, 800), RATE, "cup")
+    state = words.state()
+    state["format"] = 2
+    state["phrases"] = [["cup", [0], 64]]
+
+    other = Words()
+    other.load(state)
+
+    assert len(other.templates) == 1
+    assert not other.phrases
+    assert other.phrase_for("cup", minimum=1) is None
+
+
 def test_a_word_form_pointing_past_the_vocabulary_is_dropped():
     """A form whose units no longer exist must not silence its scene."""
     words = Words()

@@ -686,6 +686,7 @@ class Words:
         if len(units) < 2:
             return {"units": units, "pair": None, "split": None}
         best = None
+        second = 0.0
         for split in range(1, len(units)):
             left = self.comprehend(units[:split], candidates)
             right = self.comprehend(units[split:], candidates)
@@ -694,12 +695,22 @@ class Words:
             score = (left[0][0] + right[0][0]) / 2.0
             order = self.order_score(left[0][1], right[0][1])
             if best is None or (score, order) > (best[0], best[1]):
+                if best is not None:
+                    second = max(second, best[0])
                 best = (score, order, left[0], right[0], split)
+            else:
+                second = max(second, score)
         if best is None or best[0] < float(minimum):
             return {"units": units, "pair": None, "split": None}
+        # Learn the order only when the parse is both good and unambiguous;
+        # otherwise two equal readings would teach whichever came first.
+        learned = False
+        if best[0] >= 0.80 and best[0] - second >= 0.10:
+            self.learn_order(best[2][1], best[3][1])
+            learned = True
         return {"units": units, "pair": [best[2], best[3]],
                 "split": best[4], "score": round(best[0], 4),
-                "order": round(best[1], 3)}
+                "order": round(best[1], 3), "learned": learned}
 
     def learn_order(self, first, second, count=1):
         """Count one time two scenes were named in this order."""

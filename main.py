@@ -913,12 +913,22 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
                 # A sleeping creature does not name things (2026-11-02): the
                 # guard in consider() only covers the prosodic calls, so the
                 # name branch used to talk in its sleep.
-                scene = "|".join(sorted(set(senses.seeing.last_induction or [])))
-                calls = ([] if pipeline.asleep else
-                         voice.name(senses.words, scene, time.time(), body,
-                                    scene_at=getattr(
-                                        senses.seeing, "last_induction_at",
-                                        0.0)))
+                induction = [str(key) for key in
+                             (senses.seeing.last_induction or [])]
+                scene = "|".join(sorted(set(induction)))
+                calls = []
+                if not pipeline.asleep and len(induction) >= 2:
+                    # Two things in front of it, and both have forms: say
+                    # them as two words (M4 production).
+                    calls = voice.speak_pair(
+                        senses.words, induction[0], induction[1],
+                        time.time(), body)
+                if not calls:
+                    calls = ([] if pipeline.asleep else
+                             voice.name(senses.words, scene, time.time(),
+                                        body, scene_at=getattr(
+                                            senses.seeing,
+                                            "last_induction_at", 0.0)))
             else:
                 calls = [call]
             if calls and uplink is not None:

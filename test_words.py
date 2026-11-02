@@ -517,6 +517,8 @@ def test_two_heard_forms_name_two_scenes():
     assert heard["split"] == 1
     assert heard["pair"][0][1] == "red"
     assert heard["pair"][1][1] == "cup"
+    assert heard["learned"] is True
+    assert words.order[("red", "cup")] == 1
 
 
 def test_order_is_learned_from_use():

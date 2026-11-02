@@ -319,6 +319,79 @@ class Voice:
         })
         return commands
     
+    def speak_pair(self, words, first, second, now, body=None):
+        """
+        Say two word forms together, with a longer gap at the boundary.
+
+        This is the production half of `OPEN-56`: `Words.compose` gives the
+        units and the boundary, and the mouth keeps the boundary audible.
+        It does not invent which two scenes to name - the caller decides that.
+        Returns a list of commands, or [].
+        """
+        if words is None or not first or not second:
+            return []
+        composed = words.compose(first, second)
+        if not composed:
+            return []
+        units = composed["units"]
+        boundary = int(composed["boundary"])
+        slot = "pair:%s|%s" % (first, second)
+        if not self._quiet_long_enough(slot, now):
+            return []
+
+        rendered = []
+        for unit in units:
+            partials = words.render(unit)
+            if not partials:
+                return []
+            rendered.append((unit, partials))
+        if not rendered:
+            return []
+
+        self.last_spoken[slot] = now
+        self.last_call = "pair"
+        self.last_call_at = now
+        self.spoken_count += 1
+        self.log.append({
+            "t": round(now, 1), "call": "pair",
+            "why": "two things named together",
+            "notes": [partials for _unit, partials in rendered],
+            "units": [unit for unit, _partials in rendered],
+            "boundary": boundary,
+            "fatigue": round(body.fatigue(now), 3) if body else 0.0,
+            "boredom": round(body.boredom(now), 3) if body else 0.0,
+            "arousal": round(body.arousal(now), 3) if body else 0.0,
+            "asleep": False,
+        })
+        del self.log[:-20]
+
+        commands = []
+        for index, (unit, partials) in enumerate(rendered):
+            if index:
+                between_words = index == boundary
+                commands.append({
+                    "cmd": "tone", "call": "gap",
+                    "why": ("between words" if between_words
+                            else "between syllables"),
+                    "notes": [[0, int(P.VOICE_PHRASE_GAP_MS if between_words
+                                      else P.VOICE_SYLLABLE_GAP_MS)]],
+                })
+            commands.append({
+                "cmd": "say", "call": "pair",
+                "why": "two things named together",
+                "f1": partials["f1"], "f2": partials["f2"],
+                "ms": int(P.VOICE_SYLLABLE_MS),
+                "onset": "stop", "burst_hz": stop_burst_hz(partials["f2"]),
+                "scene": "%s|%s" % (first, second),
+                "unit": unit, "syllable": index + 1,
+                "of": len(rendered),
+            })
+        commands.append({
+            "cmd": "tone", "call": "gap", "why": "after the phrase",
+            "notes": [[0, int(P.VOICE_PHRASE_GAP_MS)]],
+        })
+        return commands
+
     def _choose_units(self, ranked):
         """
         Which syllables this scene's form gets, from the ranking it has.

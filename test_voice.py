@@ -267,6 +267,32 @@ def test_the_same_phrase_is_not_repeated_immediately():
     assert voice.name(words, "cup", 101.0) == []
 
 
+class PairWords:
+    def compose(self, first, second):
+        if (first, second) == ("red", "cup"):
+            return {"units": [0, 1, 2], "boundary": 1}
+        return None
+
+    def render(self, unit):
+        return {"f1": 300 + 100 * unit, "f2": 900 + 200 * unit}
+
+
+def test_two_forms_can_be_said_together():
+    """The production half of OPEN-56: a longer gap at the word boundary."""
+    calls = Voice().speak_pair(PairWords(), "red", "cup", 100.0)
+
+    assert [call["cmd"] for call in calls] == [
+        "say", "tone", "say", "tone", "say", "tone"]
+    assert calls[1]["notes"] == [[0, 250]]     # between words
+    assert calls[3]["notes"] == [[0, 90]]      # between syllables
+    assert [call["unit"] for call in calls if call["cmd"] == "say"] == [0, 1, 2]
+    assert calls[0]["call"] == "pair"
+
+
+def test_a_pair_without_two_forms_says_nothing():
+    assert Voice().speak_pair(PairWords(), "red", "plate", 100.0) == []
+
+
 def test_every_call_has_notes_and_a_reason():
     for name, call in CALLS.items():
         assert call["notes"], name

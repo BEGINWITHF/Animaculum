@@ -70,6 +70,8 @@ DOI even without the file.
 | Gleitman (1990), *The structural sources of verb meanings*, Language Acquisition 1:3-55 | [10.1207/s15327817la0101_2](https://doi.org/10.1207/s15327817la0101_2) | syntax as a source of meaning (`M4`) |
 | Wilson (2002), *Six views of embodied cognition*, Psychonomic Bulletin & Review 9:625-636 | [10.3758/BF03196322](https://doi.org/10.3758/BF03196322) | online vs offline embodiment (`IO` boundary) |
 | Barsalou (2008), *Grounded cognition*, Annual Review of Psychology 59:617-645 | [10.1146/annurev.psych.59.103006.093639](https://doi.org/10.1146/annurev.psych.59.103006.093639) | grounded representations (`M3`) |
+| Saffran, Aslin & Newport (1996), *Statistical learning by 8-month-old infants*, Science 274:1926-1928 | [10.1126/science.274.5294.1926](https://doi.org/10.1126/science.274.5294.1926) | sequences are segmented from distributional regularities (`M3a`, `M4`) |
+| Mermelstein (1975), *Distance measures for speech recognition, psychological and instrumental*, in Pattern Recognition and Artificial Intelligence, 374-388 | no DOI (book chapter) | syllable nuclei from energy valleys (`M3a`) |
 
 ## Local full texts already in `Diary/articles/papers/`
 

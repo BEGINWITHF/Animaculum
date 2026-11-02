@@ -716,6 +716,7 @@ body.awake .ico-trace {
   <div class="card span12" id="worldCard" style="display:none">
     <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M12 3v18"/><circle cx="12" cy="12" r="8"/></svg><span data-i18n="world">world</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.world">i</button></h2>
     <img id="worldView" class="worldimg" alt="">
+    <div class="muted" id="worldNote" style="margin-top:8px">—</div>
     <div class="muted" style="margin-top:8px" data-i18n="world.hint">
       Live operator view of the virtual world. Looking only: it is never
       written to memory and never read back as a sense.
@@ -858,7 +859,8 @@ const I18N = {
     "mic.dull": "听到了，没达到记忆门槛", "mic.failed": "发送失败：",
     "mic.self": "这是自己的声音，不算外界",
     "mic.hint": "面板的麦克风接进同一只耳朵：底噪也照样被听见，是否留下由记忆闸门决定，每秒一段。",
-    "world": "世界", "world.hint": "世界模式的实时操作者视图。只是看：从不写进记忆，也不会被当成感官读回。",
+    "world": "世界", "world.steps": "步", "world.touched": "够到",
+    "world.hint": "世界模式的实时操作者视图。只是看：从不写进记忆，也不会被当成感官读回。",
     "tip.card.world": "这是 --world 模式的实时画面，给操作者确认它在做什么；它不是记忆，也不是感官输入。",
     "voice.loop.start": "开始语音闭环", "voice.loop.stop": "停止语音闭环",
     "voice.loop.on": "面板麦克风当耳朵，扬声器当嘴",
@@ -990,7 +992,8 @@ const I18N = {
     "mic.dull": "heard, but under the memory gate", "mic.failed": "send failed: ",
     "mic.self": "my own voice, not the room",
     "mic.hint": "The panel's microphone feeds the same ear as the phone: room tone is heard like everything else, and the memory gate decides what is kept. One second of sound per request.",
-    "world": "world", "world.hint": "Live operator view of the world mode. Looking only: never written to memory, never read back as a sense.",
+    "world": "world", "world.steps": "steps", "world.touched": "touched",
+    "world.hint": "Live operator view of the world mode. Looking only: never written to memory, never read back as a sense.",
     "tip.card.world": "The live --world view, so the operator can see what it is doing; it is not a memory and not a sensory input.",
     "voice.loop.start": "Start voice loop", "voice.loop.stop": "Stop voice loop",
     "voice.loop.on": "panel microphone as ear, speaker as mouth",
@@ -1460,9 +1463,19 @@ function fill(j) {
       hum(h.host_uptime_s ?? 0);
   }
 
-  const hasWorld = !!j.world;
-  $("worldCard").style.display = hasWorld ? "" : "none";
-  if (hasWorld) refreshWorld();
+  const world = j.world || null;
+  $("worldCard").style.display = world ? "" : "none";
+  if (world) {
+    const fwd = Object.keys(world.forward || {}).map(
+      key => key + " " + (world.forward[key] == null
+        ? "—" : Number(world.forward[key]).toFixed(3))).join(" · ");
+    $("worldNote").textContent =
+      (world.run || "world") + " · " + hum(world.age_s ?? 0) + " · " +
+      (world.steps ?? 0) + " " + t("world.steps") + " · " +
+      t("world.touched") + " " + ((world.touched || []).length) +
+      (fwd ? " · " + fwd : "");
+    refreshWorld();
+  }
 
   syncKnobs(j.params);
 }

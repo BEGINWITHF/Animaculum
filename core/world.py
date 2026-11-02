@@ -22,6 +22,7 @@ before the action and compare it after (`Wolpert et al. 1998`).
 """
 
 import math
+import time
 
 import numpy as np
 
@@ -287,6 +288,8 @@ class WorldEye:
         self.body = None          # set by the host in --world mode
         self.touched = []
         self.steps = 0
+        self.started = time.time()
+        self.run_name = None      # set by the host from --world-data
 
     def see(self):
         """The frame the eye would get now."""

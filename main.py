@@ -192,52 +192,52 @@ def sense_once(camera, mic):
         else:
             result = None
 
-            # Salience gate (CAP-7): the host decides what is worth
-            # keeping, a frame with nothing new is not memorised
-            if result and "analysis" in result:
-                what = result["analysis"].get("what") or []
-                entry = pipeline.record(
-                    "seeing",
-                    # The whole observation is its perceptual representation:
-                    # a flat list of numbers, ordered by priority, with no
-                    # key anywhere in it (DATA-7, Q1).  Never sorted - the
-                    # order is the content.
-                    {"what": what},
-                    salience=visual_salience(
-                        senses.seeing.last_induction,
-                        senses.seeing.known_objects,
-                    ),
-                )
+        # Salience gate (CAP-7): the host decides what is worth
+        # keeping, a frame with nothing new is not memorised
+        if result and "analysis" in result:
+            what = result["analysis"].get("what") or []
+            entry = pipeline.record(
+                "seeing",
+                # The whole observation is its perceptual representation:
+                # a flat list of numbers, ordered by priority, with no
+                # key anywhere in it (DATA-7, Q1).  Never sorted - the
+                # order is the content.
+                {"what": what},
+                salience=visual_salience(
+                    senses.seeing.last_induction,
+                    senses.seeing.known_objects,
+                ),
+            )
 
-                # The input half of STEP-2 (OPEN-10).  Until this, the loop
-                # only slept - perception never reached learning, which is
-                # what OPEN-10 found and then parked.  It learns from a
-                # frame that was memorised and from no other: the one gate
-                # decides both, so a frame too dull to remember is too dull
-                # to learn from, and there is no second threshold anywhere.
-                #
-                # The sequence is `last_induction`, not `what`.  Those are
-                # the ledger keys the regions joined, in the order the
-                # frame's contents caught the eye - a key is a content-free
-                # index, which is exactly what OPEN-21 C ruled an episodic
-                # index to be (Quest L10), and the order is the priority
-                # order fixed by OPEN-21 A.  No word, and no number standing
-                # for a thing.
-                if entry is None:
-                    # Perception runs before the gate (the salience came
-                    # from it), so a frame the gate threw away has already
-                    # touched the category ledger.  Put that back: a
-                    # sleeping bot must not learn from what it refuses to
-                    # remember (PIPE-4, IO-6).
-                    senses.seeing.undo_last()
-                brain.learn_from(entry, senses.seeing.last_induction,
-                                 surprise=pipeline.last_error)
+            # The input half of STEP-2 (OPEN-10).  Until this, the loop
+            # only slept - perception never reached learning, which is
+            # what OPEN-10 found and then parked.  It learns from a
+            # frame that was memorised and from no other: the one gate
+            # decides both, so a frame too dull to remember is too dull
+            # to learn from, and there is no second threshold anywhere.
+            #
+            # The sequence is `last_induction`, not `what`.  Those are
+            # the ledger keys the regions joined, in the order the
+            # frame's contents caught the eye - a key is a content-free
+            # index, which is exactly what OPEN-21 C ruled an episodic
+            # index to be (Quest L10), and the order is the priority
+            # order fixed by OPEN-21 A.  No word, and no number standing
+            # for a thing.
+            if entry is None:
+                # Perception runs before the gate (the salience came
+                # from it), so a frame the gate threw away has already
+                # touched the category ledger.  Put that back: a
+                # sleeping bot must not learn from what it refuses to
+                # remember (PIPE-4, IO-6).
+                senses.seeing.undo_last()
+            brain.learn_from(entry, senses.seeing.last_induction,
+                             surprise=pipeline.last_error)
 
-                if getattr(camera, "world", None) is not None:
-                    # One action per perceived frame; the action's outcome is
-                    # the next frame, and the forward model learns from the
-                    # difference (M2, 2026-11-02).
-                    camera.act(result.get("analysis") or {})
+            if getattr(camera, "world", None) is not None:
+                # One action per perceived frame; the action's outcome is
+                # the next frame, and the forward model learns from the
+                # difference (M2, 2026-11-02).
+                camera.act(result.get("analysis") or {})
 
         # 2. HEAR - Microphone captures sounds
         if mic.available:
@@ -478,6 +478,21 @@ class Operator:
                   "promoted", "dropped_below_threshold")}
                 for r in pipeline.sleep_reports[-3:]
             ]
+        world = None
+        if self.world is not None:
+            forward = {}
+            for action in ("turn", "move", "reach"):
+                value = self.world.forward.mean_error(action)
+                forward[action] = None if value is None else round(value, 4)
+            world = {
+                "run": getattr(self.world, "run_name", None),
+                "age_s": round(time.time() - getattr(
+                    self.world, "started", time.time()), 1),
+                "steps": int(getattr(self.world, "steps", 0)),
+                "touched": list(getattr(self.world, "touched", [])),
+                "forward": forward,
+            }
+
         payload = dict(stats)
         payload.update({
             "now": datetime.now().isoformat(timespec="seconds"),
@@ -501,9 +516,9 @@ class Operator:
             # correct.  A count, not a field on a memory (Friedman 1993).
             "clock_adjustments": int(getattr(self.ingest, "clock_adjustments", 0)),
             "commands_pending": pending,
-            # True only in --world mode; the panel uses it to show the live
+            # None unless --world; otherwise a small read-out for the panel's
             # operator view (not a memory, not a sensory channel).
-            "world": self.world is not None,
+            "world": world,
             "body": body,
             "voice": voice,
             "sleep_recent": recent_sleeps,
@@ -830,6 +845,7 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
     if world_mode:
         from core.world import WorldEye
         camera = WorldEye()
+        camera.run_name = os.path.basename(data_root)
         mic.available = False
         print("World: first-person frame in, turn/move/reach out (M2).")
     register_stores(pipeline, senses, brain)

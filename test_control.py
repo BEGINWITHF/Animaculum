@@ -306,7 +306,7 @@ def test_the_panel_has_trend_charts_and_diagnostics(panel):
                     "deviceStale", "sightStats", "hearStats", "buildInfo",
                     "wakeCounts", "senseFlags", "keyConf", "wmTable",
                     "wmNote", "voiceBtn", "voiceNote", "worldCard",
-                    "worldView"):
+                    "worldView", "worldNote"):
         assert 'id="%s"' % element in page
 
 

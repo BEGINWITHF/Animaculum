@@ -323,8 +323,10 @@ shapes and not words.
   tie on meaning, the order that has been heard more often wins, and
   `compose()` returns the two forms' units with the boundary between them.
   A clear, unambiguous hearing teaches the order; `speak_pair()` can say the
-  two forms with a longer gap at the boundary. It is usage-based order, not
-  grammar, and two-word speech only happens when both referents have forms.
+  two forms with a longer gap at the boundary, and `best_pair()` picks the two
+  scenes that actually have forms instead of the first two keys. It is
+  usage-based order, not grammar, and two-word speech only happens when both
+  referents have forms.
 
 ## The longer arc
 

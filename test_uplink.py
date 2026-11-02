@@ -475,6 +475,21 @@ def test_the_sound_answer_says_why_the_gate_refused_it(tmp_path):
     assert result["salience"] < result["gate"]
 
 
+def test_a_phrase_heard_across_chunks_becomes_a_form(host):
+    """
+    2026-11-02: the panel sends half a second per request, so a two-syllable
+    form arrives as two chunks.  The accumulator must join them before
+    cross-situational learning sees a word.
+    """
+    host._accumulate_phrase("1", [0, 1], now=100.0)
+    host._flush_phrase()
+    assert host.senses.words.phrase_votes[("1", (0, 1))] == 1
+
+    host._accumulate_phrase("1", [0, 1], now=101.0)
+    host._flush_phrase()
+    assert host.senses.words.phrase_for("1", minimum=1) == [0, 1]
+
+
 @needs_numpy
 def test_a_loud_remote_sample_is_memorised(host):
     result = host("sound", pcm(0.5), {"device": DEVICE})

@@ -415,6 +415,41 @@ def test_a_known_form_resolves_to_its_scene():
     assert answer["best"] == (1.0, "cup")
 
 
+def test_a_heard_form_is_learned_after_two_situations():
+    """
+    Cross-situational learning (Smith & Yu 2008; Yu & Smith 2007): one
+    hearing is a candidate, two are enough to bind the form.
+    """
+    words = Words()
+    assert words.learn_phrase("cup", [0, 1]) is False
+    assert words.phrase_for("cup", minimum=1) is None
+    assert words.learn_phrase("cup", [0, 1]) is True
+    assert words.phrase_for("cup", minimum=1) == [0, 1]
+    assert not words.phrase_votes
+
+
+def test_a_named_scene_is_not_renamed():
+    """Mutual exclusivity applies to learning too (Markman & Wachtel 1988)."""
+    words = Words()
+    words.learn_phrase("cup", [0, 1])
+    words.learn_phrase("cup", [0, 1])
+    assert words.learn_phrase("cup", [2, 3]) is False
+    assert words.phrase_for("cup", minimum=1) == [0, 1]
+
+
+def test_phrase_votes_survive_a_restart():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.learn_phrase("cup", [0, 1])
+
+    other = Words()
+    other.load(words.state())
+
+    assert other.phrase_votes[("cup", (0, 1))] == 1
+    assert other.learn_phrase("cup", [0, 1]) is True
+
+
 def test_a_new_word_prefers_the_unnamed_scene():
     """
     Mutual exclusivity, read as inference rather than a switch (Markman &

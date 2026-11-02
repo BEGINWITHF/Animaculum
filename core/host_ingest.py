@@ -161,6 +161,12 @@ class HostIngest:
         # How many observations arrived with a clock the host had to correct.
         # A count, not a field on the memory (Friedman 1993; DATA-5).
         self.clock_adjustments = 0
+        # Units heard in the current phrase, and the scene they were heard
+        # in.  A phrase is not one chunk: the panel sends half a second and
+        # a syllable is 250 ms (2026-11-02).
+        self._phrase = []
+        self._phrase_scene = None
+        self._phrase_at = 0.0
 
     def __call__(self, channel, body, meta):
         with self.lock:
@@ -264,6 +270,9 @@ class HostIngest:
         # perceive - and whether the room tone is worth *remembering* is the
         # gate's decision (PIPE-4), not this function's.
         if not np.any(samples):
+            # A digitally silent buffer ends any phrase being collected; it
+            # is not itself perceived (2026-11-02).
+            self._flush_phrase()
             return {"channel": "sound", "recorded": False, "silence": True}
 
         # OPEN-22: the same ear the local loop uses, behind the same gate.
@@ -373,6 +382,43 @@ class HostIngest:
             return
         scene = "|".join(sorted(set(self.senses.seeing.last_induction or [])))
         try:
-            words.observe(samples, rate, scene)
+            units = words.observe(samples, rate, scene)
+        except Exception:                   # noqa: BLE001 - never kill the host
+            return
+        self._accumulate_phrase(scene, units, time.time())
+
+    def _accumulate_phrase(self, scene, units, now):
+        """
+        Join syllables across chunks into one possible word form.
+
+        # ASSUMPTION: units heard within 1.6 s in the same scene are one
+        # phrase; silence or a scene change ends it.  The panel sends half a
+        # second per request and the mouth makes 250 ms syllables, so a
+        # two-syllable form is normally split across two requests.
+        """
+        if not units:
+            self._flush_phrase()
+            return
+        if scene != self._phrase_scene or now - self._phrase_at > 1.6:
+            self._flush_phrase()
+            self._phrase_scene = scene
+            self._phrase = []
+        self._phrase.extend(int(unit) for unit in units)
+        self._phrase_at = now
+
+    def _flush_phrase(self):
+        """Offer the finished sequence to cross-situational learning."""
+        units = self._phrase[-3:]
+        scene = self._phrase_scene
+        self._phrase = []
+        self._phrase_scene = None
+        self._phrase_at = 0.0
+        if not scene or len(units) < 2:
+            return
+        words = getattr(self.senses, "words", None)
+        if words is None:
+            return
+        try:
+            words.learn_phrase(scene, units)
         except Exception:                   # noqa: BLE001 - never kill the host
             pass

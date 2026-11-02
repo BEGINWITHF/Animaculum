@@ -332,6 +332,9 @@ class Words:
         # used for it: (scene, (unit, ...)) -> times said.  This is a motor
         # habit for a referent, not a label we supplied (2026-11-02).
         self.phrases = collections.Counter()
+        # Candidate forms heard while a scene was present, before there is
+        # enough evidence to bind one: (scene, (unit, ...)) -> hearings.
+        self.phrase_votes = collections.Counter()
         self.seen = 0
         self.feedback_count = 0              # own voice heard back
         # Self-hearing targets still owed a sound: [(f1, f2, at, window)].
@@ -708,6 +711,38 @@ class Words:
         key = (scene, tuple(int(unit) for unit in units))
         self.phrases[key] += int(count)
 
+    def learn_phrase(self, scene, units, needed=2):
+        """
+        Cross-situational word learning from hearing, not from saying.
+
+        A sequence heard while a scene is present is a candidate; the same
+        pair heard `needed` times becomes that scene's form (Smith & Yu 2008;
+        Yu & Smith 2007).  A scene that already has a form is not renamed -
+        mutual exclusivity (Markman & Wachtel 1988) - and a candidate that
+        loses to an existing form is simply not bound.
+
+        Returns True when this hearing bound a new form.
+        """
+        if not scene or not units:
+            return False
+        if self.phrase_for(scene, minimum=1) is not None:
+            return False
+
+        key = (scene, tuple(int(unit) for unit in units))
+        self.phrase_votes[key] += 1
+        # The table is for candidates, not an archive; keep it small.
+        if len(self.phrase_votes) > 256:
+            oldest = min(self.phrase_votes,
+                         key=lambda row: self.phrase_votes[row])
+            self.phrase_votes.pop(oldest, None)
+
+        if self.phrase_votes[key] < int(needed):
+            return False
+        self.bind_phrase(scene, units)
+        for other in [row for row in self.phrase_votes if row[0] == scene]:
+            self.phrase_votes.pop(other, None)
+        return True
+
     def render(self, unit):
         """
         The two resonances of a learned unit - all a mouth needs to say it.
@@ -779,6 +814,10 @@ class Words:
             (scene, tuple(mapping[unit] for unit in units)): count
             for (scene, units), count in self.phrases.items()
             if all(unit in mapping for unit in units)})
+        self.phrase_votes = collections.Counter({
+            (scene, tuple(mapping[unit] for unit in units)): count
+            for (scene, units), count in self.phrase_votes.items()
+            if all(unit in mapping for unit in units)})
         return before - len(keep)
 
     def state(self):
@@ -807,6 +846,9 @@ class Words:
             "units": {str(k): v for k, v in self.units.items()},
             "phrases": [[scene, [int(unit) for unit in units], count]
                         for (scene, units), count in self.phrases.items()],
+            "phrase_votes": [[scene, [int(unit) for unit in units], count]
+                             for (scene, units), count
+                             in self.phrase_votes.items()],
             "seen": self.seen,
         }
 
@@ -824,6 +866,7 @@ class Words:
                 self.scenes, self.units = (collections.Counter(),
                                            collections.Counter())
                 self.phrases = collections.Counter()
+                self.phrase_votes = collections.Counter()
                 self.spreads = []
                 self.last_heard = {}
                 self.seen = 0
@@ -856,10 +899,15 @@ class Words:
             size = len(self.templates)
             if state.get("format", 2) < 3:
                 self.phrases = collections.Counter()
+                self.phrase_votes = collections.Counter()
             else:
                 self.phrases = collections.Counter({
                     (scene, tuple(int(unit) for unit in units)): int(count)
                     for scene, units, count in state.get("phrases", [])
+                    if all(0 <= int(unit) < size for unit in units)})
+                self.phrase_votes = collections.Counter({
+                    (scene, tuple(int(unit) for unit in units)): int(count)
+                    for scene, units, count in state.get("phrase_votes", [])
                     if all(0 <= int(unit) < size for unit in units)})
             self.seen = int(state.get("seen", 0))
         except (TypeError, ValueError):

@@ -79,6 +79,8 @@ DOI even without the file.
 | Bion, Borovsky & Fernald (2013), *Fast mapping, slow learning*, Cognition 126:39-53 | [10.1016/j.cognition.2012.08.008](https://doi.org/10.1016/j.cognition.2012.08.008) | one-trial disambiguation vs slow retention (`M3b`) |
 | Franchak, Kretch, Soska & Adolph (2011), *Head-mounted eye tracking: a new method to describe infant looking*, Child Development 82:1738-1750 | [10.1111/j.1467-8624.2011.01670.x](https://doi.org/10.1111/j.1467-8624.2011.01670.x) | gaze is opportunistic and action-coupled (`M1` waits for `M2`) |
 | Yu & Ballard (2007), *A unified model of early word learning: integrating statistical and social cues*, Neurocomputing 70:2149-2165 | [10.1016/j.neucom.2006.01.034](https://doi.org/10.1016/j.neucom.2006.01.034) | statistical and social cues together (`M3b`) |
+| Smith & Yu (2008), *Infants rapidly learn word-referent mappings via cross-situational statistics*, Cognition 106:1558-1568 | [10.1016/j.cognition.2007.06.010](https://doi.org/10.1016/j.cognition.2007.06.010) | a form heard twice with a scene becomes its word (`M3b`) |
+| Yu & Smith (2007), *Rapid word learning under uncertainty via cross-situational statistics*, Psychological Science 18:414-420 | [10.1111/j.1467-9280.2007.01915.x](https://doi.org/10.1111/j.1467-9280.2007.01915.x) | learning without knowing the referent at first (`M3b`) |
 
 ## Local full texts already in `Diary/articles/papers/`
 

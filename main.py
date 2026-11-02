@@ -819,7 +819,10 @@ def main(host_only=False):
                 # name branch used to talk in its sleep.
                 scene = "|".join(sorted(set(senses.seeing.last_induction or [])))
                 calls = ([] if pipeline.asleep else
-                         voice.name(senses.words, scene, time.time(), body))
+                         voice.name(senses.words, scene, time.time(), body,
+                                    scene_at=getattr(
+                                        senses.seeing, "last_induction_at",
+                                        0.0)))
             else:
                 calls = [call]
             if calls and uplink is not None:

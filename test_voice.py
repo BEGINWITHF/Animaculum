@@ -238,6 +238,15 @@ def test_reusing_a_bound_form_counts_it_again():
     assert words.binds == [("cup", [0, 0]), ("cup", [0, 0])]
 
 
+def test_a_name_needs_something_in_front_of_it():
+    """The last scene stays in memory; naming it forever is a stuck record."""
+    words = RankedWords([(6.0, 0, 10), (1.0, 1, 5)])
+    voice = Voice()
+
+    assert voice.name(words, "cup", 1000.0, scene_at=980.0) == []
+    assert voice.name(words, "cup", 1000.0, scene_at=995.0)
+
+
 def test_a_suppressed_name_does_not_count_as_a_use():
     """Counting before the repeat check inflated a form to 64 uses."""
     words = BoundWords([(6.0, 0, 10), (1.0, 1, 5)])

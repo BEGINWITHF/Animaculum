@@ -819,6 +819,13 @@ RPE_FLOOR = 0.02
 VOICE_REPEAT_S = 5 * 60
 VOICE_GAP_S = 5
 
+# # ASSUMPTION (engineering): a name is about something in front of it.  Ten
+#         seconds is the window in which the last induction still counts as
+#         "here"; without it the bot kept naming the last scene it had seen
+#         every five minutes, with nothing there (found 2026-11-02: 23 names
+#         queued for a room it had stopped looking at).
+VOICE_NAME_MAX_AGE_S = 10.0
+
 # # ASSUMPTION: when it becomes worth saying anything at all.
 VOICE_FATIGUE_AT = 0.45
 VOICE_BOREDOM_AT = 0.8

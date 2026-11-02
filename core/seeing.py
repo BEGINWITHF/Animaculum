@@ -7,6 +7,7 @@ import json
 import math
 import os
 import sys
+import time
 from datetime import datetime
 
 from core import categories
@@ -417,6 +418,9 @@ class SeeingSystem:
         # came.  This is the gate's input: not what was seen but which barely
         # known corner of the ledger it landed in (CAP-7).
         self.last_induction = []
+        # When that induction happened.  A name is about something in front
+        # of it, not about the last thing it saw an hour ago (2026-11-02).
+        self.last_induction_at = 0.0
         
         # Visual attention
         self.attention_map = None  # What we're focusing on
@@ -677,6 +681,7 @@ class SeeingSystem:
         self.last_induction = [
             self._induct(descriptor) for descriptor in what
         ]
+        self.last_induction_at = time.time()
 
         self.it_objects = what
         return what

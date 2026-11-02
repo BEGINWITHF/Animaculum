@@ -192,7 +192,8 @@ class Voice:
 
         return None
 
-    def name(self, words, scene, now, body=None, minimum_lift=2.0):
+    def name(self, words, scene, now, body=None, minimum_lift=2.0,
+             scene_at=None):
         """
         Say the sound that keeps arriving with what is in front of it, as a
         short canonical phrase rather than one vowel.
@@ -217,6 +218,12 @@ class Voice:
         every second is a smoke alarm.
         """
         if words is None or not scene:
+            return []
+        # A name is about something present.  The last scene is still in
+        # `last_induction` after the room goes dark, and naming it forever is
+        # a stuck record, not speech (2026-11-02).
+        if scene_at is not None and \
+                now - float(scene_at) > P.VOICE_NAME_MAX_AGE_S:
             return []
         ranked = [row for row in words.guess(scene, top=4)
                   if row[0] >= minimum_lift]

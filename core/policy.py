@@ -35,6 +35,8 @@ class ActionChooser:
         self.saccade_cooldown = 0
         self.last_saccade_side = 0
         self.turn_cooldown = 0
+        self.reach_cooldown = 0
+        self.reached_x = None
         self.satiation = 0.0
         self.satiation_step = float(satiation)
         self.recovery = float(recovery)
@@ -129,7 +131,18 @@ class ActionChooser:
             self.saccade_cooldown -= 1
         if self.turn_cooldown > 0:
             self.turn_cooldown -= 1
+        if self.reach_cooldown > 0:
+            self.reach_cooldown -= 1
         scores = self.affordances(frame, attention)
+        if self.reach_cooldown > 0:
+            # The thing that was just touched stays in front of it; reach is
+            # not offered again for a while, and the same bearing is turned
+            # away from harder (2026-11-02).
+            scores["reach"] = 0.0
+            if (self.reached_x is not None and self._target_x is not None
+                    and abs(self._target_x - self.reached_x)
+                    <= self.width * 0.15):
+                scores["turn"] += 0.40
         if self.turn_cooldown > 0:
             # One turn should be enough to bring the target in; turning again
             # without moving first is how the old policy oscillated between
@@ -164,6 +177,8 @@ class ActionChooser:
         """Tell the chooser what was just done, so the next step differs."""
         if action == "reach":
             self.satiation = self.satiation_step
+            self.reach_cooldown = 15
+            self.reached_x = self._target_x
         else:
             self.satiation = max(0.0, self.satiation - self.recovery)
         if action == "saccade":

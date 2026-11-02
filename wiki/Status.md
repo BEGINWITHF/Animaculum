@@ -288,8 +288,10 @@ shapes and not words.
   the difference (error 0.019 to 0.0037 over 150 steps). Actions are chosen by
   affordance competition: turning, moving and reaching are scored from
   attention, how much of the middle is filled, and the forward model's
-  learning progress (`OPEN-46`), and reaching satiates after use. `main.py`
-  still uses the camera/phone.
+  learning progress (`OPEN-46`), and reaching satiates after use.
+  `python main.py --world` now runs this through the real host loop - the same
+  gate, memory, body, voice and panel - while the default still uses the
+  camera/phone.
 
 ## The longer arc
 

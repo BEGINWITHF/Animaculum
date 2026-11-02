@@ -634,7 +634,8 @@ class Operator:
         if len(found) < 2:
             return {"ok": True, "self": False, "heard_f1": None,
                     "heard_f2": None, "expected_f1": None,
-                    "expected_f2": None}
+                    "expected_f2": None, "heard_units": [],
+                    "heard_scene": None}
         f1, f2 = float(found[0][0]), float(found[1][0])
 
         words = getattr(self.senses, "words", None)
@@ -665,6 +666,18 @@ class Operator:
             self.senses._save_state(force=True)
             self_heard = True
 
+        # M3a (2026-11-02): the other direction of the same vocabulary.
+        # Hearing is not remembering - `recognize` never learns - but the
+        # result says which unit the mouth just made, which is the first
+        # half of "do I understand what I said".
+        heard = (words.recognize(samples, int(rate))
+                 if words is not None else [])
+        heard_units = [int(unit) for unit, _similarity in heard]
+        heard_scene = None
+        if words is not None and heard_units:
+            ranked = words.comprehend(heard_units)
+            heard_scene = ranked[0][1] if ranked else None
+
         expected = (words.expected_self()
                     if words is not None else None)
         return {
@@ -674,6 +687,8 @@ class Operator:
             "heard_f2": round(f2, 1),
             "expected_f1": round(float(expected[0]), 1) if expected else None,
             "expected_f2": round(float(expected[1]), 1) if expected else None,
+            "heard_units": heard_units,
+            "heard_scene": heard_scene,
         }
 
     def hear(self, body, rate):

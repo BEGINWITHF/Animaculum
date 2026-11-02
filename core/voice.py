@@ -303,6 +303,10 @@ class Voice:
                 # phoneme label, it is the shape of the learned unit.
                 "onset": "stop",
                 "burst_hz": stop_burst_hz(partials["f2"]),
+                # The referent travels with the sound so the room path can
+                # ask "did I hear the scene I meant?" once the phrase comes
+                # back (M3a, 2026-11-02).  It is not stored by the device.
+                "scene": scene,
                 "unit": unit, "syllable": index + 1,
                 "of": len(rendered),
             })

@@ -363,6 +363,72 @@ def vowel(f1, f2, rate=16000, ms=250, f0=120.0):
     return resonator(voiced, rate, f2, 110.0)
 
 
+def phrase(*pairs, gap_ms=90, rate=RATE):
+    """
+    A spoken sequence: vowels with the same gap the mouth uses.
+
+    Each vowel is peak-normalised, because the panel's mouth does that; a
+    raw resonator makes a low-F1 vowel much quieter than a high-F1 one, and
+    the ear's 25% relative floor then drops it (found by this test).
+    """
+    gap = np.zeros(int(rate * gap_ms / 1000))
+    parts = []
+    for f1, f2 in pairs:
+        sound = vowel(f1, f2, rate=rate)
+        peak = float(np.abs(sound).max()) or 1.0
+        parts.extend([sound / peak * 9000.0, gap])
+    return np.concatenate(parts)
+
+
+def test_it_can_hear_back_the_form_it_said():
+    """
+    M3a, 2026-11-02: the other half of the loop.  It does not only produce a
+    sequence for a scene; when that sequence comes back through the ear it
+    names the scene again.
+    """
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
+    assert len(words.templates) == 2
+    words.bind_phrase("cup", [0, 1])
+    words.bind_phrase("table", [1, 0])
+
+    heard = words.listen(phrase((500, 1500), (300, 800)), RATE,
+                         candidates=["cup", "table"])
+
+    assert heard["units"] == [0, 1]
+    assert heard["scenes"][0][1] == "cup"
+    assert heard["scenes"][0][0] == 1.0
+    assert heard["scenes"][1][1] == "table"
+
+
+def test_it_can_hear_a_three_syllable_form():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.observe(vowel(700, 1100), RATE, "cup")
+    words.bind_phrase("cup", [0, 1, 2])
+
+    heard = words.listen(
+        phrase((500, 1500), (300, 800), (700, 1100)), RATE)
+
+    assert heard["units"] == [0, 1, 2]
+    assert heard["scenes"][0][1] == "cup"
+
+
+def test_listening_does_not_learn():
+    """Hearing is not remembering (PIPE-4): recognition must not add words."""
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.bind_phrase("cup", [0, 1])
+    before = (len(words.templates), len(words.pairs), words.seen)
+
+    words.listen(phrase((500, 1500), (300, 800)), RATE)
+
+    assert (len(words.templates), len(words.pairs), words.seen) == before
+
+
 def test_a_vocabulary_does_not_swallow_everything_into_one_category():
     # The failure of 2026-10-31: a category that has heard variation keeps
     # admitting tokens farther away, so on four minutes of film one category

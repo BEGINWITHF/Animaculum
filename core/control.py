@@ -1843,8 +1843,12 @@ async function sendSelfPcm(pcm) {
   }
   const answer = await r.json();
   if (answer.self) {
-    $("voiceNote").textContent = voiceLoop.direct
-      ? t("voice.loop.selfDirect") : t("voice.loop.self");
+    // Which learned unit the software ear heard in its own syllable (M3a).
+    const heard = (answer.heard_units || []);
+    const tag = heard.length
+      ? " · " + heard.map(unit => "u" + unit).join("-") : "";
+    $("voiceNote").textContent = (voiceLoop.direct
+      ? t("voice.loop.selfDirect") : t("voice.loop.self")) + tag;
   } else {
     const heard = (answer.heard_f1 ?? "—") + "/" + (answer.heard_f2 ?? "—");
     const expected = (answer.expected_f1 ?? "—") + "/" +
@@ -1855,42 +1859,81 @@ async function sendSelfPcm(pcm) {
   return true;
 }
 
+function sayPcm(command) {
+  const f1 = Number(command.f1) || 0;
+  const f2 = Number(command.f2) || 0;
+  const ms = Number(command.ms) || 250;
+  const burstHz = command.onset === "stop"
+    ? (Number(command.burst_hz) || 0) : 0;
+  return { pcm: makeVowelPcm(f1, f2, ms, burstHz),
+           played: ms + (burstHz ? 40 : 0) };
+}
+
+function concatPcm(parts) {
+  let total = 0;
+  for (const part of parts) total += part.length;
+  const out = new Int16Array(total);
+  let at = 0;
+  for (const part of parts) { out.set(part, at); at += part.length; }
+  return out;
+}
+
 async function sendLoopback(pcm) {
-  // One second per request, so a long vowel can never trip the body cap and
-  // be reported as "sent" when it was refused (2026-11-01).
-  const step = 44100;
+  // A whole phrase has to arrive as one request, or the host cannot hear it
+  // as a sequence.  Three syllables plus gaps is ~1.3 s = 57,330 samples,
+  // under the 128 KiB body cap; the step only exists for longer sounds.
+  const step = 60000;
   for (let start = 0; start < pcm.length; start += step) {
     const piece = pcm.subarray(start, Math.min(pcm.length, start + step));
     if (!await sendSelfPcm(piece)) return;
   }
 }
 
-async function playVoice(command) {
-  if (command.cmd === "say") {
-    const f1 = Number(command.f1) || 0;
-    const f2 = Number(command.f2) || 0;
-    const ms = Number(command.ms) || 250;
-    const burstHz = command.onset === "stop"
-      ? (Number(command.burst_hz) || 0) : 0;
-    const pcm = makeVowelPcm(f1, f2, ms, burstHz);
-    const played = ms + (burstHz ? 40 : 0);
-    if (voiceLoop.direct) {
-      // Mute the room before the sound starts, not after: a chunk that was
-      // already being collected would otherwise carry the speaker into the
-      // ear as a second hearing.
-      voiceLoop.muteUntil = performance.now() + played + 400;
+async function playPhrase(commands) {
+  // One utterance: play each syllable in order, keep the gaps, then send the
+  // whole thing back once.  Sending each syllable separately was why the
+  // host could only ever recognise a single unit (M3a, 2026-11-02).
+  const parts = [];
+  for (const command of commands) {
+    if (command.cmd === "say") {
+      const { pcm, played } = sayPcm(command);
+      parts.push(pcm);
+      if (voiceLoop.direct) {
+        voiceLoop.muteUntil = performance.now() + played + 400;
+      }
+      await playPcm(pcm, played);
+      continue;
     }
-    await playPcm(pcm, played);
-    if (voiceLoop.direct) await sendLoopback(pcm);
-    return;
-  }
-  if (command.cmd === "tone") {
     for (const note of command.notes || []) {
       const hz = Number(note[0]) || 0;
       const ms = Number(note[1]) || 0;
-      if (hz > 0) await playTone(hz, ms);
-      else await waitMs(ms);
+      if (hz > 0) {
+        await playTone(hz, ms);
+      } else {
+        // Only the gaps the host labels as such belong to the phrase; a
+        // prosodic call's silence must not land inside the word form.
+        if (parts.length && command.call === "gap") {
+          parts.push(new Int16Array(Math.floor(44100 * ms / 1000)));
+        }
+        await waitMs(ms);
+      }
     }
+  }
+  if (voiceLoop.direct && parts.length) {
+    await sendLoopback(concatPcm(parts));
+  }
+}
+
+async function playVoice(command) {
+  if (command.cmd === "say") {
+    await playPhrase([command]);
+    return;
+  }
+  for (const note of command.notes || []) {
+    const hz = Number(note[0]) || 0;
+    const ms = Number(note[1]) || 0;
+    if (hz > 0) await playTone(hz, ms);
+    else await waitMs(ms);
   }
 }
 
@@ -1918,7 +1961,11 @@ async function pollVoice() {
       c => c.cmd === "say" || c.cmd === "tone");
     if (!commands.length) return;
     voiceLoop.busy = true;
-    for (const command of commands) await playVoice(command);
+    if (commands.some(command => command.cmd === "say")) {
+      await playPhrase(commands);
+    } else {
+      for (const command of commands) await playVoice(command);
+    }
   } catch (e) {
     $("voiceNote").textContent = t("voice.loop.fail") + e;
   } finally {

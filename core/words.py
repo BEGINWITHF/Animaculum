@@ -550,6 +550,86 @@ class Words:
         self.seen += 1
         return found
 
+    def recognize(self, samples, rate):
+        """
+        Which units are in this stretch of sound?  Read-only.
+
+        `observe` cuts the same syllables, learns from them and counts the
+        scene; this is the other half of the loop (2026-11-02): it listens
+        without learning, so a test can ask "did you hear what I said?"
+        without changing the vocabulary.  Returns [(unit, similarity)].
+        """
+        if samples is None or not self.templates:
+            return []
+        data = np.asarray(samples)
+        if data.dtype != np.int16:
+            data = data.astype(np.int16)
+        heard = []
+        for start, end in units_in(data, rate):
+            vector = profile(data[start:end], rate)
+            if vector is None:
+                continue
+            best, best_sim = None, -1.0
+            for index, template in enumerate(self.templates):
+                value = similarity(vector, template)
+                if value > best_sim:
+                    best, best_sim = index, value
+            if best is not None:
+                heard.append((int(best), float(best_sim)))
+        return heard
+
+    def comprehend(self, units, candidates=None):
+        """
+        Which scene does this sequence of units name?
+
+        The other direction of `guess`: it is the same learned association,
+        read from sound to scene instead of scene to sound.  A bound word
+        form is what a scene is called; a scene with no form yet is scored by
+        its single best unit.  Returns [(score, scene)] highest first.
+
+        The weights are ours (# ASSUMPTION): an exact sequence is a match;
+        otherwise position and set overlap each carry part of the score.
+        """
+        if not units:
+            return []
+        heard = [int(unit) for unit in units]
+        if candidates is None:
+            candidates = list(self.scenes)
+        scored = []
+        for scene in candidates:
+            form = self.phrase_for(scene, minimum=1)
+            if not form:
+                best = self.guess(scene, top=1)
+                form = [best[0][1]] if best else []
+            if not form:
+                continue
+            if heard == form:
+                score = 1.0
+            else:
+                shared = len(set(heard) & set(form))
+                if not shared:
+                    continue
+                overlap = shared / max(len(set(heard)), len(set(form)))
+                positions = sum(1 for a, b in zip(heard, form) if a == b)
+                position = positions / max(len(heard), len(form))
+                score = 0.4 * overlap + 0.6 * position
+            scored.append((round(float(score), 4), scene))
+        scored.sort(reverse=True)
+        return scored
+
+    def listen(self, samples, rate, candidates=None):
+        """
+        Hear a phrase: cut it, name the units, and say which scene it is.
+
+        One call for the closed loop the IO plan calls M3a.  It does not
+        learn: hearing is not the same decision as remembering (PIPE-4).
+        """
+        heard = self.recognize(samples, rate)
+        units = [unit for unit, _sim in heard]
+        return {"units": units,
+                "confidence": [round(sim, 4) for _unit, sim in heard],
+                "scenes": self.comprehend(units, candidates)}
+
     def guess(self, scene, top=3, minimum=2):
         """
         The units that co-occurred with this scene more than chance would.

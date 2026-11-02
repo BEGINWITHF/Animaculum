@@ -337,6 +337,9 @@ def test_the_panel_can_hear_its_own_voice_without_a_room(panel):
     assert "voiceLoop.direct" in page
     assert "voiceLoop.muteUntil" in page
     assert "voice.loop.selfDirect" in page
+    assert "heard_units" in page
+    assert "async function playPhrase" in page
+    assert "const step = 60000" in page
     assert page.count('"tip.voice.direct":') == 2
 
 

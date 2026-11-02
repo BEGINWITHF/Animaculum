@@ -231,8 +231,16 @@ class _Handler(BaseHTTPRequestHandler):
                                    close=True)
 
         # Authenticate before reading a byte of the body: an unauthenticated
-        # peer should cost the host as little as possible.
+        # peer should cost the host as little as possible.  Still drain a
+        # bounded body, or the client sees a reset instead of the 401
+        # (the same lesson as the 503 and the control 413).
         if not self._bearer_ok():
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if 0 < length <= 1024 * 1024:
+                self._drain(length)
             return self._send_json(
                 401,
                 {"ok": False, "error": "unauthorised"},
@@ -256,8 +264,13 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send_json(400, {"ok": False, "error": "bad content length"},
                                    close=True)
 
-        # Check the declared size before reading anything.
+        # Check the declared size before reading anything.  Drain a bounded
+        # amount first so the client can finish writing and read the 413.
         if length > self.server.uplink_max_body:
+            # Only a body small enough to be in flight is worth draining; a
+            # declared 99 MB with no bytes behind it must not block the host.
+            if length <= 1024 * 1024:
+                self._drain(length)
             return self._send_json(413, {"ok": False, "error": "body too large"},
                                    close=True)
 

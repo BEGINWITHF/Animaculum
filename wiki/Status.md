@@ -300,6 +300,10 @@ shapes and not words.
   own memory, senses, learning and body, and `--fresh` starts a timestamped
   run instead of inheriting the live host's sleep pressure. A fresh run begins
   awake at p=0.17 rather than asleep at 0.996.
+- **A fovea** (`OPEN-50`) - the first-person view is sharp inside 20% of the
+  width and blurred 8x outside it, with a smooth transition; turning is the
+  gaze, so what it looks at is what it can see clearly. Acuity falls with
+  eccentricity (`Strasburger et al. 2011`; `Rosenholtz 2016`).
 
 ## The longer arc
 

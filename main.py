@@ -790,7 +790,7 @@ def start_control(operator):
     return server
 
 
-def main(host_only=False, world_mode=False):
+def main(host_only=False, world_mode=False, world_data=None, fresh=False):
     """
     Main loop - AI experiences world through senses only
     No text input, no text output
@@ -804,7 +804,22 @@ def main(host_only=False, world_mode=False):
     world_mode (`M2`, 2026-11-02) replaces the eyes and hands with the small
     virtual world: the same `see_frame`, the same gate, the same memory, but
     the frame comes from `World.render()` and one action follows each frame.
+    `world_data` keeps that life in its own directory, and `fresh` starts a
+    new run inside it instead of inheriting the live body's sleep pressure.
     """
+    global pipeline, senses, brain
+    data_root = "data"
+    if world_mode and world_data:
+        data_root = os.path.abspath(world_data)
+        if fresh:
+            data_root = os.path.join(
+                data_root, time.strftime("run-%Y%m%d-%H%M%S"))
+        os.makedirs(data_root, exist_ok=True)
+        pipeline = MemoryPipeline(data_dir=os.path.join(data_root, "memory"))
+        senses = SensorySystem(data_dir=os.path.join(data_root, "senses"))
+        brain = PureLearningSystem(data_dir=os.path.join(data_root, "pure"))
+        print("World data: %s" % data_root)
+
     # Initialize sensory inputs
     mic = MicrophoneInput()
     camera = CameraInput()
@@ -824,7 +839,7 @@ def main(host_only=False, world_mode=False):
     # of what is stored (DATA-5) - but they are still *this* bot's state, so
     # they survive a restart like sleep pressure and the memory do (2026-10-31).
     body = Body()
-    body_path = os.path.join("data", "body_state.json")
+    body_path = os.path.join(data_root, "body_state.json")
     os.makedirs(os.path.dirname(body_path), exist_ok=True)
     body.load(statefile.load(body_path))
     pipeline.body = body
@@ -962,5 +977,13 @@ def main(host_only=False, world_mode=False):
             statefile.save(body_path, body.state())
 
 if __name__ == "__main__":
-    main(host_only="--host-only" in sys.argv,
-         world_mode="--world" in sys.argv)
+    world = "--world" in sys.argv
+    world_data = None
+    if world:
+        world_data = os.path.join("data", "world_run")
+        if "--world-data" in sys.argv:
+            index = sys.argv.index("--world-data")
+            if index + 1 < len(sys.argv):
+                world_data = sys.argv[index + 1]
+    main(host_only="--host-only" in sys.argv, world_mode=world,
+         world_data=world_data, fresh="--fresh" in sys.argv)

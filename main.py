@@ -434,6 +434,7 @@ class Operator:
         self.body = pipeline.body
         self.voice = None
         self.ingest = None
+        self.world = None
         self.started = time.time()
         self.uplink = None
         # A new process, a new identity.  The panel compares this instead of
@@ -500,6 +501,9 @@ class Operator:
             # correct.  A count, not a field on a memory (Friedman 1993).
             "clock_adjustments": int(getattr(self.ingest, "clock_adjustments", 0)),
             "commands_pending": pending,
+            # True only in --world mode; the panel uses it to show the live
+            # operator view (not a memory, not a sensory channel).
+            "world": self.world is not None,
             "body": body,
             "voice": voice,
             "sleep_recent": recent_sleeps,
@@ -519,6 +523,23 @@ class Operator:
             },
         })
         return payload
+
+    def world_frame(self):
+        """
+        One JPEG of the virtual world for the operator panel.
+
+        It is a live view, not a record: the frame is encoded when asked for
+        and never written to disk or passed into memory (`IO-5`).  None when
+        the host is not running the world.
+        """
+        if self.world is None:
+            return None
+        try:
+            import cv2
+            ok, buffer = cv2.imencode(".jpg", self.world.see())
+            return buffer.tobytes() if ok else None
+        except Exception:                  # noqa: BLE001 - a panel must not crash the bot
+            return None
 
     def wake(self):
         with INGEST_LOCK:
@@ -756,6 +777,7 @@ def start_control(operator):
         take=(lambda: operator.uplink.take_commands(
                   kinds={"say", "tone"})
               if getattr(operator, "uplink", None) is not None else None),
+        world=operator.world_frame,
         bind=cfg["bind"], port=cfg["port"], token=cfg["token"],
     )
     try:
@@ -825,6 +847,7 @@ def main(host_only=False, world_mode=False):
     operator.voice = voice
     operator.ingest = uplink.ingest if uplink is not None else None
     operator.uplink = uplink
+    operator.world = camera if world_mode else None
     if uplink is not None:
         # CAP-11 stage 3: the self-hearing window opens when the device takes
         # the command, because that is when playback starts.  It used to open

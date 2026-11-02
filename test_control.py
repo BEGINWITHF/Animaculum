@@ -287,11 +287,11 @@ def test_every_section_has_an_info_button_in_both_languages(panel):
     page = body.decode("utf-8")
 
     keys = re.findall(r'data-i18n-tip="tip\.card\.([a-z]+)"', page)
-    assert len(keys) == 13
-    assert len(set(keys)) == 13
+    assert len(keys) == 14
+    assert len(set(keys)) == 14
     for key in keys:
         assert page.count('"tip.card.%s":' % key) == 2, key
-    assert page.count('class="info cardinfo"') == 13
+    assert page.count('class="info cardinfo"') == 14
 
 
 def test_the_panel_has_trend_charts_and_diagnostics(panel):
@@ -305,8 +305,38 @@ def test_the_panel_has_trend_charts_and_diagnostics(panel):
                     "focusPair", "senseGain", "predErrors", "clockAdjust",
                     "deviceStale", "sightStats", "hearStats", "buildInfo",
                     "wakeCounts", "senseFlags", "keyConf", "wmTable",
-                    "wmNote", "voiceBtn", "voiceNote"):
+                    "wmNote", "voiceBtn", "voiceNote", "worldCard",
+                    "worldView"):
         assert 'id="%s"' % element in page
+
+
+def test_the_panel_can_see_the_world_with_its_token():
+    """The operator may look at the world; the frame is not a memory."""
+    jpeg = b"\xff\xd8\xff\xd9"
+    server = ControlServer(lambda: {}, lambda: {}, lambda: {},
+                           world=lambda: jpeg, bind="127.0.0.1", port=0,
+                           token=TOKEN)
+    host, port = server.start()
+    base = "http://127.0.0.1:%d" % port
+    try:
+        code, body = request(base + "/api/world.jpg", token=TOKEN)
+        assert code == 200
+        assert body == jpeg
+
+        code, _ = request(base + "/api/world.jpg")
+        assert code == 401
+    finally:
+        server.stop()
+
+    idle = ControlServer(lambda: {}, lambda: {}, lambda: {},
+                         bind="127.0.0.1", port=0, token=TOKEN)
+    host, port = idle.start()
+    try:
+        code, _ = request("http://127.0.0.1:%d/api/world.jpg" % port,
+                          token=TOKEN)
+        assert code == 404
+    finally:
+        idle.stop()
 
 
 def test_the_panel_can_open_a_syllable_with_a_stop(panel):

@@ -69,6 +69,7 @@ STOP_PATH = "/api/stop"
 RESTART_PATH = "/api/restart"
 AUDIO_PATH = "/api/audio"
 SELF_AUDIO_PATH = "/api/audio/self"
+WORLD_PATH = "/api/world.jpg"
 PARAMS_PATH = "/api/params"
 VOICE_PATH = "/api/voice"
 
@@ -380,6 +381,10 @@ pre {
   pointer-events: none; white-space: normal;
 }
 .tipbox.on { display: block; }
+.worldimg {
+  width: 100%; max-width: 640px; display: block; margin: 0 auto;
+  border: 1px solid var(--line); image-rendering: pixelated;
+}
 .device-line {
   display: flex; align-items: center; gap: 8px;
   margin-top: 10px; color: var(--dim2); font-size: 11px;
@@ -708,6 +713,15 @@ body.awake .ico-trace {
     </div>
   </div>
 
+  <div class="card span12" id="worldCard" style="display:none">
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M12 3v18"/><circle cx="12" cy="12" r="8"/></svg><span data-i18n="world">world</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.world">i</button></h2>
+    <img id="worldView" class="worldimg" alt="">
+    <div class="muted" style="margin-top:8px" data-i18n="world.hint">
+      Live operator view of the virtual world. Looking only: it is never
+      written to memory and never read back as a sense.
+    </div>
+  </div>
+
   <div class="card span12">
     <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg><span data-i18n="actions">actions</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.actions">i</button></h2>
     <button onclick="act('/api/wake','wake')" data-i18n="btn.wake">Wake</button>
@@ -844,6 +858,8 @@ const I18N = {
     "mic.dull": "听到了，没达到记忆门槛", "mic.failed": "发送失败：",
     "mic.self": "这是自己的声音，不算外界",
     "mic.hint": "面板的麦克风接进同一只耳朵：底噪也照样被听见，是否留下由记忆闸门决定，每秒一段。",
+    "world": "世界", "world.hint": "世界模式的实时操作者视图。只是看：从不写进记忆，也不会被当成感官读回。",
+    "tip.card.world": "这是 --world 模式的实时画面，给操作者确认它在做什么；它不是记忆，也不是感官输入。",
     "voice.loop.start": "开始语音闭环", "voice.loop.stop": "停止语音闭环",
     "voice.loop.on": "面板麦克风当耳朵，扬声器当嘴",
     "voice.loop.off": "语音闭环已停止",
@@ -974,6 +990,8 @@ const I18N = {
     "mic.dull": "heard, but under the memory gate", "mic.failed": "send failed: ",
     "mic.self": "my own voice, not the room",
     "mic.hint": "The panel's microphone feeds the same ear as the phone: room tone is heard like everything else, and the memory gate decides what is kept. One second of sound per request.",
+    "world": "world", "world.hint": "Live operator view of the world mode. Looking only: never written to memory, never read back as a sense.",
+    "tip.card.world": "The live --world view, so the operator can see what it is doing; it is not a memory and not a sensory input.",
     "voice.loop.start": "Start voice loop", "voice.loop.stop": "Stop voice loop",
     "voice.loop.on": "panel microphone as ear, speaker as mouth",
     "voice.loop.off": "voice loop stopped",
@@ -1442,7 +1460,31 @@ function fill(j) {
       hum(h.host_uptime_s ?? 0);
   }
 
+  const hasWorld = !!j.world;
+  $("worldCard").style.display = hasWorld ? "" : "none";
+  if (hasWorld) refreshWorld();
+
   syncKnobs(j.params);
+}
+
+const worldView = { url: null, busy: false };
+async function refreshWorld() {
+  if (worldView.busy || !token()) return;
+  worldView.busy = true;
+  try {
+    const r = await fetch("/api/world.jpg", {
+      headers: { Authorization: "Bearer " + token() },
+    });
+    if (!r.ok) { $("worldCard").style.display = "none"; return; }
+    const blob = await r.blob();
+    if (worldView.url) URL.revokeObjectURL(worldView.url);
+    worldView.url = URL.createObjectURL(blob);
+    $("worldView").src = worldView.url;
+  } catch (e) {
+    // Keep the last view; a missed frame is not a state change.
+  } finally {
+    worldView.busy = false;
+  }
 }
 
 async function tick() {
@@ -2069,6 +2111,23 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.server.control_status())
             except Exception as exc:        # noqa: BLE001 - a panel must not crash the bot
                 return self._send(500, {"ok": False, "error": str(exc)})
+        if path == WORLD_PATH:
+            # A live operator view of the virtual world, not a memory.  The
+            # frame is encoded on request and never written to disk (IO-5).
+            if not self._bearer_ok():
+                return self._send(
+                    401, {"ok": False, "error": "unauthorised"},
+                    "application/json")
+            getter = getattr(self.server, "control_world", None)
+            if not callable(getter):
+                return self._send(404, {"ok": False, "error": "no world"})
+            try:
+                blob = getter()
+            except Exception as exc:        # noqa: BLE001
+                return self._send(500, {"ok": False, "error": str(exc)})
+            if not blob:
+                return self._send(404, {"ok": False, "error": "no world"})
+            return self._send(200, blob, "image/jpeg")
         if path == VOICE_PATH:
             if not self._bearer_ok():
                 return self._send(
@@ -2211,8 +2270,8 @@ class ControlServer:
     """
 
     def __init__(self, status, wake, stop, params=None, restart=None,
-                 audio=None, self_audio=None, take=None, bind="0.0.0.0",
-                 port=8766, token=""):
+                 audio=None, self_audio=None, take=None, world=None,
+                 bind="0.0.0.0", port=8766, token=""):
         for name, fn in (("status", status), ("wake", wake), ("stop", stop)):
             if not callable(fn):
                 raise TypeError("%s must be callable" % name)
@@ -2230,6 +2289,7 @@ class ControlServer:
         self._audio = audio
         self._self_audio = self_audio
         self._take = take
+        self._world = world
         self.bind = str(bind)
         self.port = int(port)
         self.token = str(token)
@@ -2261,6 +2321,7 @@ class ControlServer:
         httpd.control_audio = self._audio
         httpd.control_self_audio = self._self_audio
         httpd.control_take = self._take
+        httpd.control_world = self._world
         self._httpd = httpd
         self._thread = threading.Thread(
             target=lambda: httpd.serve_forever(poll_interval=0.05),

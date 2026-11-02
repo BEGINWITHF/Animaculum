@@ -305,7 +305,9 @@ shapes and not words.
 - **A fovea** (`OPEN-50`) - the first-person view is sharp inside 20% of the
   width and blurred 8x outside it, with a smooth transition; turning is the
   gaze, so what it looks at is what it can see clearly. Acuity falls with
-  eccentricity (`Strasburger et al. 2011`; `Rosenholtz 2016`).
+  eccentricity (`Strasburger et al. 2011`; `Rosenholtz 2016`). A small
+  `saccade` can move the fovea within the view - up to a quarter of the width
+  - before the head turns (`Martinez-Conde et al. 2004`).
 - **Action learning feeds curiosity** (`OPEN-51`) - the forward model's
   prediction error goes to `Body.action_surprise` on its own history, so a
   falling error raises curiosity without contaminating the sensory stream.

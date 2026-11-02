@@ -65,6 +65,12 @@ running for real, long enough for the data to mean anything.
   target. A scene's first sequence is stored as a word form and reused, and
   the panel shows how many forms have settled. It is babble, not language: no
   meaning, no syntax, and only stop onsets.
+- **Hearing its own word forms** (`OPEN-41`) - the other direction of the
+  vocabulary: a sequence of syllables is cut by energy, matched to learned
+  units without learning anything new, and mapped back to the scene whose form
+  it is. The panel sends a whole phrase as one sound, so the host can recognise
+  two or three syllables rather than one. It is recognition, not understanding
+  of a referent yet, and it does not steer any action.
 - **Event segmentation** by a 30-second window plus a content shock
   (`OPEN-16`).
 - **Sleep** with selective transfer, real forgetting across all five stores,

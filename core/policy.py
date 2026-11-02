@@ -71,8 +71,11 @@ class ActionChooser:
             # A flat wall still has an edge that minMaxLoc calls a peak; do
             # not steer at it, just move through the room.  Colour is the
             # pre-attentive cue that tells a thing from a wall edge here.
-            return {"turn": 0.20, "move": 0.60, "reach": 0.0,
-                    "saccade": 0.0, "turn_side": side}
+            # When nothing is salient, turn the same way every time; a side
+            # read off a meaningless (0, 0) peak made the bot alternate left
+            # and right against a wall forever (2026-11-02).
+            return {"turn": 0.60, "move": 0.20, "reach": 0.0,
+                    "saccade": 0.0, "turn_side": 1}
 
         scores = {
             "turn": 0.25 + 0.75 * min(1.0, abs(offset) * 2.0),
@@ -83,7 +86,11 @@ class ActionChooser:
         }
         if abs(offset) < 0.08:
             scores["move"] = 0.35 + 0.45 * (1.0 - fill)
-        scores["reach"] = 0.15 + 1.40 * fill
+        if colour >= 0.20:
+            # Reach only for what is actually under the fovea; a big thing
+            # off to the side filled the view and made the old policy reach
+            # at nothing (2026-11-02).
+            scores["reach"] = 0.15 + 1.40 * fill
         if 0.04 < abs(offset) < 0.28:
             # A small miss is an eye movement, not a head turn: the fovea
             # can move within the view (Martinez-Conde et al. 2004).

@@ -200,14 +200,15 @@ def test_a_saccade_moves_the_fovea_and_the_view():
     assert not np.array_equal(before, eye.see())
 
 
-def test_the_policy_moves_when_the_middle_is_empty():
+def test_the_policy_looks_around_when_the_view_is_empty():
+    """Nothing coloured in view: turn to find something, do not walk blind."""
     from core.policy import ActionChooser
     chooser = ActionChooser(width=320)
     frame = np.zeros((240, 320, 3), dtype=np.uint8)
     frame[:] = World.BACKGROUND
 
     assert chooser.choose(frame, {"center": (160, 120),
-                                  "strength": 0.4}) == "move"
+                                  "strength": 0.4}) == "turn"
 
 
 def test_the_policy_reaches_when_the_middle_is_filled():

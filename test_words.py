@@ -21,6 +21,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from core import parameters as P
 from core.words import (CATEGORY_CEILING, CATEGORY_SIGMAS, Words, profile,
                         similarity, units_in)
 
@@ -400,6 +401,50 @@ def test_it_can_hear_back_the_form_it_said():
     assert heard["scenes"][0][1] == "cup"
     assert heard["scenes"][0][0] == 1.0
     assert heard["scenes"][1][1] == "table"
+
+
+def test_a_known_form_resolves_to_its_scene():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.bind_phrase("cup", [0, 1])
+
+    answer = words.resolve([0, 1], candidates=["cup"])
+
+    assert answer["novel"] is False
+    assert answer["best"] == (1.0, "cup")
+
+
+def test_a_new_word_prefers_the_unnamed_scene():
+    """
+    Mutual exclusivity, read as inference rather than a switch (Markman &
+    Wachtel 1988; Frank et al. 2009; Lewis et al. 2020).
+    """
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.bind_phrase("cup", [0, 1])
+    words.observe(vowel(700, 1100), RATE, "table")    # unit 2, no form yet
+
+    answer = words.resolve([2, 2], candidates=["cup", "table"])
+
+    assert answer["novel"] is True
+    assert answer["best"][1] == "table"
+    assert answer["best"][0] == pytest.approx(P.WORD_NAMING_PRIOR)
+
+
+def test_a_partial_match_is_novel_but_named_scenes_still_compete():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.bind_phrase("cup", [0, 1])
+    words.observe(vowel(700, 1100), RATE, "table")
+
+    answer = words.resolve([1, 0], candidates=["cup"])   # reversed, no unnamed
+
+    assert answer["novel"] is True
+    assert answer["best"][1] == "cup"
+    assert 0.0 < answer["best"][0] < P.WORD_NOVELTY
 
 
 def test_it_can_hear_a_three_syllable_form():

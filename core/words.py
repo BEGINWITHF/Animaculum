@@ -617,6 +617,38 @@ class Words:
         scored.sort(reverse=True)
         return scored
 
+    def resolve(self, units, candidates=None):
+        """
+        What does this heard sequence refer to, with the disambiguation bias?
+
+        A sequence that matches a known form is that form.  One that does not
+        is a *new word*, and then a scene with no name yet is preferred over a
+        named one - the mutual-exclusivity bias (Markman & Wachtel 1988;
+        Halberda 2003).  It is graded, not a switch: Frank, Goodman &
+        Tenenbaum (2009) model reference as inference over the speaker's
+        intention, and Lewis et al. (2020) show the bias's strength changes
+        with linguistic experience, so the prior is a placeholder.
+
+        Returns {"novel": bool, "scenes": [(score, scene)], "best": ...}.
+        """
+        heard = [int(unit) for unit in units]
+        if not heard:
+            return {"novel": False, "scenes": [], "best": None}
+        ranked = self.comprehend(heard, candidates)
+        best = ranked[0][0] if ranked else 0.0
+        if best >= P.WORD_NOVELTY:
+            return {"novel": False, "scenes": ranked,
+                    "best": ranked[0] if ranked else None}
+
+        pool = list(candidates) if candidates is not None else list(self.scenes)
+        unnamed = [scene for scene in pool
+                   if self.phrase_for(scene, minimum=1) is None]
+        prior = float(P.WORD_NAMING_PRIOR)
+        merged = sorted(ranked + [(prior, scene) for scene in unnamed],
+                        reverse=True)
+        return {"novel": True, "scenes": merged,
+                "best": merged[0] if merged else None}
+
     def listen(self, samples, rate, candidates=None):
         """
         Hear a phrase: cut it, name the units, and say which scene it is.

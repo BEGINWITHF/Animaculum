@@ -826,6 +826,19 @@ VOICE_GAP_S = 5
 #         queued for a room it had stopped looking at).
 VOICE_NAME_MAX_AGE_S = 10.0
 
+# When a heard sequence does not match a known word form well enough, it is a
+# new word.  SOURCE: Markman & Wachtel 1988 (Cogn Psychol 20:121-157) and
+# Halberda 2003 (Cognition 87:B23-B34) for the disambiguation bias; Frank,
+# Goodman & Tenenbaum 2009 (Psychol Sci 20:578-585) for treating reference as
+# inference rather than a hard rule; Lewis et al. 2020 (Cognition 198:104191)
+# for its strength changing with linguistic experience.
+# # ASSUMPTION: the score below which a sequence counts as new, and the flat
+#         pull toward an unnamed referent.  Lewis et al. show the bias is not
+#         constant across development; these two numbers are placeholders to
+#         be fitted on the bot's own decisions, not measurements.
+WORD_NOVELTY = 0.6
+WORD_NAMING_PRIOR = 0.5
+
 # # ASSUMPTION: when it becomes worth saying anything at all.
 VOICE_FATIGUE_AT = 0.45
 VOICE_BOREDOM_AT = 0.8

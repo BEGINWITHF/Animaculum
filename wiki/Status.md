@@ -292,6 +292,10 @@ shapes and not words.
   `python main.py --world` now runs this through the real host loop - the same
   gate, memory, body, voice and panel - while the default still uses the
   camera/phone.
+- **A window into the world** (`OPEN-48`) - in `--world` mode the panel can
+  fetch `/api/world.jpg`: one JPEG of the current view, token-protected and
+  encoded on request. It is an operator view, not a memory and not a sense;
+  the frame is never written down.
 
 ## The longer arc
 

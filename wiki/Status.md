@@ -322,8 +322,9 @@ shapes and not words.
   and the two halves are resolved separately (`red` + `cup`). When two splits
   tie on meaning, the order that has been heard more often wins, and
   `compose()` returns the two forms' units with the boundary between them.
-  It is usage-based order, not grammar, and the mouth does not say two words
-  yet.
+  A clear, unambiguous hearing teaches the order; `speak_pair()` can say the
+  two forms with a longer gap at the boundary. It is usage-based order, not
+  grammar, and two-word speech only happens when both referents have forms.
 
 ## The longer arc
 

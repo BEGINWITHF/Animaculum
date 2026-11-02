@@ -52,6 +52,7 @@ class World:
 
     BACKGROUND = (18, 18, 18)
     AGENT = (240, 240, 240)
+    WALL = (52, 52, 52)
 
     def __init__(self, width=320, height=240, reach=34.0, speed=14.0,
                  turn_step=0.35):
@@ -131,18 +132,80 @@ class World:
         return out
 
     def render(self):
-        """A BGR frame, the only thing an eye would get."""
+        """
+        What the agent sees: a first-person view, not a map.
+
+        A top-down map would let the eye see the agent and every thing at
+        once, which is not what an eye is for.  Each column is one ray; the
+        nearest thing (or wall) along it becomes a vertical strip, higher as
+        it gets closer.  No labels, no text, no stored picture (IO-5).
+        """
+        frame = np.zeros((self.height, self.width, 3), dtype=np.uint8)
+        frame[:] = self.BACKGROUND
+        horizon = self.height // 2
+        fov = math.pi * 0.5
+        for column in range(self.width):
+            angle = (self.agent["heading"] - fov / 2.0
+                     + (column + 0.5) / self.width * fov)
+            hit = self._ray(angle)
+            if hit is None:
+                continue
+            distance, color = hit
+            if color is None:                      # a wall
+                height = self.height
+                color = self.WALL
+            else:
+                height = int(min(self.height,
+                                 self.height * (12.0 / max(distance, 6.0))))
+                shade = max(0.25, min(1.0, 1.0 - distance / 420.0))
+                color = tuple(int(c * shade) for c in color)
+            top = max(0, horizon - height // 2)
+            bottom = min(self.height, horizon + height // 2)
+            frame[top:bottom, column] = color
+        return frame
+
+    def render_map(self):
+        """A top-down map, for the operator and for tests - not for the eye."""
         frame = np.zeros((self.height, self.width, 3), dtype=np.uint8)
         frame[:] = self.BACKGROUND
         for thing in self.things:
             self._disc(frame, thing.x, thing.y, thing.radius, thing.color)
-        # The agent is a short line from its centre, so heading is visible.
         x, y, heading = (self.agent["x"], self.agent["y"],
                          self.agent["heading"])
         self._line(frame, x, y, x + math.cos(heading) * 12.0,
                    y + math.sin(heading) * 12.0, self.AGENT, 2)
         self._disc(frame, x, y, 4.0, self.AGENT)
         return frame
+
+    def _ray(self, angle):
+        """Nearest thing or wall along one ray: (distance, color or None)."""
+        dx, dy = math.cos(angle), math.sin(angle)
+        ox, oy = self.agent["x"], self.agent["y"]
+        best = float("inf")
+        color = None
+        for thing in self.things:
+            fx, fy = thing.x - ox, thing.y - oy
+            b = fx * dx + fy * dy
+            c = fx * fx + fy * fy - thing.radius * thing.radius
+            disc = b * b - c
+            if disc < 0:
+                continue
+            distance = b - math.sqrt(disc)
+            if 0 < distance < best:
+                best, color = distance, thing.color
+        # Walls: the frame is a room, so no ray escapes.
+        for bound, origin, direction in ((0.0, ox, dx),
+                                         (self.width - 1.0, ox, dx),
+                                         (0.0, oy, dy),
+                                         (self.height - 1.0, oy, dy)):
+            if abs(direction) < 1e-9:
+                continue
+            distance = (bound - origin) / direction
+            if 0 < distance < best:
+                best, color = distance, None
+        if best == float("inf"):
+            return None
+        return best, color
 
     # -- drawing helpers -------------------------------------------------
 

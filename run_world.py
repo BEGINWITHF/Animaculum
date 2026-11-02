@@ -1,90 +1,142 @@
 """
-Drive the minimal world with a hand-written policy.
+Drive the minimal world through the bot's own eye.
 
-This is not the bot's action selection yet - it is the harness that proves
-the world, the eye and the actions fit together.  `M2` will replace
-`choose()` with affordance competition and a forward model.
+This is the second step of `M2`: the world's first-person frames go through
+`SensorySystem.see_frame`, every memorised frame is recorded like any other
+sight, and the next action is chosen from what the eye attended to - not from
+the world's object list.  The policy is still hand-written; affordance
+competition and a forward model come next.
 
 Run:
-    python run_world.py --steps 200
+    python run_world.py --steps 120
+    python run_world.py --steps 120 --frame view.png --map map.png
 """
 
 import argparse
-import math
+import os
+import time
 
+import numpy as np
+
+from core.body import Body
+from core.memory_pipeline import MemoryPipeline, visual_salience
+from core.sensory import SensorySystem
 from core.world import World
 
 
-def choose(world, done=()):
-    """Turn toward the nearest thing, move to it, reach.  Returns an action."""
-    seen = [item for item in world.visible() if item["id"] not in done]
-    if not seen:
-        return ("turn", 1.0)
-    nearest = seen[0]
-    if nearest["distance"] <= world.reach_radius + 12.0:
+def centre_fill(frame):
+    """
+    How much of the middle of the view is neither wall nor background.
+
+    A pre-attentive proximity cue: a thing that fills the centre is close.
+    No distance is read from the world, only from the picture.
+    """
+    width = frame.shape[1]
+    strip = frame[:, int(width * 0.40):int(width * 0.60)].astype(int)
+    background = np.array(World.BACKGROUND, dtype=int)
+    wall = np.array(World.WALL, dtype=int)
+    not_background = np.abs(strip - background).sum(axis=2) > 12
+    not_wall = np.abs(strip - wall).sum(axis=2) > 12
+    return float((not_background & not_wall).mean())
+
+
+def steer(frame, attention, step, cooldown=0):
+    """Turn toward the attended column, move while it is small, reach when close."""
+    width = frame.shape[1]
+    if cooldown > 0:
+        return ("turn", 1.0)          # look somewhere else after a reach
+    attention = attention or {}
+    centre = attention.get("center")
+    strength = float(attention.get("strength") or 0.0)
+    if centre is None or strength < 0.20:
+        # Nothing is salient: wander, but do not steer at the (0, 0) that
+        # minMaxLoc returns for a flat wall.
+        return ("move",) if step % 5 else ("turn", 1.0)
+    offset = centre[0] - width / 2.0
+    if abs(offset) > width * 0.15:
+        return ("turn", 1.0 if offset > 0 else -1.0)
+    if centre_fill(frame) > 0.35 or step % 9 == 8:
         return ("reach",)
-    # Turn until the thing is inside one turn step; a finer threshold would
-    # oscillate around it, because `turn` always moves by a whole step.
-    if abs(nearest["angle"]) > world.turn_step + 0.02:
-        return ("turn", 1.0 if nearest["angle"] > 0 else -1.0)
     return ("move",)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--steps", type=int, default=200)
-    parser.add_argument("--x", type=float, default=None)
-    parser.add_argument("--y", type=float, default=None)
-    parser.add_argument("--heading", type=float, default=None)
+    parser.add_argument("--steps", type=int, default=120)
+    parser.add_argument("--data", default=os.path.join("data", "world"))
     parser.add_argument("--frame", default=None,
-                        help="write the final view to a PNG (a test artifact)")
+                        help="write the last first-person view to a PNG")
+    parser.add_argument("--map", default=None,
+                        help="write the last top-down map to a PNG")
+    parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
 
     world = World()
-    if args.x is not None:
-        world.agent["x"] = args.x
-    if args.y is not None:
-        world.agent["y"] = args.y
-    if args.heading is not None:
-        world.agent["heading"] = args.heading
+    senses = SensorySystem(data_dir=args.data)
+    pipeline = MemoryPipeline(data_dir=os.path.join(args.data, "memory"))
+    body = Body()
+    pipeline.body = body
 
     touched = []
-    blocked = 0
-    turns = moves = reaches = 0
+    kept = dropped = 0
+    cooldown = 0
+    actions = {"turn": 0, "move": 0, "reach": 0}
     for step in range(args.steps):
-        action = choose(world, touched)
+        frame = world.render()
+        result = senses.see_frame(frame, source="world")
+        analysis = result.get("analysis") or {}
+        what = analysis.get("what") or []
+        entry = pipeline.record(
+            "seeing", {"what": what},
+            salience=visual_salience(senses.seeing.last_induction,
+                                     senses.seeing.known_objects),
+            attention=senses.seeing.focus_level,
+        )
+        if entry is None:
+            senses.seeing.undo_last()
+            dropped += 1
+        else:
+            kept += 1
+
+        attention = analysis.get("attention")
+        action = steer(frame, attention, step, cooldown)
+        cooldown = max(0, cooldown - 1)
+        actions[action[0]] += 1
         if action[0] == "turn":
-            turns += 1
             world.turn(action[1])
         elif action[0] == "move":
-            moves += 1
-            result = world.move()
-            if result["blocked"] is not None:
-                blocked += 1
+            outcome = world.move()
+            if outcome["blocked"] is not None:
+                action = ("turn", 1.0)
+                actions["move"] -= 1
+                actions["turn"] += 1
+                world.turn(1.0)
         else:
-            reaches += 1
-            result = world.reach()
-            if result["touched"] is not None and \
-                    result["touched"] not in touched:
-                touched.append(result["touched"])
-                print("step %d: touched %d at %.1f"
-                      % (step, result["touched"], result["distance"]))
+            outcome = world.reach()
+            cooldown = 5
+            if outcome["touched"] is not None and \
+                    outcome["touched"] not in touched:
+                touched.append(outcome["touched"])
 
-        if step % 20 == 0:
-            pose = world.state()["agent"]
-            print("step %d: (%.1f, %.1f) heading %.2f  visible %s"
-                  % (step, pose["x"], pose["y"], pose["heading"],
-                     [item["id"] for item in world.visible()]))
-        if len(touched) == len(world.things):
-            break
+        if not args.quiet and step % 10 == 0:
+            centre = (attention or {}).get("center")
+            strength = (attention or {}).get("strength")
+            print("step %3d  centre %-12s  s %.2f  %-6s  things %d  kept %d"
+                  % (step, centre, float(strength or 0.0), action[0],
+                     len(senses.seeing.known_objects), kept))
 
     print("\ntouched %s" % touched)
-    print("turn %d  move %d  reach %d  blocked %d  time %.1f"
-          % (turns, moves, reaches, blocked, world.time))
+    print("actions %s" % actions)
+    print("seen %d  kept %d  dropped %d  categories %d"
+          % (args.steps, kept, dropped, len(senses.seeing.known_objects)))
     if args.frame:
         import cv2
         cv2.imwrite(args.frame, world.render())
-        print("frame: %s" % args.frame)
+        print("view: %s" % args.frame)
+    if args.map:
+        import cv2
+        cv2.imwrite(args.map, world.render_map())
+        print("map: %s" % args.map)
 
 
 if __name__ == "__main__":

@@ -104,6 +104,62 @@ def test_the_render_is_a_frame_and_nothing_else():
     assert len(np.unique(frame.reshape(-1, 3), axis=0)) >= 3
 
 
+def test_the_view_is_first_person_and_turns_with_the_agent():
+    """An eye does not see the map; it sees what is in front of it."""
+    world = World()
+    world.things = [Thing(0, 140.0, 120.0, 12.0, (90, 200, 255))]
+    world.agent.update({"x": 80.0, "y": 120.0, "heading": 0.0})
+
+    ahead = world.render()
+    world.turn(4)                       # about 80 degrees away
+    aside = world.render()
+
+    centre = ahead[world.height // 2, world.width // 2].astype(int)
+    thing = np.array((90, 200, 255))
+    wall = np.array(World.WALL)
+    assert np.abs(centre - thing).sum() < np.abs(centre - wall).sum()
+    assert not np.array_equal(ahead, aside)
+
+
+def test_the_policy_turns_toward_the_attended_column():
+    from run_world import steer
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    frame[:] = World.BACKGROUND
+
+    right = steer(frame, {"center": (250, 120), "strength": 0.4}, 0)
+    left = steer(frame, {"center": (70, 120), "strength": 0.4}, 0)
+
+    assert right == ("turn", 1.0)
+    assert left == ("turn", -1.0)
+
+
+def test_the_policy_moves_when_the_middle_is_empty():
+    from run_world import steer
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    frame[:] = World.BACKGROUND
+
+    assert steer(frame, {"center": (160, 120), "strength": 0.4}, 0) == ("move",)
+
+
+def test_the_policy_reaches_when_the_middle_is_filled():
+    from run_world import centre_fill, steer
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    frame[:] = World.BACKGROUND
+    frame[:, 128:192] = (90, 200, 255)
+
+    assert centre_fill(frame) > 0.35
+    assert steer(frame, {"center": (160, 120), "strength": 0.4}, 0) == ("reach",)
+
+
+def test_the_policy_does_not_steer_at_a_flat_wall():
+    from run_world import steer
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    frame[:] = World.WALL
+
+    action = steer(frame, {"center": (0, 0), "strength": 0.0}, 3)
+    assert action[0] in ("move", "turn")
+
+
 def test_the_same_world_and_actions_give_the_same_state():
     a, b = World(), World()
     for world in (a, b):

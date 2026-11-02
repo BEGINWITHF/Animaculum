@@ -1,0 +1,255 @@
+"""
+Tests for the first habitat (core/habitat.py).
+
+The boundary these protect:
+
+    the brain gets a frame and a PCM buffer, nothing else.
+
+There is deliberately no test that reads `tv_on` from the eye, because that
+would be the thing the eye must not have.  The tests drive the world engine
+directly when they need to press a button, and drive `HabitatEye` only
+through `see`/`hear`/`act`.
+"""
+
+import math
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from core import formants                       # noqa: E402
+from core.habitat import Habitat, HabitatEye, SAMPLE_RATE   # noqa: E402
+
+
+def _near_tv_button(habitat):
+    habitat.agent["x"] = 2.45
+    habitat.agent["y"] = 1.55
+    habitat.agent["heading"] = -math.pi / 2.0
+
+
+def _near_phone_button(habitat):
+    habitat.agent["x"] = 3.55
+    habitat.agent["y"] = 1.55
+    habitat.agent["heading"] = -math.pi / 2.0
+
+
+def test_the_room_renders_a_first_person_frame():
+    habitat = Habitat()
+
+    frame = habitat.render()
+
+    assert frame.shape == (240, 320, 3)
+    assert frame.dtype == np.uint8
+    assert frame.std() > 0.0
+
+
+def test_a_press_changes_the_next_frame_and_the_world_engine_owns_the_flag():
+    """
+    The button is physical: the world toggles a flag, but what the eye gets
+    is a different frame.  `press` may return an id for the world/tests; the
+    eye must not pass that id on.
+    """
+    habitat = Habitat()
+    _near_tv_button(habitat)
+    before = habitat.render().copy()
+
+    pressed = habitat.press()
+
+    assert pressed == 0
+    assert habitat.tv_on is True
+    assert not np.array_equal(before, habitat.render())
+
+    eye = HabitatEye()
+    eye.chooser.choose = lambda *args, **kwargs: "reach"
+    eye.chooser.used = lambda action: None
+    result = eye.act({})
+
+    assert result == "reach"
+    assert not hasattr(eye, "touched")
+
+
+def test_the_phone_button_is_a_second_thing_to_learn():
+    habitat = Habitat()
+    _near_phone_button(habitat)
+
+    assert habitat.press() == 1
+    assert habitat.phone_on is True
+    assert habitat.tv_on is False
+
+
+def test_the_eye_has_no_blocked_or_touched_field():
+    eye = HabitatEye()
+
+    for name in ("blocked", "touched", "collision", "haptic"):
+        assert not hasattr(eye, name)
+
+
+def test_a_movement_is_learned_from_the_frame_not_a_flag():
+    """A blocked move is not reported; the next frame simply does not move."""
+    eye = HabitatEye()
+    eye.habitat.agent.update({"x": 0.36, "y": 2.0, "heading": math.pi})
+    eye.chooser.choose = lambda *args, **kwargs: "move"
+    eye.chooser.used = lambda action: None
+
+    result = eye.act({})
+
+    assert result == "move"
+    assert eye.habitat.agent["x"] >= 0.35
+
+
+def test_the_virtual_microphone_hears_the_television():
+    habitat = Habitat()
+    habitat.tv_on = True
+
+    audio = habitat.audio(1.0)
+
+    assert audio.dtype == np.int16
+    assert audio.size == SAMPLE_RATE
+    assert float(np.abs(audio).mean()) > 100.0
+    loud = int(np.argmax(np.abs(audio)))
+    start = max(0, loud - 1200)
+    segment = audio[start:start + 5000].astype(np.float64)
+    found = formants.estimate(segment, SAMPLE_RATE, count=2)
+    assert len(found) >= 1
+
+
+def test_the_phone_and_the_caregiver_are_in_the_same_air():
+    on = Habitat()
+    on.phone_on = True
+    off = Habitat()
+
+    louder = on.audio(0.5)
+    quieter = off.audio(0.5)
+
+    assert float(np.abs(louder).mean()) > float(np.abs(quieter).mean())
+
+
+def test_the_bot_can_hear_its_own_voice_through_the_room():
+    habitat = Habitat()
+
+    habitat.speak([{"cmd": "say", "f1": 700, "f2": 1200,
+                    "ms": 250, "onset": "stop"}])
+    audio = habitat.audio(0.5)
+
+    assert float(np.abs(audio).mean()) > 100.0
+
+
+def test_a_real_screen_can_replace_the_generated_program():
+    """The Bilibili/local-player seam: pixels and PCM, no title or URL."""
+    habitat = Habitat()
+    habitat.tv_on = True
+    feed = np.zeros((90, 160, 3), dtype=np.uint8)
+    feed[:] = (12, 200, 12)
+    habitat.feed_tv(feed, audio=np.zeros(SAMPLE_RATE, dtype=np.float32))
+    frame = habitat.render()
+
+    assert frame.shape == (240, 320, 3)
+    # The green screen is actually in the television region, not a label.
+    assert int(frame[:, :, 1].max()) >= 150
+
+
+def test_the_room_can_teach_two_different_words():
+    """TV and phone are two referents, so the vocabulary can contrast."""
+    from core.words import Words
+
+    words = Words()
+    television = Habitat()
+    television.tv_on = True
+    phone = Habitat()
+    phone.phone_on = True
+
+    words.observe(television.audio(1.5), SAMPLE_RATE, "tv")
+    words.observe(phone.audio(3.2), SAMPLE_RATE, "phone")
+
+    assert len(words.templates) == 2
+    assert (0, "tv") in words.pairs
+    assert (1, "phone") in words.pairs
+
+
+def test_the_room_can_recognise_the_bot_s_own_voice():
+    """The mouth and the ear are in the same room; self is formant match."""
+    from core.words import Words, profile, units_in
+
+    habitat = Habitat()
+    words = Words()
+    words.expect_self(700, 1200)
+    habitat.speak([{"cmd": "say", "f1": 700, "f2": 1200,
+                    "ms": 250, "onset": "stop"}])
+    audio = habitat.audio(0.5)
+
+    heard_self = False
+    for start, end in units_in(audio, SAMPLE_RATE):
+        vector = profile(audio[start:end], SAMPLE_RATE)
+        if vector is not None and words.is_self(vector):
+            heard_self = True
+    assert heard_self
+
+
+def test_the_room_state_survives_a_round_trip(tmp_path):
+    from core import statefile
+
+    habitat = Habitat()
+    _near_tv_button(habitat)
+    habitat.press()
+    habitat.phone_on = True
+    habitat.agent["heading"] = 1.234
+    path = str(tmp_path / "world_state.json")
+    statefile.save(path, habitat.state())
+
+    restored = Habitat(state=statefile.load(path))
+
+    assert restored.tv_on is True
+    assert restored.phone_on is True
+    assert abs(restored.agent["heading"] - 1.234) < 1e-3
+    assert restored.state()["buttons"] == habitat.state()["buttons"]
+
+
+def test_the_room_feeds_the_same_host_ingest_as_a_device(tmp_path):
+    """
+    The virtual microphone must not be a second pipeline.  A half-second
+    buffer goes through HostIngest exactly like a phone's, so silence, the
+    gate, the word learner and the self-voice check all still apply.
+    """
+    import main as host
+    from core.host_ingest import HostIngest
+    from core.memory_pipeline import MemoryPipeline
+    from core.sensory import SensorySystem
+
+    class QuietBrain:
+        def learn_from(self, *args, **kwargs):
+            return None
+
+    host.senses = SensorySystem(str(tmp_path / "senses"))
+    host.pipeline = MemoryPipeline(
+        data_dir=str(tmp_path / "memory"), policy={"min_salience": 0.0})
+    host.brain = QuietBrain()
+    eye = HabitatEye()
+    eye.habitat.tv_on = True
+    ingest = HostIngest(host.senses, host.pipeline, host.INGEST_LOCK,
+                        learn=host.brain.learn_from)
+
+    host.sense_once(eye, type("NoMic", (), {"available": False})())
+    pcm = eye.hear(0.5)
+    answer = ingest("sound", pcm.tobytes(),
+                    {"device": "room", "sample_rate": SAMPLE_RATE,
+                     "channels": 1})
+
+    assert answer["channel"] == "sound"
+    assert (host.pipeline.total_recorded + host.pipeline.total_dropped) >= 1
+    assert host.senses.hearing.what
+
+
+def test_the_eye_can_see_hear_and_act():
+    eye = HabitatEye()
+
+    frame = eye.see()
+    audio = eye.hear(0.5)
+    action = eye.act({"attention": {"center": (160, 120),
+                                    "strength": 0.4}})
+
+    assert frame.shape == (240, 320, 3)
+    assert audio.size == SAMPLE_RATE // 2
+    assert action in {"turn", "move", "reach", "saccade"}
+    assert eye.steps == 1

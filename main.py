@@ -492,6 +492,18 @@ class Operator:
                 "touched": list(getattr(self.world, "touched", [])),
                 "forward": forward,
             }
+            # The habitat has states the old test range never had.  These are
+            # operator read-outs, not fields the brain reads; the eye still
+            # only sees the frame and the ear only hears PCM.
+            room = getattr(self.world, "state", None)
+            if callable(room):
+                try:
+                    room = room() or {}
+                except Exception:          # noqa: BLE001 - a panel must not crash the bot
+                    room = {}
+                world["tv"] = bool(room.get("tv_on"))
+                world["phone"] = bool(room.get("phone_on"))
+                world["caregiver"] = bool(room.get("caregiver"))
 
         payload = dict(stats)
         payload.update({
@@ -728,7 +740,8 @@ def start_control(operator):
     return server
 
 
-def main(host_only=False, world_mode=False, world_data=None, fresh=False):
+def main(host_only=False, world_mode=False, world_data=None, fresh=False,
+         world_steps=None):
     """
     Main loop - AI experiences world through senses only
     No text input, no text output
@@ -747,6 +760,7 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
     """
     global pipeline, senses, brain
     data_root = "data"
+    world_path = None
     if world_mode and world_data:
         data_root = os.path.abspath(world_data)
         if fresh:
@@ -766,11 +780,19 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
         mic.available = False
         print("Host only: the phone is the sense organ (CAP-1).")
     if world_mode:
-        from core.world import WorldEye
-        camera = WorldEye()
+        pipeline.policy["min_salience"] = min(
+            float(pipeline.policy.get("min_salience", 0.25)), 0.15)
+        # # ASSUMPTION: the virtual room is a quiet room.  A caregiver's word
+        # at two metres is ordinary speech, but the same 0.25 gate that keeps
+        # a real room's noise out can also keep the lesson out; 0.15 is the
+        # same value the author uses when feeding the live ear.
+        from core.habitat import HabitatEye
+        world_path = os.path.join(data_root, "world_state.json")
+        camera = HabitatEye(state=statefile.load(world_path))
         camera.run_name = os.path.basename(data_root)
         mic.available = False
-        print("World: first-person frame in, turn/move/reach out (M2).")
+        print("World: first-person room in, voice/room out (M2 habitat).")
+        print("       TV, buttons, phone, caregiver; audio through the same ear.")
     register_stores(pipeline, senses, brain)
 
     # OPEN-23 (2026-10-30): the body.  Fatigue, boredom and arousal live
@@ -806,6 +828,15 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
     operator.ingest = uplink.ingest if uplink is not None else None
     operator.uplink = uplink
     operator.world = camera if world_mode else None
+    world_ingest = None
+    if world_mode:
+        # The room's microphone is an observation like any other: it goes
+        # through HostIngest, so the same silence floor, gate, word learner
+        # and self-voice check apply.  Nothing is injected as text.
+        world_ingest = (uplink.ingest if uplink is not None else
+                        HostIngest(senses, pipeline, INGEST_LOCK,
+                                   learn=brain.learn_from))
+        operator.ingest = world_ingest
     if uplink is not None:
         # CAP-11 stage 3: the self-hearing window opens when the device takes
         # the command, because that is when playback starts.  It used to open
@@ -820,8 +851,23 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
         last_saved = time.time()
         while not STOP_EVENT.is_set():
             cycle += 1
+            if world_steps is not None and cycle > int(world_steps):
+                break
             
             sense_once(camera, mic)
+
+            # The room's ear.  It is one PCM buffer from the same microphone
+            # model as any device; HostIngest decides what reached the gate.
+            if world_ingest is not None:
+                try:
+                    pcm = camera.hear(0.5)
+                    if pcm is not None and len(pcm):
+                        world_ingest(
+                            "sound", pcm.tobytes(),
+                            {"device": "room", "sample_rate": camera.rate,
+                             "channels": 1})
+                except Exception as exc:      # noqa: BLE001 - sound must not kill the loop
+                    print("\n[world] audio error: %s" % exc)
 
             # CAP-9: does it have anything to say?  One decision per cycle,
             # made here rather than inside the pipeline, because speaking is
@@ -856,9 +902,16 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
                                             "last_induction_at", 0.0)))
             else:
                 calls = [call]
-            if calls and uplink is not None:
-                for command in calls:
-                    uplink.queue_command(command)
+            if calls:
+                if world_mode:
+                    # The mouth is in the room now, not in a phone.  Arm the
+                    # self-hearing window and put the synthesized syllables
+                    # into the same air the microphone samples.
+                    arm_self_voice(senses, calls)
+                    camera.speak(calls)
+                elif uplink is not None:
+                    for command in calls:
+                        uplink.queue_command(command)
                 # CAP-11 stage 3 used to arm the self-hearing window here.
                 # It is armed when the device *takes* the command now: the
                 # phone polls every couple of seconds, so a window opened at
@@ -894,6 +947,8 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
                     senses._save_state(force=True)
                     # The body's clocks travel with the mind's.
                     statefile.save(body_path, body.state())
+                    if world_path is not None:
+                        statefile.save(world_path, camera.state())
                 last_saved = time.time()
 
             # 4. REST - Brief pause between sensing
@@ -930,6 +985,10 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
             senses._save_state(force=True)
             brain._save_state()
             statefile.save(body_path, body.state())
+            if world_mode and world_path is not None:
+                # The room persists too: the same walls and the same button
+                # states when it wakes up, not a new random test range.
+                statefile.save(world_path, camera.state())
 
 if __name__ == "__main__":
     if "--world-list" in sys.argv:
@@ -955,5 +1014,11 @@ if __name__ == "__main__":
             index = sys.argv.index("--world-resume")
             if index + 1 < len(sys.argv):
                 world_data = os.path.join(world_data, sys.argv[index + 1])
+    world_steps = None
+    if "--world-steps" in sys.argv:
+        index = sys.argv.index("--world-steps")
+        if index + 1 < len(sys.argv):
+            world_steps = int(sys.argv[index + 1])
     main(host_only="--host-only" in sys.argv, world_mode=world,
-         world_data=world_data, fresh="--fresh" in sys.argv)
+         world_data=world_data, fresh="--fresh" in sys.argv,
+         world_steps=world_steps)

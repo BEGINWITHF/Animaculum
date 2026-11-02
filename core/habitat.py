@@ -1,0 +1,716 @@
+"""
+A small room the bot can live in - the first piece of `M2` habitat.
+
+Why this exists
+---------------
+The old `core.world` is a test range: three coloured discs in a box, no
+sound, no other creature, and it resets every run.  This module is the next
+step the author asked for (2026-11-02): a persistent first-person room with
+a television, two physical buttons, a phone, and a caregiver.
+
+The boundary is unchanged:
+
+    camera + microphone in, action out.
+
+The brain gets a frame and a PCM buffer.  It never gets `tv_on`, a button
+id, a video title, or a ``blocked``/``touched`` flag.  Those live in the
+world engine, which is the environment, not a sense.  A button press is
+visible because the next frame changes and audible because the room clicks;
+that is the only feedback the bot receives.
+
+What is deliberately absent
+---------------------------
+- no text, labels, menu, or URL reaches the bot;
+- no external model, no pretrained video encoder;
+- no direct video file or subtitle feed into `Words`;
+- no haptic or collision signal.
+
+The television program is a generated stand-in for a video (a red ball on a
+warm background, with a repeated CV word).  A real player can replace
+``_tv_image``/``_tv_loop`` later; the bot still only sees pixels and hears
+PCM.  The phone is the same: a screen texture and a small ambient loop, with
+a seam for a real camera feed.
+"""
+
+import math
+import time
+
+import numpy as np
+
+from core import formants
+from core.forward import FEATURE_DIM, ForwardModel, frame_feature
+from core.policy import ActionChooser
+
+SAMPLE_RATE = 16000
+TV_WORD = (700.0, 1200.0)          # the red ball on the television
+PHONE_WORD = (300.0, 2200.0)       # the outdoor scene on the phone
+
+
+def _wrap(angle):
+    return (float(angle) + math.pi) % (2.0 * math.pi) - math.pi
+
+
+def _vowel(f1, f2, ms, rate=SAMPLE_RATE, burst=True):
+    """
+    One CV syllable: a glottal pulse train through two formant resonators.
+
+    The same source-filter model the panel uses (Fant 1960).  A short noise
+    burst stands in for a stop release, so the syllable has the CV shape the
+    mouth already makes; nothing here is a phoneme label.
+    """
+    count = max(1, int(rate * float(ms) / 1000.0))
+    source = np.zeros(count, dtype=np.float64)
+    period = max(1, int(rate / 120.0))
+    source[::period] = 1.0
+    shaped = formants.resonator(source, rate, float(f1), 90.0)
+    shaped = formants.resonator(shaped, rate, float(f2), 110.0)
+    peak = float(np.max(np.abs(shaped))) if shaped.size else 0.0
+    if peak <= 0:
+        return np.zeros(count, dtype=np.float32)
+    fade = max(1, min(count // 6, int(rate / 100)))
+    envelope = np.ones(count, dtype=np.float64)
+    envelope[:fade] = np.linspace(0.0, 1.0, fade)
+    envelope[-fade:] = np.linspace(1.0, 0.0, fade)
+    body = shaped / peak * 0.55 * envelope
+    if not burst:
+        return body.astype(np.float32)
+    lead = max(1, int(rate * 0.020))
+    out = np.zeros(lead + count, dtype=np.float64)
+    out[lead:] = body
+    # Deterministic release noise; no random state to persist.
+    seed = 20261102
+    for i in range(lead):
+        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+        noise = (seed / 0x7FFFFFFF) * 2.0 - 1.0
+        out[i] = noise * 0.18 * (1.0 - i / float(lead))
+    return out.astype(np.float32)
+
+
+def _tone(hz, ms, rate=SAMPLE_RATE):
+    count = max(1, int(rate * float(ms) / 1000.0))
+    t = np.arange(count, dtype=np.float64) / float(rate)
+    wave = np.sin(2.0 * math.pi * float(hz) * t)
+    fade = max(1, min(count // 8, int(rate / 100)))
+    wave[:fade] *= np.linspace(0.0, 1.0, fade)
+    wave[-fade:] *= np.linspace(1.0, 0.0, fade)
+    return (wave * 0.25).astype(np.float32)
+
+
+def _click(rate=SAMPLE_RATE):
+    count = max(1, int(rate * 0.035))
+    seed = 99173
+    out = np.zeros(count, dtype=np.float32)
+    for i in range(count):
+        seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+        out[i] = ((seed / 0x7FFFFFFF) * 2.0 - 1.0) * (1.0 - i / count) * 0.35
+    return out
+
+
+def _loop(seconds, pieces):
+    """A mono float loop; `pieces` is [(offset_s, samples)]."""
+    count = max(1, int(SAMPLE_RATE * float(seconds)))
+    out = np.zeros(count, dtype=np.float32)
+    for offset, samples in pieces:
+        start = int(SAMPLE_RATE * float(offset)) % count
+        end = min(count, start + len(samples))
+        if end > start:
+            out[start:end] += samples[:end - start]
+    return out
+
+
+class Habitat:
+    """
+    The room, its clock, and what the objects do.
+
+    Coordinates are metres: x to the right, y into the room (the television
+    is on the y=0 wall), heading 0 points along +x.  The methods here are the
+    environment; only `render` and `audio` are read by the eye and ear.
+    """
+
+    WIDTH = 6.0
+    DEPTH = 5.2
+    HEIGHT = 2.8
+    EYE_Z = 1.55
+    FOV = math.radians(74.0)
+
+    FLOOR = (34, 31, 28)
+    CEILING = (22, 22, 24)
+    WALL_X = (76, 74, 70)
+    WALL_Y = (92, 88, 80)
+
+    def __init__(self, width=320, height=240, state=None):
+        self.width = int(width)
+        self.height = int(height)
+        self.agent = {"x": 3.0, "y": 4.05, "heading": -math.pi / 2.0}
+        self.time = 0.0
+
+        # Two physical buttons on a console under the television.
+        self.buttons = [
+            {"id": 0, "name": "tv", "x": 2.45, "y": 0.72, "z": 0.86,
+             "color": (48, 70, 220), "down": 0.0},
+            {"id": 1, "name": "phone", "x": 3.55, "y": 0.72, "z": 0.86,
+             "color": (220, 150, 45), "down": 0.0},
+        ]
+        self.tv_on = False
+        self.phone_on = False
+        self.caregiver = {"x": 4.62, "y": 2.86, "heading": math.pi}
+        self._press_flash = 0.0
+        self._reach_flash = 0.0
+        self._events = []                 # (at_s, float samples) transients
+        self._tv_loop = _loop(3.0, [
+            (0.35, _vowel(*TV_WORD, 260)),
+            (1.65, _vowel(*TV_WORD, 260)),
+        ])
+        self._care_tv_loop = _loop(4.0, [
+            (0.95, _vowel(*TV_WORD, 260)),
+        ])
+        self._care_phone_loop = _loop(4.0, [
+            (2.85, _vowel(*PHONE_WORD, 220)),
+        ])
+        self._phone_loop = self._make_phone_loop()
+        self._noise = np.random.RandomState(424242)
+        # A real player (local file or a network video) can push pixels and
+        # PCM here.  The bot still only sees a screen and hears a room; no
+        # title, URL, or decoder metadata travels with them.
+        self._tv_feed_frame = None
+        self._tv_feed_audio = None
+        self._phone_feed_frame = None
+        self._phone_feed_audio = None
+        if state:
+            self.load(state)
+
+    # -- persistence -----------------------------------------------------
+
+    def state(self):
+        return {
+            "time": round(float(self.time), 3),
+            "agent": {key: round(float(value), 4)
+                      for key, value in self.agent.items()},
+            "tv_on": bool(self.tv_on),
+            "phone_on": bool(self.phone_on),
+            "buttons": [round(float(b["down"]), 3) for b in self.buttons],
+            "caregiver": {"x": round(float(self.caregiver["x"]), 3),
+                          "y": round(float(self.caregiver["y"]), 3)},
+        }
+
+    def load(self, state):
+        if not isinstance(state, dict):
+            return
+        try:
+            agent = state.get("agent") or {}
+            self.agent["x"] = min(max(float(agent.get("x", 3.0)), 0.35),
+                                  self.WIDTH - 0.35)
+            self.agent["y"] = min(max(float(agent.get("y", 4.05)), 0.35),
+                                  self.DEPTH - 0.35)
+            self.agent["heading"] = _wrap(float(agent.get("heading", 0.0)))
+            self.time = max(0.0, float(state.get("time", 0.0)))
+            self.tv_on = bool(state.get("tv_on", False))
+            self.phone_on = bool(state.get("phone_on", False))
+            for index, value in enumerate(state.get("buttons") or []):
+                if index < len(self.buttons):
+                    self.buttons[index]["down"] = max(0.0, float(value))
+            caregiver = state.get("caregiver") or {}
+            self.caregiver["x"] = min(max(float(caregiver.get("x", 4.62)),
+                                          0.35), self.WIDTH - 0.35)
+            self.caregiver["y"] = min(max(float(caregiver.get("y", 2.86)),
+                                          0.35), self.DEPTH - 0.35)
+        except (TypeError, ValueError):
+            pass
+
+    # -- actions ---------------------------------------------------------
+
+    def turn(self, direction=1.0, step=0.32):
+        self.agent["heading"] = _wrap(
+            self.agent["heading"] + float(direction) * float(step))
+        self.time += 0.10
+
+    def move(self, amount=0.34):
+        heading = float(self.agent["heading"])
+        nx = self.agent["x"] + math.cos(heading) * float(amount)
+        ny = self.agent["y"] + math.sin(heading) * float(amount)
+        nx = min(max(nx, 0.35), self.WIDTH - 0.35)
+        ny = min(max(ny, 0.35), self.DEPTH - 0.35)
+        # The console is solid; the agent has to go around it.  Whether it
+        # moved is never returned: the next frame shows it.
+        if not (1.55 < nx < 4.45 and ny < 1.02):
+            self.agent["x"], self.agent["y"] = nx, ny
+        self.time += 0.10
+
+    def press(self):
+        """Try to press the nearest button in front of the agent."""
+        best = None
+        best_d = 1.35
+        for button in self.buttons:
+            dx = button["x"] - self.agent["x"]
+            dy = button["y"] - self.agent["y"]
+            distance = math.hypot(dx, dy)
+            if distance > best_d:
+                continue
+            if abs(_wrap(math.atan2(dy, dx)
+                         - self.agent["heading"])) > 0.95:
+                continue
+            best, best_d = button, distance
+        self._reach_flash = 3.0
+        self.time += 0.10
+        if best is None:
+            return None
+        best["down"] = 3.0
+        self._press_flash = 3.0
+        if best["id"] == 0:
+            self.tv_on = not self.tv_on
+        else:
+            self.phone_on = not self.phone_on
+        self._events.append((self.time, _click()))
+        return best["id"]                 # the *world* may use it; the eye must not
+
+    def reach(self):
+        """A reach that does not find a button still moves the hand."""
+        self._reach_flash = 3.0
+        self.time += 0.10
+
+    def feed_tv(self, frame=None, audio=None):
+        """
+        Replace the generated programme with a real screen and speaker.
+
+        `frame` is RGB uint8, `audio` is mono float -1..1 at SAMPLE_RATE.
+        This is a seam for a local player or a network video; it is not a
+        second sense.  The bot still gets only the rendered screen and the
+        mixed room audio.
+        """
+        if frame is not None:
+            frame = np.asarray(frame, dtype=np.uint8)
+            if frame.ndim == 2:
+                frame = np.repeat(frame[:, :, None], 3, axis=2)
+            if frame.ndim == 3 and frame.shape[2] == 3:
+                self._tv_feed_frame = frame
+        if audio is not None:
+            self._tv_feed_audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+
+    def feed_phone(self, frame=None, audio=None):
+        """The same seam for the phone's screen and its small speaker."""
+        if frame is not None:
+            frame = np.asarray(frame, dtype=np.uint8)
+            if frame.ndim == 2:
+                frame = np.repeat(frame[:, :, None], 3, axis=2)
+            if frame.ndim == 3 and frame.shape[2] == 3:
+                self._phone_feed_frame = frame
+        if audio is not None:
+            self._phone_feed_audio = np.asarray(
+                audio, dtype=np.float32).reshape(-1)
+
+    def tick(self):
+        """Advance the short visual transients once per action, not per look."""
+        self._reach_flash = max(0.0, self._reach_flash - 1.0)
+        self._press_flash = max(0.0, self._press_flash - 1.0)
+        for button in self.buttons:
+            button["down"] = max(0.0, button["down"] - 1.0)
+
+    # -- the eye ---------------------------------------------------------
+
+    def render(self, fovea=True, fovea_center=None):
+        width, height = self.width, self.height
+        frame = np.zeros((height, width, 3), dtype=np.uint8)
+        horizon = height // 2
+        focal = width / (2.0 * math.tan(self.FOV / 2.0))
+        depth = np.full(width, 1.0e9, dtype=np.float64)
+
+        # Floor and ceiling; the wall strip is painted over them per column.
+        for row in range(height):
+            if row < horizon:
+                shade = 0.55 + 0.45 * (row / max(1.0, horizon))
+                frame[row, :] = tuple(int(c * shade) for c in self.CEILING)
+            else:
+                shade = 1.0 - 0.35 * ((row - horizon)
+                                      / max(1.0, height - horizon))
+                frame[row, :] = tuple(int(c * shade) for c in self.FLOOR)
+
+        for column in range(width):
+            angle = (self.agent["heading"] - self.FOV / 2.0
+                     + (column + 0.5) / width * self.FOV)
+            distance, side = self._wall(angle)
+            depth[column] = distance
+            top = horizon - (self.HEIGHT - self.EYE_Z) * focal / distance
+            bottom = horizon + self.EYE_Z * focal / distance
+            base = self.WALL_Y if side == "y" else self.WALL_X
+            shade = max(0.42, min(1.0, 1.15 - distance / 8.0))
+            color = tuple(int(c * shade) for c in base)
+            y0 = max(0, int(round(top)))
+            y1 = min(height, int(round(bottom)))
+            if y1 > y0:
+                frame[y0:y1, column] = color
+                # A darker baseboard makes the floor line visible.
+                board = min(y1, max(y0, int(round(bottom)) - 5))
+                frame[board:y1, column] = tuple(int(c * 0.55) for c in color)
+
+        self._draw_sprites(frame, depth, focal, horizon)
+
+        if fovea:
+            frame = self._foveate(frame, fovea_center)
+        return frame
+
+    def _wall(self, angle):
+        dx, dy = math.cos(angle), math.sin(angle)
+        ox, oy = self.agent["x"], self.agent["y"]
+        best, side = float("inf"), "y"
+        for bound, origin, direction, name in (
+                (0.02, ox, dx, "x"), (self.WIDTH - 0.02, ox, dx, "x"),
+                (0.02, oy, dy, "y"), (self.DEPTH - 0.02, oy, dy, "y")):
+            if abs(direction) < 1e-9:
+                continue
+            distance = (bound - origin) / direction
+            if 0 < distance < best:
+                best, side = distance, name
+        return best, side
+
+    def _sprite(self, image, mask, x, y, base_z, width_m, height_m,
+                distance, frame, depth, focal, horizon):
+        """Paste one billboard, column by column, behind whatever is nearer."""
+        if distance <= 0.05:
+            return
+        delta = _wrap(math.atan2(y - self.agent["y"], x - self.agent["x"])
+                      - self.agent["heading"])
+        if abs(delta) > self.FOV * 0.62:
+            return
+        screen_x = (delta + self.FOV / 2.0) / self.FOV * self.width
+        w_px = max(1, int(round(width_m * focal / distance)))
+        h_px = max(1, int(round(height_m * focal / distance)))
+        bottom = int(round(horizon + (self.EYE_Z - base_z) * focal / distance))
+        left = int(round(screen_x - w_px / 2.0))
+        top = bottom - h_px
+        source_h, source_w = image.shape[:2]
+        x0, x1 = max(0, left), min(self.width, left + w_px)
+        y0, y1 = max(0, top), min(self.height, bottom)
+        if x1 <= x0 or y1 <= y0:
+            return
+        # Resize once; a billboard is a few hundred pixels at most.
+        import cv2
+        resized = cv2.resize(image, (w_px, h_px),
+                             interpolation=cv2.INTER_NEAREST)
+        resized_mask = cv2.resize(mask.astype(np.uint8), (w_px, h_px),
+                                  interpolation=cv2.INTER_NEAREST) > 0
+        local0 = y0 - top
+        local1 = y1 - top
+        for column in range(x0, x1):
+            if distance >= depth[column]:
+                continue
+            sx = min(w_px - 1, max(0, column - left))
+            if local1 <= local0:
+                continue
+            rows = resized_mask[local0:local1, sx]
+            if not rows.any():
+                continue
+            target = frame[y0:y1, column]
+            target[rows] = resized[local0:local1, sx][rows]
+            depth[column] = min(depth[column], distance)
+
+    def _draw_sprites(self, frame, depth, focal, horizon):
+        sprites = []
+        tv = (3.0, 0.10)
+        sprites.append((tv, 2.05, 1.18, 0.92, self._tv_image(),
+                        self._rect_mask(160, 90), "tv"))
+        for button in self.buttons:
+            image, mask = self._button_image(button)
+            sprites.append(((button["x"], button["y"]), 0.34, 0.34,
+                            button["z"], image, mask, "button"))
+        phone = (5.12, 1.95)
+        sprites.append((phone, 0.32, 0.56, 0.98, self._phone_image(),
+                        self._rect_mask(90, 160), "phone"))
+        care = (self.caregiver["x"], self.caregiver["y"])
+        sprites.append((care, 0.66, 1.78, 0.0, *self._caregiver_image(),
+                        "caregiver"))
+        if self._reach_flash > 0:
+            sprites.append(((self.agent["x"], self.agent["y"]), 0.34, 0.36,
+                            1.02, *self._hand_image(), "hand"))
+
+        rated = []
+        for (x, y), width_m, height_m, base_z, image, mask, kind in sprites:
+            distance = math.hypot(x - self.agent["x"], y - self.agent["y"])
+            rated.append((distance, x, y, base_z, width_m, height_m,
+                          image, mask, kind))
+        for row in sorted(rated, key=lambda item: -item[0]):
+            distance, x, y, base_z, width_m, height_m, image, mask, _kind = row
+            self._sprite(image, mask, x, y, base_z, width_m, height_m,
+                         distance, frame, depth, focal, horizon)
+
+    def _tv_image(self):
+        width, height = 160, 90
+        if self._tv_feed_frame is not None:
+            import cv2
+            return cv2.resize(self._tv_feed_frame, (width, height),
+                              interpolation=cv2.INTER_AREA)
+        image = np.zeros((height, width, 3), dtype=np.uint8)
+        if not self.tv_on:
+            image[:] = (10, 10, 14)
+            return image
+        # A warm room, a table, and one red ball: the referent the word
+        # arrives with.  No text and no letters.
+        image[:] = (170, 152, 120)
+        cv2 = __import__("cv2")
+        cv2.rectangle(image, (0, height - 24), (width, height), (82, 61, 44),
+                      -1)
+        phase = self.time * 1.6
+        cx = int(width / 2 + math.sin(phase) * width * 0.22)
+        cy = int(height - 24 - 18 + math.cos(phase * 0.8) * 4)
+        cv2.circle(image, (cx, cy), 17, (38, 52, 215), -1)
+        cv2.circle(image, (cx - 5, cy - 5), 4, (120, 130, 255), -1)
+        return image
+
+    def _phone_image(self):
+        width, height = 90, 160
+        if self._phone_feed_frame is not None:
+            import cv2
+            return cv2.resize(self._phone_feed_frame, (width, height),
+                              interpolation=cv2.INTER_AREA)
+        image = np.zeros((height, width, 3), dtype=np.uint8)
+        if not self.phone_on:
+            image[:] = (12, 12, 16)
+            return image
+        image[:height // 2] = (155, 190, 225)      # sky
+        image[height // 2:] = (72, 120, 62)        # ground
+        cv2 = __import__("cv2")
+        cv2.rectangle(image, (16, 72), (26, 120), (86, 62, 38), -1)
+        cv2.circle(image, (21, 62), 20, (54, 112, 54), -1)
+        return image
+
+    def _caregiver_image(self):
+        width, height = 64, 178
+        image = np.zeros((height, width, 3), dtype=np.uint8)
+        mask = np.zeros((height, width), dtype=np.uint8)
+        cv2 = __import__("cv2")
+        cv2.rectangle(image, (18, 58), (46, 132), (92, 90, 88), -1)
+        cv2.rectangle(image, (18, 58), (46, 132), (92, 90, 88), -1)
+        cv2.circle(image, (32, 34), 22, (176, 166, 156), -1)
+        cv2.circle(image, (32, 34), 22, (176, 166, 156), -1)
+        cv2.circle(image, (24, 30), 3, (30, 30, 30), -1)
+        cv2.circle(image, (40, 30), 3, (30, 30, 30), -1)
+        cv2.ellipse(image, (32, 44), (7, 3), 0, 0, 180, (120, 100, 96), 1)
+        cv2.rectangle(image, (16, 128), (28, 176), (40, 40, 46), -1)
+        cv2.rectangle(image, (36, 128), (48, 176), (40, 40, 46), -1)
+        mask[image.any(axis=2)] = 255
+        return image, mask
+
+    def _button_image(self, button):
+        size = 40
+        image = np.zeros((size, size, 3), dtype=np.uint8)
+        mask = np.zeros((size, size), dtype=np.uint8)
+        cv2 = __import__("cv2")
+        pressed = button["down"] > 0.0
+        radius = 13 if pressed else 16
+        cv2.circle(image, (size // 2, size // 2), radius,
+                   tuple(int(c * (0.6 if pressed else 1.0))
+                         for c in button["color"]), -1)
+        cv2.circle(image, (size // 2, size // 2), radius,
+                   (235, 235, 235), 1)
+        mask[image.any(axis=2)] = 255
+        return image, mask
+
+    def _hand_image(self):
+        width, height = 54, 70
+        image = np.zeros((height, width, 3), dtype=np.uint8)
+        mask = np.zeros((height, width), dtype=np.uint8)
+        cv2 = __import__("cv2")
+        cv2.rectangle(image, (16, 24), (38, 70), (198, 158, 126), -1)
+        cv2.circle(image, (27, 22), 17, (198, 158, 126), -1)
+        cv2.rectangle(image, (14, 10), (20, 28), (198, 158, 126), -1)
+        cv2.rectangle(image, (23, 6), (29, 28), (198, 158, 126), -1)
+        cv2.rectangle(image, (32, 8), (38, 28), (198, 158, 126), -1)
+        mask[image.any(axis=2)] = 255
+        return image, mask
+
+    @staticmethod
+    def _rect_mask(width, height):
+        return np.full((height, width), 255, dtype=np.uint8)
+
+    def _foveate(self, frame, centre=None):
+        import cv2
+        height, width = frame.shape[:2]
+        small = cv2.resize(frame, (max(1, width // 8), max(1, height // 8)),
+                           interpolation=cv2.INTER_AREA)
+        blurred = cv2.resize(small, (width, height),
+                             interpolation=cv2.INTER_LINEAR)
+        if centre is None:
+            centre = (width / 2.0, height / 2.0)
+        yy, xx = np.mgrid[0:height, 0:width]
+        radius = max(1.0, 0.20 * width)
+        distance = np.hypot(xx - float(centre[0]),
+                            yy - float(centre[1])) / radius
+        mask = np.clip(2.0 - distance, 0.0, 1.0)[:, :, None]
+        return (frame * mask + blurred * (1.0 - mask)).astype(np.uint8)
+
+    # -- the ear ---------------------------------------------------------
+
+    def _make_phone_loop(self):
+        """Outdoor ambience plus the word for the view on the phone."""
+        return _loop(5.0, [
+            (0.45, _tone(2100, 70) * 0.45),
+            (0.62, _tone(2500, 55) * 0.35),
+            (2.00, _vowel(*PHONE_WORD, 180)),
+            (3.10, _tone(1900, 80) * 0.40),
+            (4.40, _vowel(*PHONE_WORD, 180)),
+        ])
+
+    def _gain(self, x, y):
+        distance = math.hypot(x - self.agent["x"], y - self.agent["y"])
+        angle = _wrap(math.atan2(y - self.agent["y"],
+                                 x - self.agent["x"])
+                      - self.agent["heading"])
+        front = 0.45 + 0.55 * (0.5 + 0.5 * math.cos(angle))
+        return front / (1.0 + 0.42 * distance)
+
+    def _add_loop(self, target, loop, gain, start):
+        if not len(loop):
+            return
+        count = len(target)
+        index = (start + np.arange(count, dtype=np.int64)) % len(loop)
+        target += loop[index] * float(gain)
+
+    def audio(self, seconds=0.5):
+        """
+        One microphone buffer: room tone, television, caregiver, phone,
+        clicks, and the bot's own voice, mixed at the agent's position.
+
+        Only a waveform crosses.  There is no "tv_is_on" field in the
+        returned value; a listener has to hear the difference.
+        """
+        count = max(1, int(round(float(seconds) * SAMPLE_RATE)))
+        start = int(round(self.time * SAMPLE_RATE))
+        out = np.zeros(count, dtype=np.float32)
+        # A real room is never digitally silent.
+        out += self._noise.normal(0.0, 0.006, count).astype(np.float32)
+
+        if self.tv_on:
+            if self._tv_feed_audio is not None and len(self._tv_feed_audio):
+                self._add_loop(out, self._tv_feed_audio,
+                               0.95 * self._gain(3.0, 0.1), start)
+            else:
+                self._add_loop(out, self._tv_loop, 1.55 * self._gain(3.0, 0.1),
+                               start)
+            self._add_loop(out, self._care_tv_loop,
+                           1.55 * self._gain(self.caregiver["x"],
+                                             self.caregiver["y"]), start)
+        if self.phone_on:
+            if self._phone_feed_audio is not None and len(self._phone_feed_audio):
+                self._add_loop(out, self._phone_feed_audio,
+                               0.80 * self._gain(5.12, 1.95), start)
+            else:
+                self._add_loop(out, self._phone_loop,
+                               1.10 * self._gain(5.12, 1.95), start)
+            self._add_loop(out, self._care_phone_loop,
+                           1.55 * self._gain(self.caregiver["x"],
+                                             self.caregiver["y"]), start)
+
+        begin = self.time
+        end = begin + seconds
+        keep = []
+        for at, samples in self._events:
+            sample_end = at + len(samples) / float(SAMPLE_RATE)
+            if sample_end < begin:
+                continue
+            if at > end:
+                keep.append((at, samples))
+                continue
+            offset = int(round((max(at, begin) - begin) * SAMPLE_RATE))
+            source = int(round((max(at, begin) - at) * SAMPLE_RATE))
+            take = min(count - offset, len(samples) - source)
+            if take > 0:
+                out[offset:offset + take] += samples[source:source + take]
+            if sample_end > end:
+                keep.append((at, samples))
+        self._events = keep
+        self.time = end
+        return (np.clip(out, -1.0, 1.0) * 32767.0).astype("<i2")
+
+    def speak(self, commands):
+        """Put the bot's own voice into the room at its mouth."""
+        at = self.time
+        for command in commands or []:
+            if command.get("cmd") == "say":
+                f1 = float(command.get("f1") or 0.0)
+                f2 = float(command.get("f2") or 0.0)
+                ms = int(command.get("ms") or 250)
+                burst = command.get("onset") == "stop"
+                if f1 > 0 and f2 > 0:
+                    samples = _vowel(f1, f2, ms, burst=burst)
+                    self._events.append((at, samples * 0.9))
+                    at += ms / 1000.0 + (0.04 if burst else 0.0)
+            elif command.get("cmd") == "tone":
+                for note in command.get("notes") or []:
+                    try:
+                        hz, ms = float(note[0]), float(note[1])
+                    except (TypeError, ValueError, IndexError):
+                        continue
+                    if hz > 0:
+                        self._events.append((at, _tone(hz, ms)))
+                    at += max(0.0, ms / 1000.0)
+
+
+class HabitatEye:
+    """
+    The eye, the ear and the hand for `Habitat`, in the shape `main` uses.
+
+    `act` returns the action it took, and nothing else.  There is no
+    ``blocked`` or ``touched`` in this interface: whether a movement worked
+    or a reach found a button is visible in the next frame, not told to the
+    brain.
+    """
+
+    def __init__(self, width=320, height=240, state=None):
+        self.habitat = Habitat(width=width, height=height, state=state)
+        self.available = True
+        self.world = self.habitat
+        self.gaze = [0.0, 0.0]
+        self.frame = self.habitat.render(fovea_center=self._gaze_point())
+        self.forward = ForwardModel(dim=FEATURE_DIM)
+        self.chooser = ActionChooser(width=self.habitat.width)
+        self.body = None
+        self.steps = 0
+        self.started = time.time()
+        self.run_name = None
+        self.rate = SAMPLE_RATE
+
+    def _gaze_point(self):
+        return (self.habitat.width / 2.0 + self.gaze[0],
+                self.habitat.height / 2.0 + self.gaze[1])
+
+    def saccade(self, dx, dy):
+        limit_x = self.habitat.width * 0.25
+        limit_y = self.habitat.height * 0.25
+        self.gaze[0] = max(-limit_x, min(limit_x, self.gaze[0] + float(dx)))
+        self.gaze[1] = max(-limit_y, min(limit_y, self.gaze[1] + float(dy)))
+        return tuple(round(value, 1) for value in self.gaze)
+
+    def see(self):
+        return self.frame
+
+    def hear(self, seconds=0.5):
+        return self.habitat.audio(seconds)
+
+    def speak(self, commands):
+        self.habitat.speak(commands)
+
+    def act(self, analysis=None):
+        attention = (analysis or {}).get("attention")
+        before = frame_feature(self.frame)
+        action = self.chooser.choose(self.frame, attention, self.forward)
+        if action == "turn":
+            self.habitat.turn(self.chooser.side)
+        elif action == "saccade":
+            self.saccade(*self.chooser.saccade)
+        elif action == "move":
+            self.habitat.move()
+        elif action == "reach":
+            self.habitat.press()
+        else:                                  # keep the vocabulary closed
+            self.habitat.reach()
+        self.chooser.used(action)
+        self.habitat.tick()
+        self.frame = self.habitat.render(fovea_center=self._gaze_point())
+        error = self.forward.observe(
+            before, action, frame_feature(self.frame))
+        if self.body is not None:
+            self.body.action_surprise(error)
+        self.steps += 1
+        return action
+
+    def state(self):
+        return self.habitat.state()

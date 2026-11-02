@@ -1,0 +1,112 @@
+"""
+Run the habitat without the HTTP host: a fast way to watch the room learn.
+
+    python run_habitat.py --steps 120
+    python run_habitat.py --steps 120 --frame room.png
+    python run_habitat.py --steps 120 --data data/habitat --fresh
+
+The loop is the same shape as `main.py --world`: one frame through
+`SensorySystem`, one half second of the room's microphone through
+`HostIngest`, then one action.  The brain never reads a button id or a
+TV flag; those stay in `core.habitat`.
+"""
+
+import argparse
+import os
+import threading
+import time
+
+from core import statefile
+from core.body import Body
+from core.habitat import HabitatEye
+from core.host_ingest import HostIngest
+from core.memory_pipeline import MemoryPipeline, visual_salience
+from core.sensory import SensorySystem
+from core.voice import Voice
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--steps", type=int, default=120)
+    parser.add_argument("--data", default=os.path.join("data", "habitat"))
+    parser.add_argument("--fresh", action="store_true")
+    parser.add_argument("--frame", default=None,
+                        help="write the last first-person view to a PNG")
+    parser.add_argument("--quiet", action="store_true")
+    args = parser.parse_args()
+
+    data = args.data
+    if args.fresh:
+        data = os.path.join(data, time.strftime("run-%Y%m%d-%H%M%S"))
+    os.makedirs(data, exist_ok=True)
+    world_path = os.path.join(data, "world_state.json")
+    eye = HabitatEye(state=statefile.load(world_path))
+    eye.run_name = os.path.basename(data)
+
+    senses = SensorySystem(os.path.join(data, "senses"))
+    pipeline = MemoryPipeline(data_dir=os.path.join(data, "memory"),
+                              policy={"min_salience": 0.15})
+    body = Body()
+    body.load(statefile.load(os.path.join(data, "body_state.json")))
+    pipeline.body = body
+    eye.body = body
+    ingest = HostIngest(senses, pipeline, threading.RLock(),
+                        learn=lambda *a, **k: None)
+    voice = Voice()
+    said = 0
+
+    for step in range(args.steps):
+        result = senses.see_frame(eye.see(), source="world")
+        analysis = result.get("analysis") or {}
+        what = analysis.get("what") or []
+        entry = pipeline.record(
+            "seeing", {"what": what},
+            salience=visual_salience(senses.seeing.last_induction,
+                                     senses.seeing.known_objects),
+        )
+        if entry is None:
+            senses.seeing.undo_last()
+
+        answer = ingest("sound", eye.hear(0.5).tobytes(),
+                        {"device": "room", "sample_rate": eye.rate,
+                         "channels": 1})
+
+        action = eye.act(analysis)
+
+        scene = "|".join(sorted(set(str(key) for key in
+                                     (senses.seeing.last_induction or []))))
+        calls = ([] if pipeline.asleep else
+                 voice.name(senses.words, scene, time.time(), body,
+                            scene_at=getattr(senses.seeing,
+                                             "last_induction_at", 0.0)))
+        if calls:
+            for command in calls:
+                if command.get("cmd") == "say" and command.get("f1"):
+                    senses.words.expect_self(command["f1"], command["f2"],
+                                             time.time(), window=5.0)
+            eye.speak(calls)
+            said += 1
+
+        if not args.quiet and (step % 10 == 0 or calls):
+            print("step %3d  %-7s  tv %-3s phone %-3s  units %d  %s"
+                  % (step, action,
+                     "on" if eye.habitat.tv_on else "off",
+                     "on" if eye.habitat.phone_on else "off",
+                     len(senses.words.templates),
+                     ("SAY %s" % calls[0].get("f1")) if calls else ""))
+
+    statefile.save(world_path, eye.state())
+    statefile.save(os.path.join(data, "body_state.json"), body.state())
+    senses._save_state(force=True)
+    print("\n%s" % eye.state())
+    print("actions %d  said %d  units %d  pairs %d  heard %s"
+          % (args.steps, said, len(senses.words.templates),
+             len(senses.words.pairs), answer.get("recorded")))
+    if args.frame:
+        import cv2
+        cv2.imwrite(args.frame, cv2.cvtColor(eye.see(), cv2.COLOR_RGB2BGR))
+        print("view: %s" % args.frame)
+
+
+if __name__ == "__main__":
+    main()

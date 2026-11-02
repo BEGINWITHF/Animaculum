@@ -856,6 +856,8 @@ const I18N = {
     "mic.self": "这是自己的声音，不算外界",
     "mic.hint": "面板的麦克风接进同一只耳朵：底噪也照样被听见，是否留下由记忆闸门决定，每秒一段。",
     "world": "世界", "world.steps": "步", "world.touched": "够到",
+    "world.tv": "电视", "world.phone": "手机", "world.caregiver": "照护者",
+    "world.on": "开", "world.off": "关",
     "world.hint": "世界模式的实时操作者视图。只是看：从不写进记忆，也不会被当成感官读回。",
     "tip.card.world": "这是 --world 模式的实时画面，给操作者确认它在做什么；它不是记忆，也不是感官输入。",
     "voice.loop.start": "开始语音闭环", "voice.loop.stop": "停止语音闭环",
@@ -983,6 +985,8 @@ const I18N = {
     "mic.self": "my own voice, not the room",
     "mic.hint": "The panel's microphone feeds the same ear as the phone: room tone is heard like everything else, and the memory gate decides what is kept. One second of sound per request.",
     "world": "world", "world.steps": "steps", "world.touched": "touched",
+    "world.tv": "TV", "world.phone": "phone", "world.caregiver": "caregiver",
+    "world.on": "on", "world.off": "off",
     "world.hint": "Live operator view of the world mode. Looking only: never written to memory, never read back as a sense.",
     "tip.card.world": "The live --world view, so the operator can see what it is doing; it is not a memory and not a sensory input.",
     "voice.loop.start": "Start voice loop", "voice.loop.stop": "Stop voice loop",
@@ -1450,9 +1454,17 @@ function fill(j) {
     const fwd = Object.keys(world.forward || {}).map(
       key => key + " " + (world.forward[key] == null
         ? "—" : Number(world.forward[key]).toFixed(3))).join(" · ");
+    const room = [];
+    if (world.tv !== undefined) {
+      room.push(t("world.tv") + " " + (world.tv ? t("world.on") : t("world.off")));
+    }
+    if (world.phone !== undefined) {
+      room.push(t("world.phone") + " " + (world.phone ? t("world.on") : t("world.off")));
+    }
     $("worldNote").textContent =
       (world.run || "world") + " · " + hum(world.age_s ?? 0) + " · " +
       (world.steps ?? 0) + " " + t("world.steps") + " · " +
+      (room.length ? room.join(" · ") + " · " : "") +
       t("world.touched") + " " + ((world.touched || []).length) +
       (fwd ? " · " + fwd : "");
     refreshWorld();

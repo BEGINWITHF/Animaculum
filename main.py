@@ -813,8 +813,13 @@ def main(host_only=False):
                 # in front of it.  Said only when the association is strong
                 # and it has not just said it.  A name is a short phrase
                 # (2026-11-02): say, gap, say.
+                #
+                # A sleeping creature does not name things (2026-11-02): the
+                # guard in consider() only covers the prosodic calls, so the
+                # name branch used to talk in its sleep.
                 scene = "|".join(sorted(set(senses.seeing.last_induction or [])))
-                calls = voice.name(senses.words, scene, time.time(), body)
+                calls = ([] if pipeline.asleep else
+                         voice.name(senses.words, scene, time.time(), body))
             else:
                 calls = [call]
             if calls and uplink is not None:

@@ -233,10 +233,14 @@ class Voice:
             units = [int(unit) for unit in bound]
         else:
             units = self._choose_units(ranked)
-            bind = getattr(words, "bind_phrase", None)
-            if bind is not None:
-                bind(scene, units)
         units = units[:max(1, int(P.VOICE_SYLLABLES_MAX))]
+        # Count every use, reused or not: a form becomes a habit on its
+        # second saying, and the first version of this only counted the
+        # first (found 2026-11-02 in a feeding session: forms stayed at 0
+        # while the bot named scenes fourteen times).
+        bind = getattr(words, "bind_phrase", None)
+        if bind is not None:
+            bind(scene, units)
 
         # A phrase is one utterance for the repeat rule, not one per syllable.
         slot = "name:" + "-".join(str(unit) for unit in units)
@@ -260,6 +264,10 @@ class Voice:
             "why": "the sound that keeps arriving with this",
             "notes": [partials for _unit, partials in rendered],
             "units": [unit for unit, _partials in rendered],
+            # The referent this form is bound to, for the diary: without it
+            # there is no way to tell "the scene never recurred" from "the
+            # binding is broken" (2026-11-02).
+            "scene": scene,
             "lift": ranked[0][0],
             "fatigue": round(body.fatigue(now), 3) if body else 0.0,
             "boredom": round(body.boredom(now), 3) if body else 0.0,

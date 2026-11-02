@@ -208,6 +208,36 @@ def test_the_burst_frequency_stays_inside_the_spectrum():
     assert stop_burst_hz(None) == 1500
 
 
+class BoundWords(RankedWords):
+    """A ranking plus the scene -> form binding Voice.name keeps."""
+
+    def __init__(self, rows):
+        super().__init__(rows)
+        self.bound = {}
+        self.binds = []
+
+    def phrase_for(self, scene, minimum=1):
+        return self.bound.get(scene)
+
+    def bind_phrase(self, scene, units, count=1):
+        self.binds.append((scene, list(units)))
+        self.bound[scene] = list(units)
+
+
+def test_reusing_a_bound_form_counts_it_again():
+    """
+    2026-11-02: the first version counted only the first use, so a form that
+    was reused every time never reached two and 'word forms' stayed at zero
+    through a whole feeding session.
+    """
+    words = BoundWords([(6.0, 0, 10), (1.0, 1, 5)])
+    voice = Voice()
+    voice.name(words, "cup", 100.0)
+    voice.name(words, "cup", 1000.0)
+
+    assert words.binds == [("cup", [0, 0]), ("cup", [0, 0])]
+
+
 def test_a_weak_association_says_nothing():
     assert Voice().name(RankedWords([(1.2, 0, 4)]), "cup", 100.0) == []
 

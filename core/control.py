@@ -522,6 +522,8 @@ body.awake .ico-trace {
           <th data-i18n="learn.pairs">word links</th><td id="wordPairs">—</td></tr>
       <tr><th data-i18n="learn.auditions">auditions</th><td id="auditions">—</td>
           <th data-i18n="learn.feedback">self-feedback</th><td id="feedback">—</td></tr>
+      <tr><th data-i18n="learn.imitation">imitation attempts / close</th><td id="imitation">—</td>
+          <th data-i18n="learn.imitationErr">last imitation error</th><td id="imitationErr">—</td></tr>
       <tr><th data-i18n="learn.forms">word forms</th>
           <td id="wordForms" colspan="3">—</td></tr>
       <tr><th data-i18n="learn.key">key</th><td id="keyV">—</td>
@@ -801,6 +803,7 @@ const I18N = {
     "learn.sounds": "声音类别", "learn.uplink": "上行 收到 / 拒绝",
     "learn.words": "词单元", "learn.pairs": "词配对",
     "learn.auditions": "试听次数", "learn.feedback": "自听回灌",
+    "learn.imitation": "模仿尝试 / 接近", "learn.imitationErr": "上次模仿误差",
     "learn.forms": "词形（已固定的场景→音节串）",
     "token.cleaned": "令牌里有非 ASCII 字符，已去掉；请重新粘贴纯十六进制令牌",
     "learn.key": "调性", "learn.streams": "本次声流",
@@ -930,6 +933,8 @@ const I18N = {
     "learn.uplink": "uplink received / rejected",
     "learn.words": "word units", "learn.pairs": "word links",
     "learn.auditions": "auditions", "learn.feedback": "self-feedback",
+    "learn.imitation": "imitation attempts / close",
+    "learn.imitationErr": "last imitation error",
     "learn.forms": "word forms (settled scene -> syllables)",
     "token.cleaned": "the token held non-ASCII characters; they were removed - paste the plain hex token again",
     "learn.key": "key", "learn.streams": "streams, this act",
@@ -1306,6 +1311,11 @@ function fill(j) {
   $("wordPairs").textContent = j.words?.associations ?? "—";
   $("auditions").textContent = j.words?.auditions ?? "—";
   $("feedback").textContent = j.words?.feedback ?? "—";
+  const imitation = j.words?.imitation || {};
+  $("imitation").textContent = imitation.attempts == null
+    ? "—" : imitation.attempts + " / " + (imitation.successes ?? 0);
+  $("imitationErr").textContent = imitation.last?.error == null
+    ? "—" : Number(imitation.last.error).toFixed(3);
   $("wordForms").textContent = j.words?.phrases ?? "—";
   const hearing = j.senses?.hearing || {};
   $("keyV").textContent = (hearing.mode && hearing.key)

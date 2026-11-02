@@ -121,11 +121,19 @@ def test_the_view_is_first_person_and_turns_with_the_agent():
     assert not np.array_equal(ahead, aside)
 
 
+def paint(frame, x, y, colour=(90, 200, 255)):
+    """A coloured patch, so the policy sees a thing rather than a wall edge."""
+    frame[max(0, y - 4):y + 5, max(0, x - 4):x + 5] = colour
+    return frame
+
+
 def test_the_policy_turns_toward_the_attended_column():
     from core.policy import ActionChooser
     chooser = ActionChooser(width=320)
     frame = np.zeros((240, 320, 3), dtype=np.uint8)
     frame[:] = World.BACKGROUND
+    paint(frame, 250, 120)
+    paint(frame, 70, 120)
 
     right = chooser.choose(frame, {"center": (250, 120), "strength": 0.4})
     right_side = chooser.side
@@ -142,11 +150,27 @@ def test_a_small_miss_is_a_saccade_not_a_turn():
     chooser = ActionChooser(width=320)
     frame = np.zeros((240, 320, 3), dtype=np.uint8)
     frame[:] = World.BACKGROUND
+    paint(frame, 200, 120)
 
     action = chooser.choose(frame, {"center": (200, 120), "strength": 0.4})
 
     assert action == "saccade"
     assert chooser.saccade == (40.0, 0.0)
+
+
+def test_a_turn_is_followed_by_movement():
+    """One turn, then move; turning in place was the old oscillation."""
+    from core.policy import ActionChooser
+    chooser = ActionChooser(width=320)
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    frame[:] = World.BACKGROUND
+    paint(frame, 250, 120)
+    attention = {"center": (250, 120), "strength": 0.4}
+
+    assert chooser.choose(frame, attention) == "turn"
+    chooser.used("turn")
+
+    assert chooser.choose(frame, attention) == "move"
 
 
 def test_a_saccade_does_not_go_straight_back():
@@ -155,6 +179,7 @@ def test_a_saccade_does_not_go_straight_back():
     chooser = ActionChooser(width=320)
     frame = np.zeros((240, 320, 3), dtype=np.uint8)
     frame[:] = World.BACKGROUND
+    paint(frame, 200, 120)
     attention = {"center": (200, 120), "strength": 0.4}
 
     assert chooser.choose(frame, attention) == "saccade"
@@ -166,6 +191,7 @@ def test_a_saccade_does_not_go_straight_back():
 def test_a_saccade_moves_the_fovea_and_the_view():
     from core.world import WorldEye
     eye = WorldEye()
+    paint(eye.frame, 200, 120)
     before = eye.see().copy()
 
     eye.act({"attention": {"center": (200, 120), "strength": 0.4}})
@@ -267,6 +293,18 @@ def test_world_runs_are_listed(tmp_path):
 
     assert [run["name"] for run in runs] == ["run-a"]
     assert runs[0]["age_s"] >= 0.0
+
+
+def test_a_grey_edge_is_not_a_thing():
+    """Strong salience on a grey wall edge must not offer a reach."""
+    from core.policy import ActionChooser
+    chooser = ActionChooser(width=320)
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    frame[:] = World.WALL
+
+    action = chooser.choose(frame, {"center": (160, 120), "strength": 0.5})
+
+    assert action in ("move", "turn")
 
 
 def test_the_same_world_and_actions_give_the_same_state():

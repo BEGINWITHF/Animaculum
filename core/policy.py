@@ -33,6 +33,7 @@ class ActionChooser:
         self.saccade = (0.0, 0.0)
         self.saccade_cooldown = 0
         self.last_saccade_side = 0
+        self.turn_cooldown = 0
         self.satiation = 0.0
         self.satiation_step = float(satiation)
         self.recovery = float(recovery)
@@ -40,21 +41,36 @@ class ActionChooser:
 
     # -- the voices ------------------------------------------------------
 
+    @staticmethod
+    def colour_at(frame, centre):
+        """How coloured a small patch at the attended point is, 0..1."""
+        if centre is None:
+            return 0.0
+        x, y = int(centre[0]), int(centre[1])
+        patch = frame[max(0, y - 4):y + 5,
+                      max(0, x - 4):x + 5].astype(float)
+        if not patch.size:
+            return 0.0
+        span = patch.max(axis=2) - patch.min(axis=2)
+        return float(span.mean()) / 255.0
+
     def affordances(self, frame, attention):
         """How strongly each action is offered by the current view."""
         attention = attention or {}
         strength = float(attention.get("strength") or 0.0)
         centre = attention.get("center")
         fill = float(frame_feature(frame)[-1])
+        colour = self.colour_at(frame, centre)
 
         offset = 0.0
         if centre is not None and self.width:
             offset = (centre[0] - self.width / 2.0) / float(self.width)
         side = 1 if offset > 0 else -1
 
-        if strength < 0.30:
+        if strength < 0.30 or colour < 0.10:
             # A flat wall still has an edge that minMaxLoc calls a peak; do
-            # not steer at it, just move through the room.
+            # not steer at it, just move through the room.  Colour is the
+            # pre-attentive cue that tells a thing from a wall edge here.
             return {"turn": 0.20, "move": 0.60, "reach": 0.0,
                     "saccade": 0.0, "turn_side": side}
 
@@ -92,7 +108,15 @@ class ActionChooser:
         self.steps += 1
         if self.saccade_cooldown > 0:
             self.saccade_cooldown -= 1
+        if self.turn_cooldown > 0:
+            self.turn_cooldown -= 1
         scores = self.affordances(frame, attention)
+        if self.turn_cooldown > 0:
+            # One turn should be enough to bring the target in; turning again
+            # without moving first is how the old policy oscillated between
+            # two things at the edge of the view (2026-11-02).
+            scores["turn"] *= 0.25
+            scores["move"] += 0.20
         if self.saccade_cooldown > 0:
             # Inhibition of return: do not go straight back to where the eye
             # just was (Klein 2000; Posner & Cohen 1984).
@@ -130,3 +154,5 @@ class ActionChooser:
             self.saccade_cooldown = 3
             self.last_saccade_side = (1 if self.saccade[0] > 0 else -1
                                       if self.saccade[0] < 0 else 0)
+        if action == "turn":
+            self.turn_cooldown = 2

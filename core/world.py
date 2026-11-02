@@ -142,7 +142,7 @@ class World:
         out.sort(key=lambda item: item["distance"])
         return out
 
-    def render(self, fovea=True):
+    def render(self, fovea=True, fovea_center=None):
         """
         What the agent sees: a first-person view, not a map.
 
@@ -174,10 +174,10 @@ class World:
             bottom = min(self.height, horizon + height // 2)
             frame[top:bottom, column] = color
         if fovea:
-            frame = self._foveate(frame)
+            frame = self._foveate(frame, fovea_center)
         return frame
 
-    def _foveate(self, frame):
+    def _foveate(self, frame, centre=None):
         """Blur the periphery, leave the centre of gaze sharp."""
         import cv2
 
@@ -188,9 +188,12 @@ class World:
             interpolation=cv2.INTER_AREA)
         blurred = cv2.resize(small, (width, height),
                              interpolation=cv2.INTER_LINEAR)
+        if centre is None:
+            centre = (width / 2.0, height / 2.0)
         yy, xx = np.mgrid[0:height, 0:width]
         radius = max(1.0, self.fovea_radius * width)
-        distance = np.hypot(xx - width / 2.0, yy - height / 2.0) / radius
+        distance = np.hypot(xx - float(centre[0]),
+                            yy - float(centre[1])) / radius
         mask = np.clip(2.0 - distance, 0.0, 1.0)[:, :, None]
         return (frame * mask + blurred * (1.0 - mask)).astype(np.uint8)
 
@@ -282,7 +285,10 @@ class WorldEye:
     def __init__(self):
         self.world = World()
         self.available = True
-        self.frame = self.world.render()
+        # Gaze offset from the screen centre, in pixels.  A saccade moves the
+        # fovea within the view; turning moves the whole head (2026-11-02).
+        self.gaze = [0.0, 0.0]
+        self.frame = self.world.render(fovea_center=self._gaze_point())
         self.forward = ForwardModel(dim=FEATURE_DIM)
         self.chooser = ActionChooser(width=self.world.width)
         self.body = None          # set by the host in --world mode
@@ -290,6 +296,18 @@ class WorldEye:
         self.steps = 0
         self.started = time.time()
         self.run_name = None      # set by the host from --world-data
+
+    def _gaze_point(self):
+        return (self.world.width / 2.0 + self.gaze[0],
+                self.world.height / 2.0 + self.gaze[1])
+
+    def saccade(self, dx, dy):
+        """Move the fovea within the view, without turning the body."""
+        limit_x = self.world.width * 0.25
+        limit_y = self.world.height * 0.25
+        self.gaze[0] = max(-limit_x, min(limit_x, self.gaze[0] + float(dx)))
+        self.gaze[1] = max(-limit_y, min(limit_y, self.gaze[1] + float(dy)))
+        return tuple(round(value, 1) for value in self.gaze)
 
     def see(self):
         """The frame the eye would get now."""
@@ -302,6 +320,8 @@ class WorldEye:
         action = self.chooser.choose(self.frame, attention, self.forward)
         if action == "turn":
             self.world.turn(self.chooser.side)
+        elif action == "saccade":
+            self.saccade(*self.chooser.saccade)
         elif action == "move":
             outcome = self.world.move()
             if outcome["blocked"] is not None:
@@ -313,7 +333,7 @@ class WorldEye:
                     outcome["touched"] not in self.touched:
                 self.touched.append(outcome["touched"])
         self.chooser.used(action)
-        self.frame = self.world.render()
+        self.frame = self.world.render(fovea_center=self._gaze_point())
         error = self.forward.observe(
             before, action, frame_feature(self.frame))
         if self.body is not None:

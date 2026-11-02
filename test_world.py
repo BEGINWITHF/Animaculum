@@ -136,6 +136,30 @@ def test_the_policy_turns_toward_the_attended_column():
     assert (left, left_side) == ("turn", -1)
 
 
+def test_a_small_miss_is_a_saccade_not_a_turn():
+    """The fovea can move within the view before the head turns."""
+    from core.policy import ActionChooser
+    chooser = ActionChooser(width=320)
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    frame[:] = World.BACKGROUND
+
+    action = chooser.choose(frame, {"center": (200, 120), "strength": 0.4})
+
+    assert action == "saccade"
+    assert chooser.saccade == (40.0, 0.0)
+
+
+def test_a_saccade_moves_the_fovea_and_the_view():
+    from core.world import WorldEye
+    eye = WorldEye()
+    before = eye.see().copy()
+
+    eye.act({"attention": {"center": (200, 120), "strength": 0.4}})
+
+    assert eye.gaze[0] > 0
+    assert not np.array_equal(before, eye.see())
+
+
 def test_the_policy_moves_when_the_middle_is_empty():
     from core.policy import ActionChooser
     chooser = ActionChooser(width=320)

@@ -29,6 +29,8 @@ class ActionChooser:
                  curiosity=0.20):
         self.width = int(width)
         self.steps = 0
+        self.side = 1
+        self.saccade = (0.0, 0.0)
         self.satiation = 0.0
         self.satiation_step = float(satiation)
         self.recovery = float(recovery)
@@ -52,17 +54,22 @@ class ActionChooser:
             # A flat wall still has an edge that minMaxLoc calls a peak; do
             # not steer at it, just move through the room.
             return {"turn": 0.20, "move": 0.60, "reach": 0.0,
-                    "turn_side": side}
+                    "saccade": 0.0, "turn_side": side}
 
         scores = {
             "turn": 0.25 + 0.75 * min(1.0, abs(offset) * 2.0),
             "move": 0.10,
             "reach": 0.0,
+            "saccade": 0.0,
             "turn_side": side,
         }
-        if abs(offset) < 0.18:
+        if abs(offset) < 0.08:
             scores["move"] = 0.35 + 0.45 * (1.0 - fill)
         scores["reach"] = 0.15 + 1.40 * fill
+        if 0.04 < abs(offset) < 0.28:
+            # A small miss is an eye movement, not a head turn: the fovea
+            # can move within the view (Martinez-Conde et al. 2004).
+            scores["saccade"] = 0.35 + 1.20 * min(1.0, abs(offset) * 3.0)
         return scores
 
     def progress(self, forward, action):
@@ -92,7 +99,15 @@ class ActionChooser:
                                                                  action)
         scores["reach"] -= self.satiation
         self.side = int(scores["turn_side"])
-        action = max(("turn", "move", "reach"), key=lambda name: scores[name])
+        centre = attention.get("center")
+        if centre is not None:
+            frame_h = frame.shape[0]
+            self.saccade = (centre[0] - frame.shape[1] / 2.0,
+                            centre[1] - frame_h / 2.0)
+        else:
+            self.saccade = (0.0, 0.0)
+        action = max(("turn", "move", "reach", "saccade"),
+                     key=lambda name: scores[name])
         return action
 
     def used(self, action):

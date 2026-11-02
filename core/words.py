@@ -729,6 +729,34 @@ class Words:
         total = forward + backward
         return 0.5 if total <= 0 else forward / float(total)
 
+    def best_pair(self, scenes):
+        """
+        Which two of the things in front of it can be named together.
+
+        Only scenes that already have a form qualify; between the possible
+        pairs, the direction with the stronger usage order wins.  None when
+        fewer than two qualify.  This is what lets two-word speech fire when
+        the first two induction keys are not the ones with forms.
+        """
+        keys = []
+        for scene in scenes or []:
+            key = str(scene)
+            if key not in keys and self.phrase_for(key, minimum=1):
+                keys.append(key)
+        if len(keys) < 2:
+            return None
+        best = None
+        for index, first in enumerate(keys):
+            for second in keys[index + 1:]:
+                forward = self.order_score(first, second)
+                backward = self.order_score(second, first)
+                if backward > forward:
+                    first, second = second, first
+                    forward = backward
+                if best is None or forward > best[0]:
+                    best = (forward, first, second)
+        return None if best is None else (best[1], best[2])
+
     def compose(self, first, second, minimum=1):
         """
         The units of two word forms, with the boundary between them.

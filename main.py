@@ -917,12 +917,14 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
                              (senses.seeing.last_induction or [])]
                 scene = "|".join(sorted(set(induction)))
                 calls = []
-                if not pipeline.asleep and len(induction) >= 2:
+                if not pipeline.asleep:
                     # Two things in front of it, and both have forms: say
                     # them as two words (M4 production).
-                    calls = voice.speak_pair(
-                        senses.words, induction[0], induction[1],
-                        time.time(), body)
+                    pair = senses.words.best_pair(induction)
+                    if pair:
+                        calls = voice.speak_pair(
+                            senses.words, pair[0], pair[1],
+                            time.time(), body)
                 if not calls:
                     calls = ([] if pipeline.asleep else
                              voice.name(senses.words, scene, time.time(),

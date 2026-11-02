@@ -541,6 +541,18 @@ def test_order_survives_a_restart():
     assert other.order[("red", "cup")] == 3
 
 
+def test_best_pair_prefers_a_formed_pair_and_its_order():
+    words = Words()
+    words.bind_phrase("cup", [1])
+    words.bind_phrase("red", [0])
+
+    assert words.best_pair(["cup", "red"]) == ("cup", "red")
+    assert words.best_pair(["cup"]) is None
+
+    words.learn_order("red", "cup")
+    assert words.best_pair(["cup", "red"]) == ("red", "cup")
+
+
 def test_two_forms_compose_with_a_boundary():
     words = Words()
     words.bind_phrase("red", [0])

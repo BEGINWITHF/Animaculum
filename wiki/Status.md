@@ -71,6 +71,13 @@ running for real, long enough for the data to mean anything.
   it is. The panel sends a whole phrase as one sound, so the host can recognise
   two or three syllables rather than one. It is recognition, not understanding
   of a referent yet, and it does not steer any action.
+- **Reference with a disambiguation bias** (`OPEN-42`) - a heard sequence that
+  does not match a known form is treated as a new word, and an unnamed scene
+  is preferred over a named one (`Markman & Wachtel 1988`; graded, not a
+  switch: `Frank et al. 2009`, `Lewis et al. 2020`). The two numbers are
+  assumptions until the bot's own decisions can fit them. Active gaze is
+  deliberately deferred: infant gaze is action-coupled (`Franchak et al.
+  2011`), so it belongs with the effector work, not before it.
 - **Event segmentation** by a 30-second window plus a content shock
   (`OPEN-16`).
 - **Sleep** with selective transfer, real forgetting across all five stores,

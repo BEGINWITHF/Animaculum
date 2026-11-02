@@ -182,6 +182,19 @@ def test_the_policy_does_not_steer_at_a_flat_wall():
     assert action in ("move", "turn")
 
 
+def test_the_centre_of_gaze_is_sharp_and_the_edge_is_not():
+    """Acuity falls away from the fovea (Strasburger et al. 2011)."""
+    world = World()
+    sharp = world.render(fovea=False)
+    seen = world.render(fovea=True)
+    height, width = seen.shape[:2]
+
+    centre = (slice(height // 2 - 4, height // 2 + 5),
+              slice(width // 2 - 4, width // 2 + 5))
+    assert np.array_equal(sharp[centre], seen[centre])
+    assert not np.array_equal(sharp, seen)
+
+
 def test_the_world_eye_sees_and_acts():
     """The object main.py uses where a camera sits must close the loop."""
     from core.world import WorldEye

@@ -58,12 +58,17 @@ class World:
     WALL = (52, 52, 52)
 
     def __init__(self, width=320, height=240, reach=34.0, speed=14.0,
-                 turn_step=0.35):
+                 turn_step=0.35, fovea_radius=0.20, fovea_blur=8):
         self.width = int(width)
         self.height = int(height)
         self.reach_radius = float(reach)
         self.speed = float(speed)
         self.turn_step = float(turn_step)
+        # Acuity falls away from the centre of gaze (Strasburger et al.
+        # 2011; Rosenholtz 2016).  The periphery is blurred, not thrown
+        # away, so movement there can still catch the eye.
+        self.fovea_radius = float(fovea_radius)
+        self.fovea_blur = max(2, int(fovea_blur))
         self.agent = {"x": self.width * 0.25, "y": self.height * 0.5,
                       "heading": 0.0}
         self.time = 0.0
@@ -136,7 +141,7 @@ class World:
         out.sort(key=lambda item: item["distance"])
         return out
 
-    def render(self):
+    def render(self, fovea=True):
         """
         What the agent sees: a first-person view, not a map.
 
@@ -167,7 +172,26 @@ class World:
             top = max(0, horizon - height // 2)
             bottom = min(self.height, horizon + height // 2)
             frame[top:bottom, column] = color
+        if fovea:
+            frame = self._foveate(frame)
         return frame
+
+    def _foveate(self, frame):
+        """Blur the periphery, leave the centre of gaze sharp."""
+        import cv2
+
+        height, width = frame.shape[:2]
+        small = cv2.resize(
+            frame, (max(1, width // self.fovea_blur),
+                    max(1, height // self.fovea_blur)),
+            interpolation=cv2.INTER_AREA)
+        blurred = cv2.resize(small, (width, height),
+                             interpolation=cv2.INTER_LINEAR)
+        yy, xx = np.mgrid[0:height, 0:width]
+        radius = max(1.0, self.fovea_radius * width)
+        distance = np.hypot(xx - width / 2.0, yy - height / 2.0) / radius
+        mask = np.clip(2.0 - distance, 0.0, 1.0)[:, :, None]
+        return (frame * mask + blurred * (1.0 - mask)).astype(np.uint8)
 
     def render_map(self):
         """A top-down map, for the operator and for tests - not for the eye."""

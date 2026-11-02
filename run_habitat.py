@@ -54,6 +54,7 @@ def main():
                         learn=lambda *a, **k: None)
     voice = Voice()
     said = 0
+    answer = {}
 
     for step in range(args.steps):
         result = senses.see_frame(eye.see(), source="world")

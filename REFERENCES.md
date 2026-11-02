@@ -52,6 +52,25 @@ DOI even without the file.
 | Stevens & Blumstein (1978), *Invariant cues for place of articulation in stop consonants*, JASA 64:1358-1368 | [10.1121/1.382102](https://doi.org/10.1121/1.382102) | the release burst carries place (`OPEN-40`) |
 | Dorman, Studdert-Kennedy & Raphael (1977), *Stop-consonant recognition: release bursts and formant transitions as functionally equivalent, context-dependent cues*, Perception & Psychophysics 22:109-122 | [10.3758/BF03198744](https://doi.org/10.3758/BF03198744) | burst and transition are equivalent place cues (`OPEN-40`) |
 
+## IO pipeline plan (proposal, 2026-11-02)
+
+| Paper | DOI | Used for |
+| --- | --- | --- |
+| Bajcsy (1988), *Active perception*, Proceedings of the IEEE 76:966-1005 | [10.1109/5.5968](https://doi.org/10.1109/5.5968) | perception is an active selection of data (`M1`) |
+| Ballard (1991), *Animate vision*, Artificial Intelligence 48:57-86 | [10.1016/0004-3702(91)90080-4](https://doi.org/10.1016/0004-3702(91)90080-4) | gaze strategies and deictic representation (`M1`) |
+| O'Regan & Noë (2001), *A sensorimotor account of vision and visual consciousness*, BBS 24:939-973 | [10.1017/S0140525X01000115](https://doi.org/10.1017/S0140525X01000115) | seeing is mastery of action-input regularities (`M1`) |
+| Wolpert, Miall & Kawato (1998), *Internal models in the cerebellum*, TiCS 2:338-347 | [10.1016/S1364-6613(98)01221-2](https://doi.org/10.1016/S1364-6613(98)01221-2) | forward models of action consequences (`M2`) |
+| Hommel, Müsseler, Aschersleben & Prinz (2001), *The Theory of Event Coding*, BBS 24:849-878 | [10.1017/S0140525X01000103](https://doi.org/10.1017/S0140525X01000103) | perceived and produced events share codes (`M2`) |
+| Tucker & Ellis (1998), *On the relations between seen objects and components of potential actions*, JEP:HPP 24:830-846 | [10.1037/0096-1523.24.3.830](https://doi.org/10.1037/0096-1523.24.3.830) | affordances are potentiated actions (`M2`) |
+| Cisek (2007), *Cortical mechanisms of action selection: the affordance competition hypothesis*, Phil Trans R Soc B 362:1585-1599 | [10.1098/rstb.2007.2054](https://doi.org/10.1098/rstb.2007.2054) | action selection as competition (`M2`) |
+| Harnad (1990), *The symbol grounding problem*, Physica D 42:335-346 | [10.1016/0167-2789(90)90087-6](https://doi.org/10.1016/0167-2789(90)90087-6) | symbols need non-symbolic grounding (`M3`) |
+| Markman (1990), *Constraints children place on word meanings*, Cognitive Science 14:57-77 | [10.1207/s15516709cog1401_4](https://doi.org/10.1207/s15516709cog1401_4) | whole-object, taxonomic and mutual-exclusivity biases (`M3`) |
+| Xu & Tenenbaum (2007), *Word learning as Bayesian inference*, Psychological Review 114:245-272 | [10.1037/0033-295X.114.2.245](https://doi.org/10.1037/0033-295X.114.2.245) | referential ambiguity (`M3`) |
+| Kuhl (2004), *Early language acquisition: cracking the speech code*, Nature Reviews Neuroscience 5:831-843 | [10.1038/nrn1533](https://doi.org/10.1038/nrn1533) | social gating and perceptual narrowing (`M3`, `M5`) |
+| Gleitman (1990), *The structural sources of verb meanings*, Language Acquisition 1:3-55 | [10.1207/s15327817la0101_2](https://doi.org/10.1207/s15327817la0101_2) | syntax as a source of meaning (`M4`) |
+| Wilson (2002), *Six views of embodied cognition*, Psychonomic Bulletin & Review 9:625-636 | [10.3758/BF03196322](https://doi.org/10.3758/BF03196322) | online vs offline embodiment (`IO` boundary) |
+| Barsalou (2008), *Grounded cognition*, Annual Review of Psychology 59:617-645 | [10.1146/annurev.psych.59.103006.093639](https://doi.org/10.1146/annurev.psych.59.103006.093639) | grounded representations (`M3`) |
+
 ## Local full texts already in `Diary/articles/papers/`
 
 - Murre & Dros (2015), Ebbinghaus forgetting curve: `2015-Murre-Dros-...txt`

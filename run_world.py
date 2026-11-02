@@ -85,7 +85,8 @@ def main():
         # The action has happened; the next picture is the consequence, and
         # the forward model learns from the difference (Wolpert et al. 1998).
         frame = world.render()
-        forward.observe(before, action, frame_feature(frame))
+        error = forward.observe(before, action, frame_feature(frame))
+        body.action_surprise(error)
 
         if not args.quiet and step % 10 == 0:
             centre = (attention or {}).get("center")
@@ -104,6 +105,7 @@ def main():
         action: (round(forward.mean_error(action), 4)
                  if forward.mean_error(action) is not None else None)
         for action in sorted(actions)})
+    print("curiosity %.3f" % body.curiosity())
     if args.frame:
         import cv2
         cv2.imwrite(args.frame, world.render())

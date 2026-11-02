@@ -284,6 +284,7 @@ class WorldEye:
         self.frame = self.world.render()
         self.forward = ForwardModel(dim=FEATURE_DIM)
         self.chooser = ActionChooser(width=self.world.width)
+        self.body = None          # set by the host in --world mode
         self.touched = []
         self.steps = 0
 
@@ -310,7 +311,10 @@ class WorldEye:
                 self.touched.append(outcome["touched"])
         self.chooser.used(action)
         self.frame = self.world.render()
-        self.forward.observe(before, action, frame_feature(self.frame))
+        error = self.forward.observe(
+            before, action, frame_feature(self.frame))
+        if self.body is not None:
+            self.body.action_surprise(error)
         self.steps += 1
         return action
 

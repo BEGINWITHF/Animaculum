@@ -113,6 +113,11 @@ class Body:
         self._arousal = 0.0
         self._arousal_ts = now
         self._errors = collections.deque(maxlen=P.CURIOSITY_HISTORY)
+        # Action outcomes are their own channel: one action is one sample,
+        # and mixing it with the vision stream would corrupt both histories
+        # (2026-11-02).
+        self._action_errors = collections.deque(
+            maxlen=P.CURIOSITY_HISTORY)
         self.work_units = 0.0
         self.engaged_count = 0
         # OPEN-24: valence is the slow axis.  0.5 is neutral; consonant sound
@@ -344,6 +349,36 @@ class Body:
         if bonus > 0.0:
             self._curiosity = min(
                 1.0, self.curiosity(now) + P.CURIOSITY_GAIN * bonus)
+            self._curiosity_ts = now
+        if error > 0.0:
+            self._arouse(error, now)
+        return bonus
+
+    def action_surprise(self, error, now=None):
+        """
+        The same learning-progress rule, on the consequences of actions.
+
+        The forward model predicts what an action will do to the next view
+        (Wolpert et al. 1998).  When that prediction improves, curiosity
+        rises - the intrinsic reward is the decrease in error, not the error
+        itself (Oudeyer, Gottlieb & Lopes 2016).  This history is separate
+        from the sensory one on purpose: an action is one sample, a frame
+        stream is many, and mixing them would make both meaningless.
+        """
+        now = time.time() if now is None else now
+        error = max(0.0, float(error))
+
+        bonus = 0.0
+        if self._action_errors:
+            mean = sum(self._action_errors) / float(len(self._action_errors))
+            if mean > 0.0:
+                bonus = max(0.0, (mean - error) / mean)
+            bonus = min(1.0, bonus)
+
+        self._action_errors.append(error)
+        if bonus > 0.0:
+            self._curiosity = min(
+                1.0, self.curiosity(now) + P.ACTION_CURIOSITY_GAIN * bonus)
             self._curiosity_ts = now
         if error > 0.0:
             self._arouse(error, now)

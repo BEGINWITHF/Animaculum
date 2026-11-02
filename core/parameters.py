@@ -679,6 +679,10 @@ BOREDOM_GATE = 0.10
 #         point of the mechanism is the shape, which the tests pin.
 CURIOSITY_GAIN = 0.20
 CURIOSITY_HISTORY = 8
+# # ASSUMPTION: one action is one sample, so its learning progress feeds
+#         curiosity at a twentieth of the sensory stream's gain.  The source
+#         (Oudeyer et al. 2016) gives the rule, not this weight.
+ACTION_CURIOSITY_GAIN = 0.01
 # Curiosity as a slow state, not only a per-event bonus (OPEN-33).  The
 # immediate bonus still raises salience; this layer keeps the drive alive for
 # a few minutes after a run of learning progress, so exploration has

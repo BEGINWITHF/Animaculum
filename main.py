@@ -843,6 +843,10 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False):
     os.makedirs(os.path.dirname(body_path), exist_ok=True)
     body.load(statefile.load(body_path))
     pipeline.body = body
+    if world_mode:
+        # Action outcomes feed the same curiosity as sensory prediction
+        # error, on their own history (2026-11-02).
+        camera.body = body
 
     # CAP-9: the voice.  Decides whether to say anything, and what.
     voice = Voice()

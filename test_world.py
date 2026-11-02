@@ -209,6 +209,17 @@ def test_the_world_eye_sees_and_acts():
     assert eye.see().shape == frame.shape
 
 
+def test_an_action_outcome_reaches_the_body():
+    from core.body import Body
+    from core.world import WorldEye
+    eye = WorldEye()
+    eye.body = Body(now=0.0)
+
+    eye.act({"attention": {"center": (160, 120), "strength": 0.4}})
+
+    assert len(eye.body._action_errors) == 1
+
+
 def test_the_same_world_and_actions_give_the_same_state():
     a, b = World(), World()
     for world in (a, b):

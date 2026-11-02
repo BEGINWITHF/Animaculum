@@ -202,6 +202,19 @@ def test_error_falling_pays():
     assert bonus > 0.5
 
 
+def test_action_errors_have_their_own_history():
+    """Action progress feeds curiosity without touching the sensory stream."""
+    body = Body(now=0.0)
+    assert body.action_surprise(0.20, 0.0) == 0.0
+    for _ in range(3):
+        body.action_surprise(0.20, 0.0)
+    bonus = body.action_surprise(0.05, 0.0)
+
+    assert bonus > 0.5
+    assert list(body._errors) == []
+    assert body.curiosity(0.0) > 0.0
+
+
 def test_error_staying_high_pays_nothing():
     """Unlearnable input is not interesting (Gottlieb & Oudeyer 2018)."""
     body = Body(now=0.0)

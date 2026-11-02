@@ -451,8 +451,9 @@ class Habitat:
         phase = self.time * 1.6
         cx = int(width / 2 + math.sin(phase) * width * 0.22)
         cy = int(height - 24 - 18 + math.cos(phase * 0.8) * 4)
-        cv2.circle(image, (cx, cy), 17, (38, 52, 215), -1)
-        cv2.circle(image, (cx - 5, cy - 5), 4, (120, 130, 255), -1)
+        cv2.circle(image, (cx, cy), 17, (215, 52, 38), -1)
+        cv2.circle(image, (cx - 5, cy - 5), 4, (255, 130, 120), -1)
+        cv2.rectangle(image, (0, 0), (width - 1, height - 1), (18, 18, 20), 5)
         return image
 
     def _phone_image(self):

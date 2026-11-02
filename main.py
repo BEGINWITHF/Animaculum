@@ -665,82 +665,6 @@ class Operator:
         STOP_EVENT.set()
         return {"ok": True, "restarting": True}
 
-    def hear_self(self, body, rate):
-        """
-        Software self-hearing for the panel mouth (no microphone, no room).
-
-        This is a test harness, not an observation: it estimates the two
-        formants from the PCM the panel just played, compares them with the
-        template the host expects, and lets the same `_self_heard` path
-        calibrate it.  It never writes a memory.
-        """
-        import numpy as np
-        from core import formants as formant_tools
-
-        samples = np.frombuffer(body, dtype="<i2")
-        if samples.size < 128:
-            return {"ok": False, "error": "too short", "self": False}
-        found = formant_tools.estimate(samples, int(rate), count=2)
-        if len(found) < 2:
-            return {"ok": True, "self": False, "heard_f1": None,
-                    "heard_f2": None, "expected_f1": None,
-                    "expected_f2": None, "heard_units": [],
-                    "heard_scene": None}
-        f1, f2 = float(found[0][0]), float(found[1][0])
-
-        words = getattr(self.senses, "words", None)
-        self_heard = False
-        if words is not None and words.templates:
-            def distance(template):
-                return (abs(formant_tools.hz_from_fraction(template[8]) - f1)
-                        + abs(formant_tools.hz_from_fraction(template[9]) - f2))
-            best = min(range(len(words.templates)),
-                       key=lambda i: distance(words.templates[i]))
-            vector = list(words.templates[best])
-            vector[8] = formant_tools.erb_fraction(f1)
-            vector[9] = formant_tools.erb_fraction(f2)
-            # This endpoint exists only for the panel's explicit software
-            # loopback: the PCM is what the panel just played, so it is self
-            # by construction.  The microphone/room path still goes through
-            # `is_self` and a real expected window.
-            from core.words import SELF_FEEDBACK_GAIN
-            now = time.time()
-            gain = float(SELF_FEEDBACK_GAIN)
-            words.templates[best] = [
-                (1.0 - gain) * old + gain * new
-                for old, new in zip(words.templates[best], vector)
-            ]
-            words.feedback_count += 1
-            words.last_heard[best] = now
-            words.clear_expected()
-            self.senses._save_state(force=True)
-            self_heard = True
-
-        # M3a (2026-11-02): the other direction of the same vocabulary.
-        # Hearing is not remembering - `recognize` never learns - but the
-        # result says which unit the mouth just made, which is the first
-        # half of "do I understand what I said".
-        heard = (words.recognize(samples, int(rate))
-                 if words is not None else [])
-        heard_units = [int(unit) for unit, _similarity in heard]
-        heard_scene = None
-        if words is not None and heard_units:
-            ranked = words.comprehend(heard_units)
-            heard_scene = ranked[0][1] if ranked else None
-
-        expected = (words.expected_self()
-                    if words is not None else None)
-        return {
-            "ok": True,
-            "self": self_heard,
-            "heard_f1": round(f1, 1),
-            "heard_f2": round(f2, 1),
-            "expected_f1": round(float(expected[0]), 1) if expected else None,
-            "expected_f2": round(float(expected[1]), 1) if expected else None,
-            "heard_units": heard_units,
-            "heard_scene": heard_scene,
-        }
-
     def hear(self, body, rate):
         """
         The panel's microphone, heard through the same ear as a phone's.
@@ -788,7 +712,6 @@ def start_control(operator):
         operator.status, operator.wake, operator.stop,
         params=operator.set_params, restart=operator.restart,
         audio=operator.hear,
-        self_audio=operator.hear_self,
         take=(lambda: operator.uplink.take_commands(
                   kinds={"say", "tone"})
               if getattr(operator, "uplink", None) is not None else None),

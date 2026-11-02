@@ -68,7 +68,6 @@ WAKE_PATH = "/api/wake"
 STOP_PATH = "/api/stop"
 RESTART_PATH = "/api/restart"
 AUDIO_PATH = "/api/audio"
-SELF_AUDIO_PATH = "/api/audio/self"
 WORLD_PATH = "/api/world.jpg"
 PARAMS_PATH = "/api/params"
 VOICE_PATH = "/api/voice"
@@ -698,12 +697,6 @@ body.awake .ico-trace {
     </div>
     <div class="row" style="align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px">
       <button id="voiceBtn" onclick="toggleVoiceLoop()" data-i18n="voice.loop.start">Start voice loop</button>
-      <label class="muted" style="display:inline-flex;align-items:center;gap:7px;cursor:pointer">
-        <input type="checkbox" id="directSelf" checked
-               onchange="setDirectSelf(this.checked)">
-        <span data-i18n="voice.direct">direct self-hear</span>
-      </label>
-      <button class="info voiceinfo" type="button" aria-label="?" data-i18n-tip="tip.voice.direct">i</button>
       <span class="muted" id="voiceNote" data-i18n="voice.loop.off">—</span>
     </div>
     <div class="muted" style="margin-top:8px" data-i18n="mic.hint">
@@ -868,17 +861,8 @@ const I18N = {
     "voice.loop.start": "开始语音闭环", "voice.loop.stop": "停止语音闭环",
     "voice.loop.on": "面板麦克风当耳朵，扬声器当嘴",
     "voice.loop.off": "语音闭环已停止",
-    "voice.loop.noMic": "麦克风没有打开",
-    "voice.loop.loopback": "没有麦克风：软件回环，把合成音直接送回主机",
-    "voice.loop.self": "主机认出了自己的声音",
-    "voice.loop.selfDirect": "主机认出了自己的声音（直连）",
-    "voice.loop.directMic": "麦克风听房间，直连自听同时开着（说话时麦克风暂停）",
-    "voice.loop.noMicRoom": "没有麦克风，也关掉了直连自听：面板听不到自己",
-    "voice.loop.sent": "回环已发送，但主机未认成自己",
-    "voice.loop.fallback": "麦克风不可用；点“开始语音闭环”用软件回环",
+    "voice.loop.fallback": "麦克风不可用；先点“开始聆听”，再开语音闭环",
     "voice.loop.fail": "语音闭环失败：",
-    "voice.direct": "直连自听",
-    "tip.voice.direct": "播放的元音同时直接送回主机当自己的声音，不依赖扬声器和房间。开启时麦克风在这句话期间暂停，避免同一句被算两次。",
     "actions": "操作", "btn.wake": "唤醒", "btn.restart": "重启", "btn.stop": "停止",
     "raw": "原始状态", "token.ph": "控制令牌",
     "token.save": "记住",
@@ -1004,17 +988,8 @@ const I18N = {
     "voice.loop.start": "Start voice loop", "voice.loop.stop": "Stop voice loop",
     "voice.loop.on": "panel microphone as ear, speaker as mouth",
     "voice.loop.off": "voice loop stopped",
-    "voice.loop.noMic": "microphone did not open",
-    "voice.loop.loopback": "no microphone: software loopback, synthesized sound sent straight back",
-    "voice.loop.self": "the host recognised its own voice",
-    "voice.loop.selfDirect": "the host recognised its own voice (direct)",
-    "voice.loop.directMic": "mic hears the room, direct self-hear also on (mic pauses while speaking)",
-    "voice.loop.noMicRoom": "no microphone and direct self-hear is off: the panel cannot hear itself",
-    "voice.loop.sent": "loopback sent, but the host did not recognise it as its own",
-    "voice.loop.fallback": "microphone unavailable; use Start voice loop for software loopback",
+    "voice.loop.fallback": "microphone unavailable; start listening, then start the voice loop",
     "voice.loop.fail": "voice loop failed: ",
-    "voice.direct": "direct self-hear",
-    "tip.voice.direct": "The vowel just played is also sent straight back to the host as its own voice, independent of speaker and room. While this is on the microphone pauses for that sound, so one sentence is not counted twice.",
     "actions": "actions", "btn.wake": "Wake", "btn.restart": "Restart", "btn.stop": "Stop",
     "raw": "raw status", "token.ph": "control token",
     "token.save": "Remember",
@@ -1669,20 +1644,7 @@ function shutdown() {
 
 const mic = { stream: null, ctx: null, node: null, buffer: [], length: 0,
               rate: 44100, seen: 0, kept: 0 };
-const voiceLoop = { timer: null, ctx: null, busy: false, direct: true,
-                    muteUntil: 0 };
-
-function setDirectSelf(on) {
-  voiceLoop.direct = !!on;
-  localStorage.setItem("voice.direct", on ? "1" : "0");
-  if (voiceLoop.timer) {
-    $("voiceNote").textContent = on
-      ? (mic.stream ? t("voice.loop.directMic") : t("voice.loop.loopback"))
-      : (mic.stream ? t("voice.loop.on") : t("voice.loop.noMicRoom"));
-  }
-}
-voiceLoop.direct = localStorage.getItem("voice.direct") !== "0";
-$("directSelf").checked = voiceLoop.direct;
+const voiceLoop = { timer: null, ctx: null, busy: false };
 
 async function toggleMic() {
   if (mic.stream) { stopMic(); return; }
@@ -1705,10 +1667,6 @@ async function toggleMic() {
     mic.seen = 0;
     mic.kept = 0;
     mic.node.onaudioprocess = event => {
-      // While the panel is speaking through the direct self-hear path, the
-      // microphone would hear the speaker too and the same sentence would be
-      // counted twice.  Drop those frames; the room resumes right after.
-      if (voiceLoop.direct && performance.now() < voiceLoop.muteUntil) return;
       const data = event.inputBuffer.getChannelData(0);
       let sum = 0;
       for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
@@ -1890,36 +1848,6 @@ function playPcm(pcm, ms) {
   });
 }
 
-async function sendSelfPcm(pcm) {
-  const r = await fetch("/api/audio/self", {
-    method: "POST",
-    headers: { Authorization: "Bearer " + token(),
-               "Content-Type": "audio/pcm",
-               "X-Sample-Rate": "44100" },
-    body: pcm,
-  });
-  if (!r.ok) {
-    $("voiceNote").textContent = t("voice.loop.fail") + await whyFailed(r);
-    return false;
-  }
-  const answer = await r.json();
-  if (answer.self) {
-    // Which learned unit the software ear heard in its own syllable (M3a).
-    const heard = (answer.heard_units || []);
-    const tag = heard.length
-      ? " · " + heard.map(unit => "u" + unit).join("-") : "";
-    $("voiceNote").textContent = (voiceLoop.direct
-      ? t("voice.loop.selfDirect") : t("voice.loop.self")) + tag;
-  } else {
-    const heard = (answer.heard_f1 ?? "—") + "/" + (answer.heard_f2 ?? "—");
-    const expected = (answer.expected_f1 ?? "—") + "/" +
-                     (answer.expected_f2 ?? "—");
-    $("voiceNote").textContent = t("voice.loop.sent") +
-      " (" + heard + " vs " + expected + ")";
-  }
-  return true;
-}
-
 function sayPcm(command) {
   const f1 = Number(command.f1) || 0;
   const f2 = Number(command.f2) || 0;
@@ -1930,38 +1858,13 @@ function sayPcm(command) {
            played: ms + (burstHz ? 40 : 0) };
 }
 
-function concatPcm(parts) {
-  let total = 0;
-  for (const part of parts) total += part.length;
-  const out = new Int16Array(total);
-  let at = 0;
-  for (const part of parts) { out.set(part, at); at += part.length; }
-  return out;
-}
-
-async function sendLoopback(pcm) {
-  // A whole phrase has to arrive as one request, or the host cannot hear it
-  // as a sequence.  Three syllables plus gaps is ~1.3 s = 57,330 samples,
-  // under the 128 KiB body cap; the step only exists for longer sounds.
-  const step = 60000;
-  for (let start = 0; start < pcm.length; start += step) {
-    const piece = pcm.subarray(start, Math.min(pcm.length, start + step));
-    if (!await sendSelfPcm(piece)) return;
-  }
-}
-
 async function playPhrase(commands) {
-  // One utterance: play each syllable in order, keep the gaps, then send the
-  // whole thing back once.  Sending each syllable separately was why the
-  // host could only ever recognise a single unit (M3a, 2026-11-02).
-  const parts = [];
+  // One utterance: play each syllable in order, keep the gaps.  Hearing the
+  // result is the microphone's job; nothing is sent back through a private
+  // channel (2026-11-02, the camera/microphone boundary).
   for (const command of commands) {
     if (command.cmd === "say") {
       const { pcm, played } = sayPcm(command);
-      parts.push(pcm);
-      if (voiceLoop.direct) {
-        voiceLoop.muteUntil = performance.now() + played + 400;
-      }
       await playPcm(pcm, played);
       continue;
     }
@@ -1971,17 +1874,9 @@ async function playPhrase(commands) {
       if (hz > 0) {
         await playTone(hz, ms);
       } else {
-        // Only the gaps the host labels as such belong to the phrase; a
-        // prosodic call's silence must not land inside the word form.
-        if (parts.length && command.call === "gap") {
-          parts.push(new Int16Array(Math.floor(44100 * ms / 1000)));
-        }
         await waitMs(ms);
       }
     }
-  }
-  if (voiceLoop.direct && parts.length) {
-    await sendLoopback(concatPcm(parts));
   }
 }
 
@@ -2044,14 +1939,14 @@ async function toggleVoiceLoop() {
   }
   if (!token()) { $("voiceNote").textContent = t("needtoken"); return; }
   if (!mic.stream) await toggleMic();
-  if (voiceLoop.direct) {
-    $("voiceNote").textContent = mic.stream
-      ? t("voice.loop.directMic") : t("voice.loop.loopback");
-  } else if (mic.stream) {
-    $("voiceNote").textContent = t("voice.loop.on");
-  } else {
-    $("voiceNote").textContent = t("voice.loop.noMicRoom");
+  if (!mic.stream) {
+    // No microphone means no mouth either: the voice loop hears the speaker
+    // only through the room, and a private loopback is not a sense organ
+    // (2026-11-02).
+    $("voiceNote").textContent = t("voice.loop.fallback");
+    return;
   }
+  $("voiceNote").textContent = t("voice.loop.on");
   voiceLoop.ctx = voiceLoop.ctx ||
     new (window.AudioContext || window.webkitAudioContext)();
   if (voiceLoop.ctx.state === "suspended") await voiceLoop.ctx.resume();
@@ -2180,7 +2075,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         if path not in (WAKE_PATH, STOP_PATH, PARAMS_PATH, RESTART_PATH,
-                        AUDIO_PATH, SELF_AUDIO_PATH):
+                        AUDIO_PATH):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._bearer_ok():
             return self._send(401, {"ok": False, "error": "unauthorised"})
@@ -2238,25 +2133,6 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"ok": False, "error": "odd byte count"})
                 return self._send(200, self.server.control_audio(body, rate))
 
-            if path == SELF_AUDIO_PATH:
-                # Software loopback for the panel mouth: no microphone, no
-                # room.  It exists so self-hearing can be tested without a
-                # phone; it is not a sense organ and does not write memory.
-                if self.server.control_self_audio is None:
-                    return self._send(404, {"ok": False,
-                                            "error": "no self audio"})
-                try:
-                    rate = int(self.headers.get("X-Sample-Rate") or 44100)
-                except ValueError:
-                    rate = 44100
-                if not body:
-                    return self._send(400, {"ok": False, "error": "empty body"})
-                if len(body) % 2:
-                    return self._send(400, {"ok": False,
-                                            "error": "odd byte count"})
-                return self._send(200, self.server.control_self_audio(
-                    body, rate))
-
             # CAP-10: the operator changes a parameter while it runs.
             if self.server.control_params is None:
                 return self._send(404, {"ok": False, "error": "no parameters"})
@@ -2289,7 +2165,7 @@ class ControlServer:
     """
 
     def __init__(self, status, wake, stop, params=None, restart=None,
-                 audio=None, self_audio=None, take=None, world=None,
+                 audio=None, take=None, world=None,
                  bind="0.0.0.0", port=8766, token=""):
         for name, fn in (("status", status), ("wake", wake), ("stop", stop)):
             if not callable(fn):
@@ -2306,7 +2182,6 @@ class ControlServer:
         self._params = params
         self._restart = restart or stop
         self._audio = audio
-        self._self_audio = self_audio
         self._take = take
         self._world = world
         self.bind = str(bind)
@@ -2338,7 +2213,6 @@ class ControlServer:
         httpd.control_stop = self._stop_after_response
         httpd.control_restart = self._restart_after_response
         httpd.control_audio = self._audio
-        httpd.control_self_audio = self._self_audio
         httpd.control_take = self._take
         httpd.control_world = self._world
         self._httpd = httpd

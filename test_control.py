@@ -353,24 +353,31 @@ def test_the_panel_can_open_a_syllable_with_a_stop(panel):
     assert "0.030" in page and "0.010" in page
 
 
-def test_the_panel_can_hear_its_own_voice_without_a_room(panel):
+def test_the_panel_hears_its_own_voice_only_through_the_microphone(panel):
     """
-    2026-11-01, the author: can the panel hear the bot?  With headphones on
-    it cannot hear the speaker, so the played vowel is also sent straight
-    back - and the microphone pauses for that sound, or the same sentence
-    would be counted twice.
+    2026-11-02, the author: nothing may feed the bot except the camera and
+    the microphone.  The old direct self-hear route (`/api/audio/self`) sent
+    the played PCM straight back into the host; that is a private channel,
+    not a sense organ, and it is gone.  The mouth is now heard only because
+    the panel's open microphone picks up the speaker and room.
     """
     base, _ = panel
     _, body = request(base + "/")
     page = body.decode("utf-8")
-    assert 'id="directSelf"' in page
-    assert "voiceLoop.direct" in page
-    assert "voiceLoop.muteUntil" in page
-    assert "voice.loop.selfDirect" in page
-    assert "heard_units" in page
+    assert 'id="directSelf"' not in page
+    assert "voiceLoop.direct" not in page
+    assert "voiceLoop.muteUntil" not in page
+    assert "/api/audio/self" not in page
+    assert "voice.loop.selfDirect" not in page
+    assert "function makeVowelPcm(f1, f2, ms, burstHz)" in page
     assert "async function playPhrase" in page
-    assert "const step = 60000" in page
-    assert page.count('"tip.voice.direct":') == 2
+
+    # The route itself is gone: even a valid token gets "not found", so no
+    # client can bypass the microphone and room.
+    code, answer = request(base + "/api/audio/self", method="POST",
+                           token=TOKEN)
+    assert code == 404
+    assert json.loads(answer.decode("utf-8"))["error"] == "not found"
 
 
 def test_the_panel_can_take_a_voice_command():

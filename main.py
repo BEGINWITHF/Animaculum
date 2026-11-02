@@ -179,10 +179,18 @@ def sense_once(camera, mic):
     """
     with INGEST_LOCK:
         # 1. SEE - Camera captures environment
-        if camera.available:
+        if getattr(camera, "world", None) is not None:
+            # Virtual world (M2): the eye gets a rendered frame, and after it
+            # has been perceived the same object chooses one action.  Nothing
+            # here reads the world's object list (2026-11-02).
+            frame = camera.see()
+            result = senses.see_frame(frame, source="world")
+        elif camera.available:
             # SensorySystem opens the camera and analyses the frame itself,
             # so there is no second capture here - one frame per cycle.
             result = senses.see_camera()
+        else:
+            result = None
 
             # Salience gate (CAP-7): the host decides what is worth
             # keeping, a frame with nothing new is not memorised
@@ -224,6 +232,12 @@ def sense_once(camera, mic):
                     senses.seeing.undo_last()
                 brain.learn_from(entry, senses.seeing.last_induction,
                                  surprise=pipeline.last_error)
+
+                if getattr(camera, "world", None) is not None:
+                    # One action per perceived frame; the action's outcome is
+                    # the next frame, and the forward model learns from the
+                    # difference (M2, 2026-11-02).
+                    camera.act(result.get("analysis") or {})
 
         # 2. HEAR - Microphone captures sounds
         if mic.available:
@@ -754,7 +768,7 @@ def start_control(operator):
     return server
 
 
-def main(host_only=False):
+def main(host_only=False, world_mode=False):
     """
     Main loop - AI experiences world through senses only
     No text input, no text output
@@ -764,6 +778,10 @@ def main(host_only=False):
     no eyes of its own.  Not "unplugged" - the difference matters, because
     two eyes on one brain would record the same moment twice as two
     different things.
+
+    world_mode (`M2`, 2026-11-02) replaces the eyes and hands with the small
+    virtual world: the same `see_frame`, the same gate, the same memory, but
+    the frame comes from `World.render()` and one action follows each frame.
     """
     # Initialize sensory inputs
     mic = MicrophoneInput()
@@ -772,6 +790,11 @@ def main(host_only=False):
         camera.available = False
         mic.available = False
         print("Host only: the phone is the sense organ (CAP-1).")
+    if world_mode:
+        from core.world import WorldEye
+        camera = WorldEye()
+        mic.available = False
+        print("World: first-person frame in, turn/move/reach out (M2).")
     register_stores(pipeline, senses, brain)
 
     # OPEN-23 (2026-10-30): the body.  Fatigue, boredom and arousal live
@@ -916,4 +939,5 @@ def main(host_only=False):
             statefile.save(body_path, body.state())
 
 if __name__ == "__main__":
-    main(host_only="--host-only" in sys.argv)
+    main(host_only="--host-only" in sys.argv,
+         world_mode="--world" in sys.argv)

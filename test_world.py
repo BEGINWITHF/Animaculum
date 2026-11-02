@@ -182,6 +182,20 @@ def test_the_policy_does_not_steer_at_a_flat_wall():
     assert action in ("move", "turn")
 
 
+def test_the_world_eye_sees_and_acts():
+    """The object main.py uses where a camera sits must close the loop."""
+    from core.world import WorldEye
+    eye = WorldEye()
+    frame = eye.see()
+
+    action = eye.act({"attention": {"center": (160, 120), "strength": 0.4}})
+
+    assert action in ("turn", "move", "reach")
+    assert eye.steps == 1
+    assert eye.forward.errors[action]
+    assert eye.see().shape == frame.shape
+
+
 def test_the_same_world_and_actions_give_the_same_state():
     a, b = World(), World()
     for world in (a, b):

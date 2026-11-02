@@ -25,6 +25,9 @@ import math
 
 import numpy as np
 
+from core.forward import FEATURE_DIM, ForwardModel, frame_feature
+from core.policy import ActionChooser
+
 
 class Thing:
     """One object in the world: a coloured disc with an identity."""
@@ -239,3 +242,51 @@ class World:
                 "agent": {k: round(v, 3) for k, v in self.agent.items()},
                 "things": [{"id": t.ident, "x": round(t.x, 1),
                             "y": round(t.y, 1)} for t in self.things]}
+
+class WorldEye:
+    """
+    The eye and the hand for the virtual world, in one object `main.py` can
+    use where `CameraInput` sits.
+
+    `see()` returns the current frame; `act(analysis)` chooses one action from
+    that frame's attention and applies it, then advances the frame and teaches
+    the forward model the consequence.  The chooser and the model are the ones
+    from `core.policy` / `core.forward`; nothing here reads `world.visible()`.
+    """
+
+    def __init__(self):
+        self.world = World()
+        self.available = True
+        self.frame = self.world.render()
+        self.forward = ForwardModel(dim=FEATURE_DIM)
+        self.chooser = ActionChooser(width=self.world.width)
+        self.touched = []
+        self.steps = 0
+
+    def see(self):
+        """The frame the eye would get now."""
+        return self.frame
+
+    def act(self, analysis=None):
+        """One action from what was attended, then the next frame."""
+        attention = (analysis or {}).get("attention")
+        before = frame_feature(self.frame)
+        action = self.chooser.choose(self.frame, attention, self.forward)
+        if action == "turn":
+            self.world.turn(self.chooser.side)
+        elif action == "move":
+            outcome = self.world.move()
+            if outcome["blocked"] is not None:
+                action = "turn"
+                self.world.turn(self.chooser.side)
+        else:
+            outcome = self.world.reach()
+            if outcome["touched"] is not None and \
+                    outcome["touched"] not in self.touched:
+                self.touched.append(outcome["touched"])
+        self.chooser.used(action)
+        self.frame = self.world.render()
+        self.forward.observe(before, action, frame_feature(self.frame))
+        self.steps += 1
+        return action
+

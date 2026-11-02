@@ -238,6 +238,15 @@ def test_reusing_a_bound_form_counts_it_again():
     assert words.binds == [("cup", [0, 0]), ("cup", [0, 0])]
 
 
+def test_a_suppressed_name_does_not_count_as_a_use():
+    """Counting before the repeat check inflated a form to 64 uses."""
+    words = BoundWords([(6.0, 0, 10), (1.0, 1, 5)])
+    voice = Voice()
+    assert voice.name(words, "cup", 100.0)
+    assert voice.name(words, "cup", 101.0) == []
+    assert len(words.binds) == 1
+
+
 def test_a_weak_association_says_nothing():
     assert Voice().name(RankedWords([(1.2, 0, 4)]), "cup", 100.0) == []
 

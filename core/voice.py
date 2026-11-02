@@ -234,13 +234,6 @@ class Voice:
         else:
             units = self._choose_units(ranked)
         units = units[:max(1, int(P.VOICE_SYLLABLES_MAX))]
-        # Count every use, reused or not: a form becomes a habit on its
-        # second saying, and the first version of this only counted the
-        # first (found 2026-11-02 in a feeding session: forms stayed at 0
-        # while the bot named scenes fourteen times).
-        bind = getattr(words, "bind_phrase", None)
-        if bind is not None:
-            bind(scene, units)
 
         # A phrase is one utterance for the repeat rule, not one per syllable.
         slot = "name:" + "-".join(str(unit) for unit in units)
@@ -254,6 +247,14 @@ class Voice:
                 rendered.append((unit, partials))
         if not rendered:
             return []
+
+        # Count this use only now that the phrase will actually be said.
+        # Counting it earlier made every cycle increment the form, so a
+        # scene reached "settled" without ever being named twice (found
+        # 2026-11-02: one form showed 64 uses after nine utterances).
+        bind = getattr(words, "bind_phrase", None)
+        if bind is not None:
+            bind(scene, [unit for unit, _partials in rendered])
 
         self.last_spoken[slot] = now
         self.last_call = "name"

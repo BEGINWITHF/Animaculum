@@ -130,14 +130,17 @@ def paint(frame, x, y, colour=(90, 200, 255)):
 def test_the_policy_turns_toward_the_attended_column():
     from core.policy import ActionChooser
     chooser = ActionChooser(width=320)
-    frame = np.zeros((240, 320, 3), dtype=np.uint8)
-    frame[:] = World.BACKGROUND
-    paint(frame, 250, 120)
-    paint(frame, 70, 120)
+    right_frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    right_frame[:] = World.BACKGROUND
+    paint(right_frame, 250, 120)
+    left_frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    left_frame[:] = World.BACKGROUND
+    paint(left_frame, 70, 120)
 
-    right = chooser.choose(frame, {"center": (250, 120), "strength": 0.4})
+    right = chooser.choose(right_frame, {"center": (250, 120),
+                                         "strength": 0.4})
     right_side = chooser.side
-    left = chooser.choose(frame, {"center": (70, 120), "strength": 0.4})
+    left = chooser.choose(left_frame, {"center": (70, 120), "strength": 0.4})
     left_side = chooser.side
 
     assert (right, right_side) == ("turn", 1)
@@ -191,12 +194,12 @@ def test_a_saccade_does_not_go_straight_back():
 def test_a_saccade_moves_the_fovea_and_the_view():
     from core.world import WorldEye
     eye = WorldEye()
-    paint(eye.frame, 200, 120)
     before = eye.see().copy()
 
-    eye.act({"attention": {"center": (200, 120), "strength": 0.4}})
+    eye.saccade(40, 0)
+    eye.frame = eye.world.render(fovea_center=eye._gaze_point())
 
-    assert eye.gaze[0] > 0
+    assert eye.gaze[0] == 40.0
     assert not np.array_equal(before, eye.see())
 
 

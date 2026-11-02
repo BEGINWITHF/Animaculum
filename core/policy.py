@@ -31,6 +31,7 @@ class ActionChooser:
         self.steps = 0
         self.side = 1
         self.saccade = (0.0, 0.0)
+        self._target_x = None
         self.saccade_cooldown = 0
         self.last_saccade_side = 0
         self.turn_cooldown = 0
@@ -42,40 +43,53 @@ class ActionChooser:
     # -- the voices ------------------------------------------------------
 
     @staticmethod
-    def colour_at(frame, centre):
-        """How coloured a small patch at the attended point is, 0..1."""
-        if centre is None:
-            return 0.0
-        x, y = int(centre[0]), int(centre[1])
-        patch = frame[max(0, y - 4):y + 5,
-                      max(0, x - 4):x + 5].astype(float)
-        if not patch.size:
-            return 0.0
-        span = patch.max(axis=2) - patch.min(axis=2)
-        return float(span.mean()) / 255.0
+    def target(frame):
+        """
+        The strongest coloured column and how tall it is, or None.
+
+        Colour is pre-attentive and unambiguous against this world's grey
+        walls.  Vanishing points of blue/orange/green are the only things; the
+        column tells the bearing, the vertical extent tells how close it is.
+        This replaced the saliency centre, which sat on wall edges and made
+        the bot turn forever (2026-11-02).
+        """
+        data = frame.astype(np.int16)
+        span = data.max(axis=2) - data.min(axis=2)
+        mask = span > 25
+        if not bool(mask.any()):
+            return None
+        columns = mask.sum(axis=0)
+        peak = int(columns.max())
+        if peak <= 0:
+            return None
+        # Island around the strongest column: a patch is several columns
+        # wide, and argmax alone would report its left edge.  The centre of
+        # that run is the bearing.
+        left = int(columns.argmax())
+        right = left
+        floor = peak * 0.5
+        while left > 0 and columns[left - 1] >= floor:
+            left -= 1
+        while right + 1 < len(columns) and columns[right + 1] >= floor:
+            right += 1
+        x = int(round((left + right) / 2.0))
+        height = float(mask[:, x].mean())
+        return x, float(mask.mean()), height
 
     def affordances(self, frame, attention):
         """How strongly each action is offered by the current view."""
-        attention = attention or {}
-        strength = float(attention.get("strength") or 0.0)
-        centre = attention.get("center")
-        fill = float(frame_feature(frame)[-1])
-        colour = self.colour_at(frame, centre)
-
-        offset = 0.0
-        if centre is not None and self.width:
-            offset = (centre[0] - self.width / 2.0) / float(self.width)
-        side = 1 if offset > 0 else -1
-
-        if strength < 0.30 or colour < 0.10:
-            # A flat wall still has an edge that minMaxLoc calls a peak; do
-            # not steer at it, just move through the room.  Colour is the
-            # pre-attentive cue that tells a thing from a wall edge here.
-            # When nothing is salient, turn the same way every time; a side
-            # read off a meaningless (0, 0) peak made the bot alternate left
-            # and right against a wall forever (2026-11-02).
+        width = frame.shape[1]
+        found = self.target(frame)
+        if found is None:
+            self._target_x = None
+            # Nothing coloured in view: turn the same way every time and look.
             return {"turn": 0.60, "move": 0.20, "reach": 0.0,
                     "saccade": 0.0, "turn_side": 1}
+
+        self._target_x = found[0]
+        offset = (found[0] - width / 2.0) / float(width)
+        height = found[2]
+        side = 1 if offset > 0 else -1
 
         scores = {
             "turn": 0.25 + 0.75 * min(1.0, abs(offset) * 2.0),
@@ -84,16 +98,14 @@ class ActionChooser:
             "saccade": 0.0,
             "turn_side": side,
         }
-        if abs(offset) < 0.08:
-            scores["move"] = 0.35 + 0.45 * (1.0 - fill)
-        if colour >= 0.20:
-            # Reach only for what is actually under the fovea; a big thing
-            # off to the side filled the view and made the old policy reach
-            # at nothing (2026-11-02).
-            scores["reach"] = 0.15 + 1.40 * fill
+        if abs(offset) < 0.10:
+            scores["move"] = 0.35 + 0.45 * (1.0 - min(1.0, height * 3.0))
+        if height >= 0.18 and abs(offset) < 0.12:
+            # A tall coloured column is a close thing; only then reach.
+            scores["reach"] = 0.15 + 1.40 * min(1.0, height / 0.5)
         if 0.04 < abs(offset) < 0.28:
-            # A small miss is an eye movement, not a head turn: the fovea
-            # can move within the view (Martinez-Conde et al. 2004).
+            # A small miss is an eye movement, not a head turn (Martinez-
+            # Conde et al. 2004).
             scores["saccade"] = 0.35 + 1.20 * min(1.0, abs(offset) * 3.0)
         return scores
 
@@ -140,11 +152,8 @@ class ActionChooser:
                                                                  action)
         scores["reach"] -= self.satiation
         self.side = int(scores["turn_side"])
-        centre = attention.get("center")
-        if centre is not None:
-            frame_h = frame.shape[0]
-            self.saccade = (centre[0] - frame.shape[1] / 2.0,
-                            centre[1] - frame_h / 2.0)
+        if self._target_x is not None:
+            self.saccade = (self._target_x - frame.shape[1] / 2.0, 0.0)
         else:
             self.saccade = (0.0, 0.0)
         action = max(("turn", "move", "reach", "saccade"),

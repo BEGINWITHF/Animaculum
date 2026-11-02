@@ -72,6 +72,13 @@ DOI even without the file.
 | Barsalou (2008), *Grounded cognition*, Annual Review of Psychology 59:617-645 | [10.1146/annurev.psych.59.103006.093639](https://doi.org/10.1146/annurev.psych.59.103006.093639) | grounded representations (`M3`) |
 | Saffran, Aslin & Newport (1996), *Statistical learning by 8-month-old infants*, Science 274:1926-1928 | [10.1126/science.274.5294.1926](https://doi.org/10.1126/science.274.5294.1926) | sequences are segmented from distributional regularities (`M3a`, `M4`) |
 | Mermelstein (1975), *Distance measures for speech recognition, psychological and instrumental*, in Pattern Recognition and Artificial Intelligence, 374-388 | no DOI (book chapter) | syllable nuclei from energy valleys (`M3a`) |
+| Markman & Wachtel (1988), *Children's use of mutual exclusivity to constrain the meanings of words*, Cognitive Psychology 20:121-157 | [10.1016/0010-0285(88)90017-5](https://doi.org/10.1016/0010-0285(88)90017-5) | novel word -> unnamed referent (`M3b`) |
+| Halberda (2003), *The development of a word-learning strategy*, Cognition 87:B23-B34 | [10.1016/s0010-0277(02)00186-5](https://doi.org/10.1016/s0010-0277(02)00186-5) | the disambiguation strategy is used early (`M3b`) |
+| Frank, Goodman & Tenenbaum (2009), *Using speakers' referential intentions to model early cross-situational word learning*, Psychological Science 20:578-585 | [10.1111/j.1467-9280.2009.02335.x](https://doi.org/10.1111/j.1467-9280.2009.02335.x) | reference as inference, not a switch (`M3b`) |
+| Lewis, Cristiano, Lake, Kwan & Frank (2020), *The role of developmental change and linguistic experience in the mutual exclusivity effect*, Cognition 198:104191 | [10.1016/j.cognition.2020.104191](https://doi.org/10.1016/j.cognition.2020.104191) | the bias's strength varies with experience (`M3b`) |
+| Bion, Borovsky & Fernald (2013), *Fast mapping, slow learning*, Cognition 126:39-53 | [10.1016/j.cognition.2012.08.008](https://doi.org/10.1016/j.cognition.2012.08.008) | one-trial disambiguation vs slow retention (`M3b`) |
+| Franchak, Kretch, Soska & Adolph (2011), *Head-mounted eye tracking: a new method to describe infant looking*, Child Development 82:1738-1750 | [10.1111/j.1467-8624.2011.01670.x](https://doi.org/10.1111/j.1467-8624.2011.01670.x) | gaze is opportunistic and action-coupled (`M1` waits for `M2`) |
+| Yu & Ballard (2007), *A unified model of early word learning: integrating statistical and social cues*, Neurocomputing 70:2149-2165 | [10.1016/j.neucom.2006.01.034](https://doi.org/10.1016/j.neucom.2006.01.034) | statistical and social cues together (`M3b`) |
 
 ## Local full texts already in `Diary/articles/papers/`
 

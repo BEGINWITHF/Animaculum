@@ -304,6 +304,10 @@ shapes and not words.
   width and blurred 8x outside it, with a smooth transition; turning is the
   gaze, so what it looks at is what it can see clearly. Acuity falls with
   eccentricity (`Strasburger et al. 2011`; `Rosenholtz 2016`).
+- **Action learning feeds curiosity** (`OPEN-51`) - the forward model's
+  prediction error goes to `Body.action_surprise` on its own history, so a
+  falling error raises curiosity without contaminating the sensory stream.
+  The rule is Oudeyer's learning progress; the gain is an assumption.
 
 ## The longer arc
 

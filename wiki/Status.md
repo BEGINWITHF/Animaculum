@@ -296,6 +296,10 @@ shapes and not words.
   fetch `/api/world.jpg`: one JPEG of the current view, token-protected and
   encoded on request. It is an operator view, not a memory and not a sense;
   the frame is never written down.
+- **The world's own life** (`OPEN-49`) - `--world-data` gives the world its
+  own memory, senses, learning and body, and `--fresh` starts a timestamped
+  run instead of inheriting the live host's sleep pressure. A fresh run begins
+  awake at p=0.17 rather than asleep at 0.996.
 
 ## The longer arc
 

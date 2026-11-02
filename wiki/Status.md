@@ -312,6 +312,15 @@ shapes and not words.
   prediction error goes to `Body.action_surprise` on its own history, so a
   falling error raises curiosity without contaminating the sensory stream.
   The rule is Oudeyer's learning progress; the gain is an assumption.
+- **The eye does not bounce back** (`OPEN-54`) - after a saccade the eye
+  rests for three steps, and returning to the same side is halved; inhibition
+  of return (`Klein 2000`; `Posner & Cohen 1984`).
+- **World runs** (`OPEN-55`) - `python main.py --world-list` lists the
+  timestamped runs, and `--world-resume NAME` continues one. A run is a
+  directory, not a memory.
+- **Two heard forms** (`OPEN-56`) - a sequence is tried at every split point
+  and the two halves are resolved separately (`red` + `cup`). It is the first
+  two-referent comprehension; word order is not used yet.
 
 ## The longer arc
 

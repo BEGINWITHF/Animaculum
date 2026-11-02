@@ -285,9 +285,11 @@ shapes and not words.
   `MemoryPipeline.record`, and chooses the next action from attention and how
   much of the middle is filled - not from the world's object list. A forward
   model now predicts the next frame's summary before an action and learns from
-  the difference (error 0.019 to 0.0037 over 150 steps), but it runs in shadow:
-  it does not choose actions yet. `main.py` still uses the camera/phone, and
-  affordance competition is not built.
+  the difference (error 0.019 to 0.0037 over 150 steps). Actions are chosen by
+  affordance competition: turning, moving and reaching are scored from
+  attention, how much of the middle is filled, and the forward model's
+  learning progress (`OPEN-46`), and reaching satiates after use. `main.py`
+  still uses the camera/phone.
 
 ## The longer arc
 

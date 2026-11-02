@@ -1,0 +1,247 @@
+"""
+A teacher that lives in the habitat, not inside Animaculum.
+
+The teacher is a second agent.  It can see the room and the learner's
+behaviour, and it acts through the same kind of body the learner has: a
+gaze, a point, and a voice.  Nothing it knows travels as text into the
+learner; the learner only gets pixels and PCM.
+
+Two backends:
+
+* `ScriptedTeacher` - a small contingent state machine.  It is the baseline
+  and the fallback, and it works without a network.
+* `DeepSeekTeacher` - the same interface, but the decision comes from a
+  DeepSeek chat completion.  The model chooses *what to do next*; a small
+  wrapper enforces the teaching rules (one word, wait for attention, do not
+  flood), because a raw model has no sense of a two-second turn.
+
+The teacher's observation is deliberately a structured view of the shared
+world.  It is not a channel into the learner; the learner never sees this
+dict.  A later version can replace it with the teacher's own camera.
+"""
+
+import json
+import os
+import time
+
+DEFAULT_ENDPOINT = "https://api.deepseek.com/chat/completions"
+DEFAULT_MODEL = "deepseek-chat"
+
+ALLOWED_ACTIONS = {"wait", "look", "point", "say", "repeat"}
+ALLOWED_TARGETS = {"tv", "phone", "bot", "caregiver"}
+
+
+def _load_config(path="configs/teacher.json"):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            return json.load(handle)
+    except (FileNotFoundError, ValueError, OSError):
+        return {}
+
+
+class ScriptedTeacher:
+    """
+    A caregiver that waits for attention, says one word, and repeats after
+    the learner vocalises.  No language model and no text channel.
+    """
+
+    def __init__(self, say_gap=3.0, repeat_gap=1.5):
+        self.say_gap = float(say_gap)
+        self.repeat_gap = float(repeat_gap)
+        self.last_say = {}
+
+    def act(self, observation, now=None):
+        now = float(observation.get("time", time.time())
+                    if now is None else now)
+        bot = observation.get("bot") or {}
+        target = bot.get("looking_at")
+        if bot.get("vocalizing") and target in ("tv", "phone"):
+            if now - self.last_say.get(target, -1e9) >= self.repeat_gap:
+                self.last_say[target] = now
+                return {"action": "repeat", "target": target,
+                        "why": "the learner vocalised while looking at it"}
+        if target in ("tv", "phone") and (observation.get(target) or {}).get("on"):
+            if now - self.last_say.get(target, -1e9) >= self.say_gap:
+                self.last_say[target] = now
+                return {"action": "say", "target": target,
+                        "why": "the learner is looking at this"}
+        if target == "caregiver":
+            return {"action": "look", "target": "bot",
+                    "why": "the learner is looking at me"}
+        # If attention never landed, a caregiver still calls once in a while.
+        # This is the difference between "waiting forever" and "teaching".
+        for name in ("tv", "phone"):
+            if not (observation.get(name) or {}).get("on"):
+                continue
+            if now - self.last_say.get(name, -1e9) >= self.say_gap * 2.0:
+                self.last_say[name] = now
+                return {"action": "say", "target": name,
+                        "why": "calling attention to this"}
+        return {"action": "wait", "why": "wait for attention"}
+
+    def stats(self):
+        return {"backend": "scripted", "say_gap": self.say_gap}
+
+
+def _prompt(observation):
+    return (
+        "You are the caregiver in a small room. A learner is in front of you. "
+        "You can see what it looks at and hear whether it is vocalising.\n"
+        "The room has a television (word 'ball') and a phone (word 'outside'). "
+        "Each can be on or off. Teach like a person, not a label printer:\n"
+        "- wait until the learner looks at the object;\n"
+        "- one short word per turn;\n"
+        "- if it vocalises while looking at an object, repeat that word;\n"
+        "- do not flood it with words.\n"
+        "Return only one JSON object, no prose, in one of these forms:\n"
+        '{"action":"wait"}'
+        '{"action":"look","target":"bot|tv|phone"}'
+        '{"action":"point","target":"tv|phone"}'
+        '{"action":"say","target":"tv|phone","text":"ball"}'
+        '{"action":"repeat","target":"tv|phone","text":"ball"}\n'
+        "Observation:\n" + json.dumps(observation, ensure_ascii=False)
+    )
+
+
+def _parse_action(content):
+    text = (content or "").strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:].strip()
+    try:
+        action = json.loads(text)
+    except ValueError:
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end <= start:
+            raise
+        action = json.loads(text[start:end + 1])
+    if not isinstance(action, dict):
+        raise ValueError("teacher action is not an object")
+    name = str(action.get("action") or "").strip().lower()
+    if name not in ALLOWED_ACTIONS:
+        raise ValueError("unknown teacher action: %r" % name)
+    target = action.get("target")
+    if target is not None and str(target) not in ALLOWED_TARGETS:
+        raise ValueError("unknown teacher target: %r" % target)
+    clean = {"action": name}
+    if target is not None:
+        clean["target"] = str(target)
+    text = action.get("text")
+    if text is not None:
+        text = str(text).strip()
+        if text:
+            clean["text"] = text[:80]
+    if action.get("why"):
+        clean["why"] = str(action["why"])[:160]
+    return clean
+
+
+class DeepSeekTeacher:
+    """
+    The same teacher interface, decided by a DeepSeek chat model.
+
+    The API key is read from the environment (or a configured variable); it
+    is never stored in the repository.  Any network/parse failure falls back
+    to the scripted teacher, so the room keeps running.
+    """
+
+    def __init__(self, api_key=None, model=DEFAULT_MODEL,
+                 endpoint=DEFAULT_ENDPOINT, timeout=20.0, post=None,
+                 fallback=None, temperature=0.3):
+        self.api_key = api_key or ""
+        self.model = model or DEFAULT_MODEL
+        self.endpoint = endpoint or DEFAULT_ENDPOINT
+        self.timeout = float(timeout)
+        self._post = post
+        self.fallback = fallback or ScriptedTeacher()
+        self.temperature = float(temperature)
+        self.last_error = None
+        self.calls = 0
+        self.failures = 0
+
+    def _request(self, payload):
+        if self._post is not None:
+            return self._post(self.endpoint, payload, self.timeout)
+        import requests
+        return requests.post(
+            self.endpoint,
+            headers={"Authorization": "Bearer %s" % self.api_key,
+                     "Content-Type": "application/json"},
+            json=payload, timeout=self.timeout)
+
+    def act(self, observation, now=None):
+        if not self.api_key:
+            self.last_error = "no DeepSeek API key"
+            return self.fallback.act(observation, now)
+        payload = {
+            "model": self.model,
+            "temperature": self.temperature,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system",
+                 "content": "You are a careful caregiver. Return JSON only."},
+                {"role": "user", "content": _prompt(observation)},
+            ],
+        }
+        try:
+            self.calls += 1
+            response = self._request(payload)
+            if getattr(response, "status_code", 200) >= 400:
+                raise RuntimeError("HTTP %s" % response.status_code)
+            data = response.json()
+            content = data["choices"][0]["message"]["content"]
+            action = _parse_action(content)
+            self.last_error = None
+            return action
+        except Exception as exc:          # noqa: BLE001 - a teacher must not stop the room
+            self.failures += 1
+            self.last_error = "%s: %s" % (type(exc).__name__, exc)
+            return self.fallback.act(observation, now)
+
+    def stats(self):
+        return {"backend": "deepseek", "model": self.model,
+                "calls": self.calls, "failures": self.failures,
+                "last_error": self.last_error}
+
+
+class TeacherLoop:
+    """Ask the teacher at a human turn rate, not at the frame rate."""
+
+    def __init__(self, teacher, period_s=3.0):
+        self.teacher = teacher
+        self.period_s = float(period_s)
+        self.last = -1e9
+        self.actions = 0
+
+    def consider(self, observation, now=None):
+        now = time.time() if now is None else float(now)
+        if now - self.last < self.period_s:
+            return None
+        self.last = now
+        self.actions += 1
+        return self.teacher.act(observation, now)
+
+
+def build_teacher(config_path="configs/teacher.json"):
+    """
+    Build the configured teacher, or the scripted baseline.
+
+    A missing config, a missing key, or `provider: scripted` all produce the
+    same safe teacher.  `configs/teacher.example.json` documents the fields.
+    """
+    config = _load_config(config_path)
+    provider = str(config.get("provider") or "scripted").lower()
+    if provider in ("deepseek", "deepseek-chat"):
+        env_name = config.get("api_key_env") or "DEEPSEEK_API_KEY"
+        api_key = os.environ.get(env_name, "")
+        if not api_key:
+            print("Teacher: no %s; using the scripted caregiver." % env_name)
+            return ScriptedTeacher()
+        return DeepSeekTeacher(
+            api_key=api_key,
+            model=config.get("model") or DEFAULT_MODEL,
+            endpoint=config.get("endpoint") or DEFAULT_ENDPOINT,
+            timeout=config.get("timeout_s", 20.0),
+        )
+    return ScriptedTeacher()

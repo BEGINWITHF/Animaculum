@@ -154,6 +154,10 @@ class Habitat:
         self.tv_on = False
         self.phone_on = False
         self.caregiver = {"x": 4.62, "y": 2.86, "heading": math.pi}
+        self.caregiver_auto = True
+        self.teacher = {"gaze": "bot", "point": None, "last_said": None}
+        self._bot_voice_at = -1e9
+        self._last_look = {}
         self._press_flash = 0.0
         self._reach_flash = 0.0
         self._events = []                 # (at_s, float samples) transients
@@ -188,6 +192,7 @@ class Habitat:
                       for key, value in self.agent.items()},
             "tv_on": bool(self.tv_on),
             "phone_on": bool(self.phone_on),
+            "caregiver_auto": bool(self.caregiver_auto),
             "buttons": [round(float(b["down"]), 3) for b in self.buttons],
             "caregiver": {"x": round(float(self.caregiver["x"]), 3),
                           "y": round(float(self.caregiver["y"]), 3)},
@@ -206,6 +211,7 @@ class Habitat:
             self.time = max(0.0, float(state.get("time", 0.0)))
             self.tv_on = bool(state.get("tv_on", False))
             self.phone_on = bool(state.get("phone_on", False))
+            self.caregiver_auto = bool(state.get("caregiver_auto", True))
             for index, value in enumerate(state.get("buttons") or []):
                 if index < len(self.buttons):
                     self.buttons[index]["down"] = max(0.0, float(value))
@@ -298,12 +304,102 @@ class Habitat:
             self._phone_feed_audio = np.asarray(
                 audio, dtype=np.float32).reshape(-1)
 
+    # -- the other agent -------------------------------------------------
+
+    def _looking_at(self, x, y, cone=0.55):
+        dx, dy = float(x) - self.agent["x"], float(y) - self.agent["y"]
+        if math.hypot(dx, dy) < 0.05:
+            return True
+        delta = _wrap(math.atan2(dy, dx) - self.agent["heading"])
+        return abs(delta) <= cone
+
+    def teacher_observation(self):
+        """
+        What the teacher can see and hear, in a structured form.
+
+        This dict is for the teacher only.  It is never passed to
+        `SensorySystem` or `Words`; the learner sees a frame and hears PCM.
+        """
+        candidates = (
+            ("tv", 3.0, 0.10, self.tv_on, "ball"),
+            ("phone", 5.12, 1.95, self.phone_on, "outside"),
+            ("caregiver", self.caregiver["x"], self.caregiver["y"],
+             True, None),
+        )
+        looked, nearest = None, 1e9
+        for name, x, y, on, word in candidates:
+            current = self._looking_at(x, y)
+            recent = (self.time - self._last_look.get(name, -1e9)) <= 2.0
+            if not current and not recent:
+                continue
+            distance = math.hypot(x - self.agent["x"], y - self.agent["y"])
+            score = distance + (0.0 if current else 5.0)
+            if score < nearest:
+                looked, nearest = name, score
+        return {
+            "time": round(float(self.time), 3),
+            "bot": {"looking_at": looked,
+                    "vocalizing": (self.time - self._bot_voice_at) < 1.5},
+            "tv": {"on": bool(self.tv_on), "word": "ball"},
+            "phone": {"on": bool(self.phone_on), "word": "outside"},
+            "teacher": {"x": round(self.caregiver["x"], 2),
+                        "y": round(self.caregiver["y"], 2)},
+        }
+
+    @staticmethod
+    def _teacher_word(target):
+        return "outside" if target == "phone" else "ball"
+
+    def teacher_action(self, action, voice=None):
+        """
+        Apply a teacher action to the world: gaze, point, or speech.
+
+        The action comes from the teacher model; the learner never receives
+        its dict.  Speech is placed in the room as PCM at the caregiver's
+        position, so the same ear and gate apply.
+        """
+        name = str((action or {}).get("action") or "").lower()
+        target = (action or {}).get("target")
+        if name in ("say", "repeat", "look", "point"):
+            self.caregiver_auto = False
+        if name in ("say", "repeat"):
+            text = str((action or {}).get("text") or "").strip()
+            if not text:
+                text = self._teacher_word(target)
+            samples = None
+            if voice is not None:
+                try:
+                    samples = voice.speak(text, target=target)
+                except Exception:          # noqa: BLE001 - a voice must not stop the room
+                    samples = None
+            if samples is None:
+                word = self._teacher_word(target)
+                f1, f2 = (PHONE_WORD if word == "outside" else TV_WORD)
+                samples = _vowel(f1, f2, 300)
+            samples = np.asarray(samples, dtype=np.float32).reshape(-1)
+            if samples.size:
+                self._events.append((self.time + 0.15, samples * 0.9))
+                self.teacher["last_said"] = text
+                self.teacher["gaze"] = target or "bot"
+        elif name == "look":
+            self.teacher["gaze"] = target or "bot"
+        elif name == "point":
+            self.teacher["point"] = target
+            self.teacher["gaze"] = target or "bot"
+        return action
+
     def tick(self):
         """Advance the short visual transients once per action, not per look."""
         self._reach_flash = max(0.0, self._reach_flash - 1.0)
         self._press_flash = max(0.0, self._press_flash - 1.0)
         for button in self.buttons:
             button["down"] = max(0.0, button["down"] - 1.0)
+        for name, x, y in (("tv", 3.0, 0.10),
+                           ("phone", 5.12, 1.95),
+                           ("caregiver", self.caregiver["x"],
+                            self.caregiver["y"])):
+            if self._looking_at(x, y):
+                self._last_look[name] = self.time
 
     # -- the eye ---------------------------------------------------------
 
@@ -586,9 +682,10 @@ class Habitat:
             else:
                 self._add_loop(out, self._tv_loop, 1.55 * self._gain(3.0, 0.1),
                                start)
-            self._add_loop(out, self._care_tv_loop,
-                           1.55 * self._gain(self.caregiver["x"],
-                                             self.caregiver["y"]), start)
+            if self.caregiver_auto:
+                self._add_loop(out, self._care_tv_loop,
+                               1.55 * self._gain(self.caregiver["x"],
+                                                 self.caregiver["y"]), start)
         if self.phone_on:
             if self._phone_feed_audio is not None and len(self._phone_feed_audio):
                 self._add_loop(out, self._phone_feed_audio,
@@ -596,9 +693,10 @@ class Habitat:
             else:
                 self._add_loop(out, self._phone_loop,
                                1.10 * self._gain(5.12, 1.95), start)
-            self._add_loop(out, self._care_phone_loop,
-                           1.55 * self._gain(self.caregiver["x"],
-                                             self.caregiver["y"]), start)
+            if self.caregiver_auto:
+                self._add_loop(out, self._care_phone_loop,
+                               1.55 * self._gain(self.caregiver["x"],
+                                                 self.caregiver["y"]), start)
 
         begin = self.time
         end = begin + seconds
@@ -623,6 +721,8 @@ class Habitat:
 
     def speak(self, commands):
         """Put the bot's own voice into the room at its mouth."""
+        if commands:
+            self._bot_voice_at = self.time
         at = self.time
         for command in commands or []:
             if command.get("cmd") == "say":

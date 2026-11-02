@@ -23,6 +23,8 @@ from core.host_ingest import HostIngest
 from core.imitation import ImitationLoop
 from core.memory_pipeline import MemoryPipeline, visual_salience
 from core.sensory import SensorySystem
+from core.teacher import build_teacher, TeacherLoop
+from core.teacher_voice import build_teacher_voice
 from core.voice import Voice
 
 
@@ -55,6 +57,8 @@ def main():
                         learn=lambda *a, **k: None)
     voice = Voice()
     imitation = ImitationLoop()
+    teacher_loop = TeacherLoop(build_teacher(), period_s=3.0)
+    teacher_voice = build_teacher_voice()
     said = 0
     answer = {}
 
@@ -69,6 +73,11 @@ def main():
         )
         if entry is None:
             senses.seeing.undo_last()
+
+        action = teacher_loop.consider(eye.habitat.teacher_observation(),
+                                       eye.habitat.time)
+        if action:
+            eye.habitat.teacher_action(action, teacher_voice)
 
         answer = ingest("sound", eye.hear(0.5).tobytes(),
                         {"device": "room", "sample_rate": eye.rate,
@@ -114,6 +123,9 @@ def main():
           % (args.steps, said, len(senses.words.templates),
              len(senses.words.pairs), answer.get("recorded")))
     print("imitation %s" % imitation.stats())
+    print("teacher %s" % (teacher_loop.teacher.stats()
+                          if hasattr(teacher_loop.teacher, "stats")
+                          else "scripted"))
     if args.frame:
         import cv2
         cv2.imwrite(args.frame, cv2.cvtColor(eye.see(), cv2.COLOR_RGB2BGR))

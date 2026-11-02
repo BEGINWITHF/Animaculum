@@ -1,0 +1,156 @@
+"""
+Tests for the teacher agent: a second body in the room, not a text channel.
+
+The teacher may use a language model, but the learner still only receives
+pixels and PCM.  These tests keep that interface honest.
+"""
+
+import os
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from core.habitat import Habitat                      # noqa: E402
+from core.teacher import (                             # noqa: E402
+    DeepSeekTeacher,
+    ScriptedTeacher,
+    TeacherLoop,
+)
+from core.teacher_voice import CvVoice                 # noqa: E402
+
+
+def _observation(habitat):
+    return habitat.teacher_observation()
+
+
+def test_the_scripted_teacher_waits_for_attention_then_says_one_word():
+    habitat = Habitat()
+    habitat.tv_on = True
+    habitat.agent.update({"x": 3.0, "y": 2.0, "heading": -1.5708})
+    teacher = ScriptedTeacher(say_gap=3.0)
+
+    first = teacher.act(_observation(habitat), now=10.0)
+    second = teacher.act(_observation(habitat), now=10.5)
+
+    assert first["action"] == "say"
+    assert first["target"] == "tv"
+    assert second["action"] == "wait"
+
+
+def test_the_scripted_teacher_repeats_after_the_learner_vocalises():
+    habitat = Habitat()
+    habitat.tv_on = True
+    habitat.agent.update({"x": 3.0, "y": 2.0, "heading": -1.5708})
+    habitat.teacher_action({"action": "look", "target": "tv"})
+    habitat._bot_voice_at = habitat.time
+    teacher = ScriptedTeacher()
+
+    action = teacher.act(_observation(habitat), now=20.0)
+
+    assert action["action"] == "repeat"
+    assert action["target"] == "tv"
+
+
+class _Response:
+    def __init__(self, content, status=200):
+        self.status_code = status
+        self._content = content
+
+    def json(self):
+        return {"choices": [{"message": {"content": self._content}}]}
+
+
+def test_the_deepseek_teacher_parses_one_json_action():
+    calls = []
+
+    def post(endpoint, payload, timeout):
+        calls.append((endpoint, payload, timeout))
+        return _Response('{"action":"say","target":"tv","text":"ball"}')
+
+    teacher = DeepSeekTeacher(api_key="test-key", post=post)
+    action = teacher.act({"time": 0.0, "bot": {"looking_at": "tv"},
+                          "tv": {"on": True}, "phone": {"on": False}})
+
+    assert action == {"action": "say", "target": "tv", "text": "ball"}
+    assert calls and calls[0][1]["model"] == "deepseek-chat"
+    assert teacher.calls == 1
+    assert teacher.failures == 0
+
+
+def test_a_bad_model_answer_falls_back_to_the_scripted_teacher():
+    def post(endpoint, payload, timeout):
+        return _Response("this is not json")
+
+    teacher = DeepSeekTeacher(api_key="test-key", post=post)
+    action = teacher.act({"time": 0.0, "bot": {"looking_at": "tv"},
+                          "tv": {"on": True}, "phone": {"on": False}})
+
+    assert action["action"] in {"say", "repeat", "wait", "look", "point"}
+    assert teacher.failures == 1
+    assert teacher.last_error
+
+
+def test_a_missing_key_uses_the_scripted_teacher():
+    teacher = DeepSeekTeacher(api_key="")
+    action = teacher.act({"time": 0.0, "bot": {"looking_at": "tv"},
+                          "tv": {"on": True}, "phone": {"on": False}})
+
+    assert action["action"] == "say"
+    assert teacher.last_error == "no DeepSeek API key"
+
+
+def test_the_teacher_action_puts_speech_in_the_same_room():
+    habitat = Habitat()
+    habitat.tv_on = True
+    voice = CvVoice()
+
+    habitat.teacher_action({"action": "say", "target": "tv"}, voice)
+    events = len(habitat._events)
+    audio = habitat.audio(0.5)
+
+    assert habitat.caregiver_auto is False
+    assert events >= 1
+    assert float(np.abs(audio).mean()) > 100.0
+
+
+def test_the_teacher_observation_is_structured_only_for_the_teacher():
+    habitat = Habitat()
+    habitat.agent.update({"x": 3.0, "y": 2.0, "heading": -1.5708})
+    observation = habitat.teacher_observation()
+
+    assert observation["bot"]["looking_at"] == "tv"
+    assert observation["tv"]["word"] == "ball"
+    # The eye still has no teacher dict, only a frame.
+    from core.habitat import HabitatEye
+    eye = HabitatEye()
+    assert not hasattr(eye, "teacher_observation_dict")
+    assert eye.see().shape == (240, 320, 3)
+
+
+def test_the_teacher_loop_runs_at_a_turn_rate_not_a_frame_rate():
+    class Counter:
+        def __init__(self):
+            self.calls = 0
+
+        def act(self, observation, now=None):
+            self.calls += 1
+            return {"action": "wait"}
+
+    teacher = Counter()
+    loop = TeacherLoop(teacher, period_s=3.0)
+
+    assert loop.consider({}, now=0.0) == {"action": "wait"}
+    assert loop.consider({}, now=1.0) is None
+    assert loop.consider({}, now=3.1) == {"action": "wait"}
+    assert teacher.calls == 2
+
+
+def test_the_cv_voice_makes_an_audible_word():
+    voice = CvVoice()
+    samples = voice.speak("ball", target="tv")
+
+    assert samples.dtype == np.float32
+    assert samples.size > 0
+    assert float(np.abs(samples).max()) > 0.1

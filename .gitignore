@@ -22,6 +22,10 @@ configs/uplink.json
 # on the phone, and a phone must not be able to stop the bot.
 configs/control.json
 
+# Teacher credentials and endpoint.  The example is committed; the live file
+# may name a different model or endpoint and must not carry a key.
+configs/teacher.json
+
 # Vision weights (OPEN-10).  The detector went with OPEN-10 a - perception is
 # the bot's own now - but a copy downloaded before then is still 3.8MB of
 # ONNX sitting on somebody's disk, and it should never reach the repository.

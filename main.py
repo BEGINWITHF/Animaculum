@@ -19,6 +19,8 @@ from core.parameters import VOICE_TTL_S
 from core import parameters as P
 from core.host_ingest import HostIngest
 from core.imitation import ImitationLoop
+from core.teacher import build_teacher, TeacherLoop
+from core.teacher_voice import build_teacher_voice
 from core.uplink import ObservationServer, API_VERSION
 from core import control as control_panel
 from core import statefile
@@ -436,6 +438,7 @@ class Operator:
         self.voice = None
         self.ingest = None
         self.world = None
+        self.teacher = None
         self.started = time.time()
         self.uplink = None
         # A new process, a new identity.  The panel compares this instead of
@@ -505,6 +508,11 @@ class Operator:
                 world["tv"] = bool(room.get("tv_on"))
                 world["phone"] = bool(room.get("phone_on"))
                 world["caregiver"] = bool(room.get("caregiver"))
+            teacher = getattr(self, "teacher", None)
+            if teacher is not None:
+                stats = getattr(teacher, "stats", None)
+                world["teacher"] = (stats() if callable(stats)
+                                    else {"backend": type(teacher).__name__})
 
         payload = dict(stats)
         payload.update({
@@ -839,6 +847,12 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
                                    learn=brain.learn_from))
         operator.ingest = world_ingest
     imitation = ImitationLoop() if world_mode else None
+    teacher_loop = None
+    teacher_voice = None
+    if world_mode:
+        teacher_loop = TeacherLoop(build_teacher(), period_s=3.0)
+        teacher_voice = build_teacher_voice()
+        operator.teacher = teacher_loop.teacher
     if uplink is not None:
         # CAP-11 stage 3: the self-hearing window opens when the device takes
         # the command, because that is when playback starts.  It used to open
@@ -857,6 +871,16 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
                 break
             
             sense_once(camera, mic)
+
+            # The other agent gets a turn before the ear reads the room.
+            # Its action is a gaze/point/word in the same world; the learner
+            # never receives the teacher's dict.
+            if teacher_loop is not None and getattr(camera, "habitat", None):
+                action = teacher_loop.consider(
+                    camera.habitat.teacher_observation(),
+                    camera.habitat.time)
+                if action:
+                    camera.habitat.teacher_action(action, teacher_voice)
 
             # The room's ear.  It is one PCM buffer from the same microphone
             # model as any device; HostIngest decides what reached the gate.

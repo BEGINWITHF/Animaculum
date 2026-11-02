@@ -14,51 +14,13 @@ Run:
 
 import argparse
 import os
-import time
-
-import numpy as np
 
 from core.body import Body
 from core.forward import FEATURE_DIM, ForwardModel, frame_feature
 from core.memory_pipeline import MemoryPipeline, visual_salience
+from core.policy import ActionChooser
 from core.sensory import SensorySystem
 from core.world import World
-
-
-def centre_fill(frame):
-    """
-    How much of the middle of the view is neither wall nor background.
-
-    A pre-attentive proximity cue: a thing that fills the centre is close.
-    No distance is read from the world, only from the picture.
-    """
-    width = frame.shape[1]
-    strip = frame[:, int(width * 0.40):int(width * 0.60)].astype(int)
-    background = np.array(World.BACKGROUND, dtype=int)
-    wall = np.array(World.WALL, dtype=int)
-    not_background = np.abs(strip - background).sum(axis=2) > 12
-    not_wall = np.abs(strip - wall).sum(axis=2) > 12
-    return float((not_background & not_wall).mean())
-
-
-def steer(frame, attention, step, cooldown=0):
-    """Turn toward the attended column, move while it is small, reach when close."""
-    width = frame.shape[1]
-    if cooldown > 0:
-        return ("turn", 1.0)          # look somewhere else after a reach
-    attention = attention or {}
-    centre = attention.get("center")
-    strength = float(attention.get("strength") or 0.0)
-    if centre is None or strength < 0.20:
-        # Nothing is salient: wander, but do not steer at the (0, 0) that
-        # minMaxLoc returns for a flat wall.
-        return ("move",) if step % 5 else ("turn", 1.0)
-    offset = centre[0] - width / 2.0
-    if abs(offset) > width * 0.15:
-        return ("turn", 1.0 if offset > 0 else -1.0)
-    if centre_fill(frame) > 0.35 or step % 9 == 8:
-        return ("reach",)
-    return ("move",)
 
 
 def main():
@@ -80,9 +42,9 @@ def main():
 
     touched = []
     kept = dropped = 0
-    cooldown = 0
     actions = {"turn": 0, "move": 0, "reach": 0}
     forward = ForwardModel(dim=FEATURE_DIM)
+    chooser = ActionChooser(width=world.width)
     frame = world.render()
     for step in range(args.steps):
         result = senses.see_frame(frame, source="world")
@@ -102,29 +64,28 @@ def main():
 
         attention = analysis.get("attention")
         before = frame_feature(frame)
-        action = steer(frame, attention, step, cooldown)
-        cooldown = max(0, cooldown - 1)
-        actions[action[0]] += 1
-        if action[0] == "turn":
-            world.turn(action[1])
-        elif action[0] == "move":
+        action = chooser.choose(frame, attention, forward)
+        actions[action] += 1
+        if action == "turn":
+            world.turn(chooser.side)
+        elif action == "move":
             outcome = world.move()
             if outcome["blocked"] is not None:
-                action = ("turn", 1.0)
+                action = "turn"
                 actions["move"] -= 1
                 actions["turn"] += 1
-                world.turn(1.0)
+                world.turn(chooser.side)
         else:
             outcome = world.reach()
-            cooldown = 5
             if outcome["touched"] is not None and \
                     outcome["touched"] not in touched:
                 touched.append(outcome["touched"])
+        chooser.used(action)
 
         # The action has happened; the next picture is the consequence, and
         # the forward model learns from the difference (Wolpert et al. 1998).
         frame = world.render()
-        forward.observe(before, action[0], frame_feature(frame))
+        forward.observe(before, action, frame_feature(frame))
 
         if not args.quiet and step % 10 == 0:
             centre = (attention or {}).get("center")
@@ -132,7 +93,7 @@ def main():
             error = forward.mean_error() or 0.0
             print("step %3d  centre %-12s  s %.2f  %-6s  things %d  kept %d"
                   "  fwd %.4f"
-                  % (step, centre, float(strength or 0.0), action[0],
+                  % (step, centre, float(strength or 0.0), action,
                      len(senses.seeing.known_objects), kept, error))
 
     print("\ntouched %s" % touched)

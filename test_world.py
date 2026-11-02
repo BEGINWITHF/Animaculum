@@ -122,42 +122,64 @@ def test_the_view_is_first_person_and_turns_with_the_agent():
 
 
 def test_the_policy_turns_toward_the_attended_column():
-    from run_world import steer
+    from core.policy import ActionChooser
+    chooser = ActionChooser(width=320)
     frame = np.zeros((240, 320, 3), dtype=np.uint8)
     frame[:] = World.BACKGROUND
 
-    right = steer(frame, {"center": (250, 120), "strength": 0.4}, 0)
-    left = steer(frame, {"center": (70, 120), "strength": 0.4}, 0)
+    right = chooser.choose(frame, {"center": (250, 120), "strength": 0.4})
+    right_side = chooser.side
+    left = chooser.choose(frame, {"center": (70, 120), "strength": 0.4})
+    left_side = chooser.side
 
-    assert right == ("turn", 1.0)
-    assert left == ("turn", -1.0)
+    assert (right, right_side) == ("turn", 1)
+    assert (left, left_side) == ("turn", -1)
 
 
 def test_the_policy_moves_when_the_middle_is_empty():
-    from run_world import steer
+    from core.policy import ActionChooser
+    chooser = ActionChooser(width=320)
     frame = np.zeros((240, 320, 3), dtype=np.uint8)
     frame[:] = World.BACKGROUND
 
-    assert steer(frame, {"center": (160, 120), "strength": 0.4}, 0) == ("move",)
+    assert chooser.choose(frame, {"center": (160, 120),
+                                  "strength": 0.4}) == "move"
 
 
 def test_the_policy_reaches_when_the_middle_is_filled():
-    from run_world import centre_fill, steer
+    from core.policy import ActionChooser
+    chooser = ActionChooser(width=320)
     frame = np.zeros((240, 320, 3), dtype=np.uint8)
     frame[:] = World.BACKGROUND
     frame[:, 128:192] = (90, 200, 255)
 
-    assert centre_fill(frame) > 0.35
-    assert steer(frame, {"center": (160, 120), "strength": 0.4}, 0) == ("reach",)
+    assert chooser.choose(frame, {"center": (160, 120),
+                                  "strength": 0.4}) == "reach"
+
+
+def test_reaching_is_satied_after_use():
+    """Rankin 2009: the same affordance met again stops winning."""
+    from core.policy import ActionChooser
+    chooser = ActionChooser(width=320)
+    frame = np.zeros((240, 320, 3), dtype=np.uint8)
+    frame[:] = World.BACKGROUND
+    frame[:, 128:192] = (90, 200, 255)
+    attention = {"center": (160, 120), "strength": 0.4}
+    assert chooser.choose(frame, attention) == "reach"
+
+    chooser.used("reach")
+
+    assert chooser.choose(frame, attention) != "reach"
 
 
 def test_the_policy_does_not_steer_at_a_flat_wall():
-    from run_world import steer
+    from core.policy import ActionChooser
+    chooser = ActionChooser(width=320)
     frame = np.zeros((240, 320, 3), dtype=np.uint8)
     frame[:] = World.WALL
 
-    action = steer(frame, {"center": (0, 0), "strength": 0.0}, 3)
-    assert action[0] in ("move", "turn")
+    action = chooser.choose(frame, {"center": (0, 0), "strength": 0.0})
+    assert action in ("move", "turn")
 
 
 def test_the_same_world_and_actions_give_the_same_state():

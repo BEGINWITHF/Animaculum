@@ -1,0 +1,103 @@
+"""
+Action choice: let affordances compete, and let the forward model vote.
+
+Cisek (2007) describes action selection as a competition between the
+affordances a scene offers, not a single command computed after recognition;
+Tucker & Ellis (1998) showed that seen objects potentiate actions.  This
+module is the smallest version of that for the world: turning, moving and
+reaching each get a score from what the eye is doing, and the highest wins.
+
+The forward model adds a second voice: an action whose prediction error is
+falling is an action the bot is learning, and `Oudeyer, Gottlieb & Lopes
+(2016)` make learning progress - not raw surprise - the intrinsic reward.
+The bonus is small; perception still decides most of the time.
+
+Reaching is satiated after use (Rankin et al. 2009): the same affordance met
+again and again stops winning, which is what lets the bot leave a thing it
+has already touched instead of reaching at it forever.
+"""
+
+import numpy as np
+
+from core.forward import frame_feature
+
+
+class ActionChooser:
+    """One competition per step, with a short memory of having just reached."""
+
+    def __init__(self, width=320, satiation=1.2, recovery=0.2,
+                 curiosity=0.20):
+        self.width = int(width)
+        self.steps = 0
+        self.satiation = 0.0
+        self.satiation_step = float(satiation)
+        self.recovery = float(recovery)
+        self.curiosity = float(curiosity)
+
+    # -- the voices ------------------------------------------------------
+
+    def affordances(self, frame, attention):
+        """How strongly each action is offered by the current view."""
+        attention = attention or {}
+        strength = float(attention.get("strength") or 0.0)
+        centre = attention.get("center")
+        fill = float(frame_feature(frame)[-1])
+
+        offset = 0.0
+        if centre is not None and self.width:
+            offset = (centre[0] - self.width / 2.0) / float(self.width)
+        side = 1 if offset > 0 else -1
+
+        if strength < 0.30:
+            # A flat wall still has an edge that minMaxLoc calls a peak; do
+            # not steer at it, just move through the room.
+            return {"turn": 0.20, "move": 0.60, "reach": 0.0,
+                    "turn_side": side}
+
+        scores = {
+            "turn": 0.25 + 0.75 * min(1.0, abs(offset) * 2.0),
+            "move": 0.10,
+            "reach": 0.0,
+            "turn_side": side,
+        }
+        if abs(offset) < 0.18:
+            scores["move"] = 0.35 + 0.45 * (1.0 - fill)
+        scores["reach"] = 0.15 + 1.40 * fill
+        return scores
+
+    def progress(self, forward, action):
+        """Learning progress for one action, in -1..1 (0 when unknown)."""
+        if forward is None:
+            return 0.0
+        values = forward.errors.get(action, [])
+        if len(values) < 12:
+            return 0.0
+        recent = float(np.mean(values[-5:]))
+        before = float(np.mean(values[-15:-10]))
+        if before <= 1e-12:
+            return 0.0
+        return max(-1.0, min(1.0, (before - recent) / before))
+
+    def choose(self, frame, attention, forward=None):
+        """Return 'turn', 'move' or 'reach', with `side` in the chooser."""
+        self.steps += 1
+        scores = self.affordances(frame, attention)
+        if self.steps % 6 == 0:
+            # A creature that only ever goes straight gets stuck on a wall;
+            # every few steps, looking around is worth something.
+            scores["turn"] += 0.5
+        for action in ("turn", "move", "reach"):
+            if forward is not None:
+                scores[action] += self.curiosity * self.progress(forward,
+                                                                 action)
+        scores["reach"] -= self.satiation
+        self.side = int(scores["turn_side"])
+        action = max(("turn", "move", "reach"), key=lambda name: scores[name])
+        return action
+
+    def used(self, action):
+        """Tell the chooser what was just done, so the next step differs."""
+        if action == "reach":
+            self.satiation = self.satiation_step
+        else:
+            self.satiation = max(0.0, self.satiation - self.recovery)

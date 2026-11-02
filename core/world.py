@@ -93,6 +93,8 @@ class World:
             if thing.distance_to(nx, ny) < thing.radius + 2.0:
                 blocked = thing.ident
                 break
+        if blocked is None and nx == self.agent["x"] and ny == self.agent["y"]:
+            blocked = "wall"
         if blocked is None:
             self.agent["x"], self.agent["y"] = nx, ny
         self.time += 0.1

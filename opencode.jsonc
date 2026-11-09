@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "animaculum-memory": {
+        "type": "local",
+        "command": ["python", "memory_plugin/server.py"],
+        "cwd": ".",
+        "environment": {
+          "ANIMACULUM_MEMORY_DB": "data/memory_plugin/memory.sqlite3"
+        },
+        "codemode": false
+      }
+    }
+  }
+}

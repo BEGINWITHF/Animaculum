@@ -326,6 +326,11 @@ shapes and not words.
 - **World runs** (`OPEN-55`) - `python main.py --world-list` lists the
   timestamped runs, and `--world-resume NAME` continues one. A run is a
   directory, not a memory.
+- **Local video on the room's screens** (`OPEN-59`) - `run_habitat.py` and
+  `main.py --world` accept `--tv-video` / `--phone-video`; frames are read at
+  room time and audio is decoded with optional ffmpeg. Only the rendered
+  screen and mixed room audio reach the learner; paths and container metadata
+  stay in the environment.
 - **Two heard forms** (`OPEN-56`) - a sequence is tried at every split point
   and the two halves are resolved separately (`red` + `cup`). When two splits
   tie on meaning, the order that has been heard more often wins, and

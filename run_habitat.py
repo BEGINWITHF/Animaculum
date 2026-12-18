@@ -37,6 +37,10 @@ def main():
     parser.add_argument("--frame", default=None,
                         help="write the last first-person view to a PNG")
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--tv-video", default=None,
+                        help="play a local video file on the television")
+    parser.add_argument("--phone-video", default=None,
+                        help="play a local video file on the phone screen")
     args = parser.parse_args()
 
     data = args.data
@@ -46,6 +50,15 @@ def main():
     world_path = os.path.join(data, "world_state.json")
     eye = HabitatEye(state=statefile.load(world_path))
     eye.run_name = os.path.basename(data)
+    media_feeds = []
+    if args.tv_video:
+        from core.media_feed import attach_video
+        media_feeds.append((attach_video(eye.habitat, args.tv_video, "tv"),
+                            "tv"))
+    if args.phone_video:
+        from core.media_feed import attach_video
+        media_feeds.append((attach_video(eye.habitat, args.phone_video,
+                                         "phone"), "phone"))
 
     senses = SensorySystem(os.path.join(data, "senses"))
     pipeline = MemoryPipeline(data_dir=os.path.join(data, "memory"),
@@ -64,6 +77,8 @@ def main():
     answer = {}
 
     for step in range(args.steps):
+        for feed, target in media_feeds:
+            feed.apply(eye.habitat, target=target, now=eye.habitat.time)
         result = senses.see_frame(eye.see(), source="world")
         analysis = result.get("analysis") or {}
         what = analysis.get("what") or []
@@ -117,6 +132,8 @@ def main():
                      len(senses.words.templates), tag))
 
     statefile.save(world_path, eye.state())
+    for feed, _target in media_feeds:
+        feed.close()
     statefile.save(os.path.join(data, "body_state.json"), body.state())
     senses._save_state(force=True)
     print("\n%s" % eye.state())

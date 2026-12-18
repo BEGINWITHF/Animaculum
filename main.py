@@ -752,7 +752,7 @@ def start_control(operator):
 
 
 def main(host_only=False, world_mode=False, world_data=None, fresh=False,
-         world_steps=None):
+         world_steps=None, tv_video=None, phone_video=None):
     """
     Main loop - AI experiences world through senses only
     No text input, no text output
@@ -786,6 +786,7 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
     # Initialize sensory inputs
     mic = MicrophoneInput()
     camera = CameraInput()
+    media_feeds = []
     if host_only:
         camera.available = False
         mic.available = False
@@ -801,6 +802,15 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
         world_path = os.path.join(data_root, "world_state.json")
         camera = HabitatEye(state=statefile.load(world_path))
         camera.run_name = os.path.basename(data_root)
+        media_feeds = []
+        if tv_video:
+            from core.media_feed import attach_video
+            media_feeds.append((attach_video(camera.habitat, tv_video, "tv"),
+                                "tv"))
+        if phone_video:
+            from core.media_feed import attach_video
+            media_feeds.append((attach_video(camera.habitat, phone_video,
+                                             "phone"), "phone"))
         mic.available = False
         print("World: first-person room in, voice/room out (M2 habitat).")
         print("       TV, buttons, phone, caregiver; audio through the same ear.")
@@ -873,6 +883,9 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
                 break
             
             sense_once(camera, mic)
+            for feed, target in media_feeds:
+                feed.apply(camera.habitat, target=target,
+                           now=camera.habitat.time)
 
             # The other agent gets a turn before the ear reads the room.
             # Its action is a gaze/point/word in the same world; the learner
@@ -1031,6 +1044,8 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
                 # The room persists too: the same walls and the same button
                 # states when it wakes up, not a new random test range.
                 statefile.save(world_path, camera.state())
+            for feed, _target in media_feeds:
+                feed.close()
 
 if __name__ == "__main__":
     if "--world-list" in sys.argv:
@@ -1061,6 +1076,17 @@ if __name__ == "__main__":
         index = sys.argv.index("--world-steps")
         if index + 1 < len(sys.argv):
             world_steps = int(sys.argv[index + 1])
+    tv_video = None
+    if "--tv-video" in sys.argv:
+        index = sys.argv.index("--tv-video")
+        if index + 1 < len(sys.argv):
+            tv_video = sys.argv[index + 1]
+    phone_video = None
+    if "--phone-video" in sys.argv:
+        index = sys.argv.index("--phone-video")
+        if index + 1 < len(sys.argv):
+            phone_video = sys.argv[index + 1]
     main(host_only="--host-only" in sys.argv, world_mode=world,
          world_data=world_data, fresh="--fresh" in sys.argv,
-         world_steps=world_steps)
+         world_steps=world_steps, tv_video=tv_video,
+         phone_video=phone_video)

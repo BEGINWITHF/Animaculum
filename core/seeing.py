@@ -237,7 +237,7 @@ def _attended_region(regions, saliency, center):
 
 # OPEN-57: a word refers to the thing attention is on, not to the whole frame.
 #
-# Words.bind / Words.observe used to key their association by every category
+# Word learning used to key its association by every category
 # in the frame (`sorted(set(last_induction))`), so the same cup on a different
 # table was a different referent and two things present together blurred into
 # one scene key.  The proposal above already decides which region attention

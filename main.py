@@ -26,6 +26,7 @@ from core import control as control_panel
 from core import statefile
 from core.body import Body
 from core.voice import Voice
+from core.seeing import scene_key
 from core import hardware
 import uplink_config
 
@@ -290,8 +291,9 @@ def sense_once(camera, mic):
                 else:
                     if getattr(senses, "words", None) is not None:
                         # CAP-11: learn words only from what was memorised.
-                        scene = "|".join(sorted(set(
-                            senses.seeing.last_induction or [])))
+                        # OPEN-57: the referent is the category attention is
+                        # on, not every category present in the frame.
+                        scene = scene_key(senses.seeing)
                         senses.words.observe(sound.get("data"),
                                              getattr(mic, "rate", 44100), scene)
                 brain.learn_from(entry, senses.hearing.last_induction,
@@ -923,7 +925,8 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
                     # so the name branch used to talk in its sleep.
                     induction = [str(key) for key in
                                  (senses.seeing.last_induction or [])]
-                    scene = "|".join(sorted(set(induction)))
+                    # OPEN-57: a single name is about the attended thing.
+                    scene = scene_key(senses.seeing)
                     calls = []
                     if not pipeline.asleep:
                         # Two things in front of it, and both have forms:

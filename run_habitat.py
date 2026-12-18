@@ -23,6 +23,7 @@ from core.host_ingest import HostIngest
 from core.imitation import ImitationLoop
 from core.memory_pipeline import MemoryPipeline, visual_salience
 from core.sensory import SensorySystem
+from core.seeing import scene_key
 from core.teacher import build_teacher, TeacherLoop
 from core.teacher_voice import build_teacher_voice
 from core.voice import Voice
@@ -91,8 +92,8 @@ def main():
                 senses.words, voice, answer.get("heard_units") or [],
                 time.time(), body)
 
-        scene = "|".join(sorted(set(str(key) for key in
-                                     (senses.seeing.last_induction or []))))
+        # OPEN-57: name the attended thing, not the whole-frame category set.
+        scene = scene_key(senses.seeing)
         calls = imitation_calls or ([] if pipeline.asleep else
                                     voice.name(senses.words, scene, time.time(),
                                                body, scene_at=getattr(

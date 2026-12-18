@@ -71,6 +71,10 @@ running for real, long enough for the data to mean anything.
   it is. The panel sends a whole phrase as one sound, so the host can recognise
   two or three syllables rather than one. It is recognition, not understanding
   of a referent yet, and it does not steer any action.
+- **Object-level reference** (`OPEN-57`) - a heard or spoken form now binds to
+  the ledger key of the region attention is on (`last_attended`), not to the
+  set of every category in the frame; the whole-frame key remains only a
+  fallback when no attended region exists.
 - **Reference with a disambiguation bias** (`OPEN-42`) - a heard sequence that
   does not match a known form is treated as a new word, and an unnamed scene
   is preferred over a named one (`Markman & Wachtel 1988`; graded, not a

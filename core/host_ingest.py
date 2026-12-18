@@ -27,6 +27,7 @@ import time
 
 from core.memory_pipeline import audio_salience, visual_salience
 from core.parameters import PROMOTE_MIN_AGE_S
+from core.seeing import scene_key
 from core.uplink import UplinkError
 
 # What a decoded frame may cost.  The body limit is 8 MB of JPEG, and a JPEG
@@ -397,7 +398,9 @@ class HostIngest:
         words = getattr(self.senses, "words", None)
         if words is None:
             return
-        scene = "|".join(sorted(set(self.senses.seeing.last_induction or [])))
+        # OPEN-57: bind heard syllables to the thing attention is on, not to
+        # every category present in the frame.
+        scene = scene_key(self.senses.seeing)
         try:
             units = words.observe(samples, rate, scene)
         except Exception:                   # noqa: BLE001 - never kill the host

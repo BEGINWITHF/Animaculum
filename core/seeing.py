@@ -235,6 +235,32 @@ def _attended_region(regions, saliency, center):
     return max(range(len(regions)), key=lambda i: mass(regions[i]))
 
 
+# OPEN-57: a word refers to the thing attention is on, not to the whole frame.
+#
+# Words.bind / Words.observe used to key their association by every category
+# in the frame (`sorted(set(last_induction))`), so the same cup on a different
+# table was a different referent and two things present together blurred into
+# one scene key.  The proposal above already decides which region attention
+# is on; its ledger key is the object-level referent, while the whole-frame
+# set remains only a fallback for a seeing object that has no attended key.
+# This is the attention-coupled reference the IO plan named as the next step
+# for M3 (2026-11-02), not a new kind of representation.
+def scene_key(seeing):
+    """
+    The referent key a word heard or spoken right now is about.
+
+    Attention lands on one proposed region; that region's ledger key is the
+    referent.  Falls back to the whole-frame set when there is no attended
+    region, which keeps older state and minimal test doubles working.
+    """
+    attended = getattr(seeing, "last_attended", None)
+    if attended is not None:
+        return str(attended)
+    keys = sorted({str(key) for key in
+                   (getattr(seeing, "last_induction", None) or [])})
+    return "|".join(keys)
+
+
 def _describe_region(gray, hsv, saliency, mask, box, gabors, precision=0.0):
     """
     One region as a flat, ordered list of floats.
@@ -418,6 +444,10 @@ class SeeingSystem:
         # came.  This is the gate's input: not what was seen but which barely
         # known corner of the ledger it landed in (CAP-7).
         self.last_induction = []
+        # The ledger key of the region attention was on this act of seeing
+        # (OPEN-57); None when no region was described.  This is the key a
+        # word binds to, not the whole-frame set of every category present.
+        self.last_attended = None
         # When that induction happened.  A name is about something in front
         # of it, not about the last thing it saw an hour ago (2026-11-02).
         self.last_induction_at = 0.0
@@ -651,6 +681,8 @@ class SeeingSystem:
                                    float(self.focus_level))
         if not regions:
             self.last_induction = []
+            self.last_attended = None
+            self.last_induction_at = 0.0
             self._last_journal = None
             self.it_objects = []
             return []
@@ -666,14 +698,15 @@ class SeeingSystem:
             got = _describe_region(gray, hsv, saliency, component, box,
                                    gabors, precision)
             if got is not None:
-                described.append(got)
+                described.append((got[0], got[1], index == attended))
 
         # One ordered sequence, order = priority (OPEN-21 A).  "Recognized
         # first, appearance second" has no pre-attentive counterpart -
         # nothing here recognizes anything yet - and salience is what picks
         # first, so what would catch the eye comes first.
         described.sort(key=lambda item: -item[0])
-        what = [descriptor for _salience, descriptor in described[:MAX_REGIONS]]
+        selected = described[:MAX_REGIONS]
+        what = [descriptor for _salience, descriptor, _attended in selected]
 
         # One frame, one journal: everything this induction does can be put
         # back if the gate discards the frame (see `undo_last`).
@@ -681,6 +714,15 @@ class SeeingSystem:
         self.last_induction = [
             self._induct(descriptor) for descriptor in what
         ]
+        # OPEN-57: keep the attended region's key beside the per-frame list.
+        # `last_induction` is ordered by salience; the attended region can sit
+        # anywhere in it, so its identity has to be carried through the sort.
+        self.last_attended = None
+        for (_salience, _descriptor, attended_flag), key in zip(
+                selected, self.last_induction):
+            if attended_flag:
+                self.last_attended = key
+                break
         self.last_induction_at = time.time()
 
         self.it_objects = what
@@ -708,6 +750,11 @@ class SeeingSystem:
         restored = categories.undo(journal, self.known_objects)
         if restored is not None:
             self._next_category = restored
+        # The categories this frame touched are gone again; the referent and
+        # the induction clock must not outlive the frame (OPEN-57).
+        self.last_induction = []
+        self.last_attended = None
+        self.last_induction_at = 0.0
         self._save_state()
         return True
 

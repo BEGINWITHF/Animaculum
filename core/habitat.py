@@ -439,6 +439,7 @@ class Habitat:
                 frame[board:y1, column] = tuple(int(c * 0.55) for c in color)
 
         self._draw_sprites(frame, depth, focal, horizon)
+        self._draw_teacher_cue(frame, focal, horizon)
 
         if fovea:
             frame = self._foveate(frame, fovea_center)
@@ -512,7 +513,8 @@ class Habitat:
         sprites.append((phone, 0.32, 0.56, 0.98, self._phone_image(),
                         self._rect_mask(90, 160), "phone"))
         care = (self.caregiver["x"], self.caregiver["y"])
-        sprites.append((care, 0.66, 1.78, 0.0, *self._caregiver_image(),
+        sprites.append((care, 0.66, 1.78, 0.0,
+                        *self._caregiver_image(self.teacher.get("gaze")),
                         "caregiver"))
         if self._reach_flash > 0:
             sprites.append(((self.agent["x"], self.agent["y"]), 0.34, 0.36,
@@ -569,7 +571,7 @@ class Habitat:
         cv2.circle(image, (21, 62), 20, (54, 112, 54), -1)
         return image
 
-    def _caregiver_image(self):
+    def _caregiver_image(self, gaze=None):
         width, height = 64, 178
         image = np.zeros((height, width, 3), dtype=np.uint8)
         mask = np.zeros((height, width), dtype=np.uint8)
@@ -578,13 +580,74 @@ class Habitat:
         cv2.rectangle(image, (18, 58), (46, 132), (92, 90, 88), -1)
         cv2.circle(image, (32, 34), 22, (176, 166, 156), -1)
         cv2.circle(image, (32, 34), 22, (176, 166, 156), -1)
-        cv2.circle(image, (24, 30), 3, (30, 30, 30), -1)
-        cv2.circle(image, (40, 30), 3, (30, 30, 30), -1)
+        # The teacher's gaze is drawn where a person's is: the eyes turn
+        # toward the target (left/right), so the learner can see it from
+        # the frame alone.  Still pixels, not a field the brain reads.
+        shift_x = self._teacher_gaze_shift(gaze)
+        for eye_x in (24, 40):
+            cv2.circle(image, (eye_x, 30), 4, (235, 235, 235), -1)
+            cv2.circle(image, (eye_x + shift_x, 30), 3, (30, 30, 30), -1)
         cv2.ellipse(image, (32, 44), (7, 3), 0, 0, 180, (120, 100, 96), 1)
         cv2.rectangle(image, (16, 128), (28, 176), (40, 40, 46), -1)
         cv2.rectangle(image, (36, 128), (48, 176), (40, 40, 46), -1)
         mask[image.any(axis=2)] = 255
         return image, mask
+
+    def _teacher_target_xyz(self, target):
+        """World point a teacher cue aims at; None when there is no target."""
+        if target == "tv":
+            return (3.0, 0.10, 1.15)
+        if target == "phone":
+            return (5.12, 1.95, 1.10)
+        if target == "bot":
+            return (self.agent["x"], self.agent["y"], 1.15)
+        return None
+
+    def _teacher_gaze_shift(self, gaze):
+        """Pupil offset in sprite pixels toward the gaze target."""
+        point = self._teacher_target_xyz(gaze)
+        if point is None:
+            return 0
+        gap = float(point[0]) - float(self.caregiver["x"])
+        if gap < -0.15:
+            return -2
+        if gap > 0.15:
+            return 2
+        return 0
+
+    def _project_point(self, x, y, z, focal, horizon):
+        """World point to frame pixels, clamped for an off-screen target."""
+        gap_x = float(x) - float(self.agent["x"])
+        gap_y = float(y) - float(self.agent["y"])
+        distance = math.hypot(gap_x, gap_y)
+        if distance < 0.08:
+            return None
+        delta = _wrap(math.atan2(gap_y, gap_x) - self.agent["heading"])
+        half = self.FOV / 2.0
+        delta = max(-0.98 * half, min(0.98 * half, delta))
+        screen_x = (delta + half) / self.FOV * self.width
+        screen_y = horizon + (self.EYE_Z - float(z)) * focal / distance
+        return (int(round(min(max(screen_x, 2), self.width - 3))),
+                int(round(min(max(screen_y, 2), self.height - 3))))
+
+    def _draw_teacher_cue(self, frame, focal, horizon):
+        """A pointing arm from the caregiver toward the pointed-at thing."""
+        target = self.teacher.get("point")
+        point = self._teacher_target_xyz(target)
+        if point is None:
+            return
+        start = self._project_point(self.caregiver["x"],
+                                    self.caregiver["y"], 1.22,
+                                    focal, horizon)
+        end = self._project_point(*point, focal, horizon)
+        if start is None or end is None:
+            return
+        if math.hypot(end[0] - start[0], end[1] - start[1]) < 4:
+            return
+        import cv2
+        skin = (198, 158, 126)
+        cv2.line(frame, start, end, skin, 4, cv2.LINE_AA)
+        cv2.circle(frame, end, 5, skin, -1, cv2.LINE_AA)
 
     def _button_image(self, button):
         size = 40

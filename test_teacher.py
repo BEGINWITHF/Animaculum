@@ -154,3 +154,31 @@ def test_the_cv_voice_makes_an_audible_word():
     assert samples.dtype == np.float32
     assert samples.size > 0
     assert float(np.abs(samples).max()) > 0.1
+
+
+def test_the_teacher_s_gaze_is_visible_in_the_frame():
+    habitat = Habitat()
+    habitat.agent.update({"x": 3.0, "y": 4.0, "heading": -1.1})
+    habitat.teacher["gaze"] = None
+    before = habitat.render().copy()
+
+    habitat.teacher_action({"action": "look", "target": "phone"})
+    after = habitat.render()
+
+    assert not np.array_equal(before, after)
+    assert int(np.count_nonzero(np.any(before != after, axis=2))) > 0
+
+
+def test_the_teacher_s_pointing_arm_is_visible_in_the_frame():
+    habitat = Habitat()
+    habitat.agent.update({"x": 3.0, "y": 4.0, "heading": -1.1})
+    before = habitat.render().copy()
+
+    habitat.teacher_action({"action": "point", "target": "tv"})
+    pointed = habitat.render()
+
+    assert not np.array_equal(before, pointed)
+    assert int(np.count_nonzero(np.any(before != pointed, axis=2))) > 20
+
+    habitat.teacher_action({"action": "point", "target": "phone"})
+    assert not np.array_equal(pointed, habitat.render())

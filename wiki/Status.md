@@ -71,6 +71,10 @@ running for real, long enough for the data to mean anything.
   it is. The panel sends a whole phrase as one sound, so the host can recognise
   two or three syllables rather than one. It is recognition, not understanding
   of a referent yet, and it does not steer any action.
+- **Visible teacher cues** (`OPEN-58`) - the caregiver's eyes turn toward its
+  gaze target and pointing draws a visible arm toward the pointed-at object;
+  both live only in the rendered frame, so the learner still receives pixels
+  and PCM and nothing else.
 - **Object-level reference** (`OPEN-57`) - a heard or spoken form now binds to
   the ledger key of the region attention is on (`last_attended`), not to the
   set of every category in the frame; the whole-frame key remains only a

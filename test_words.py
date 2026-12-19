@@ -575,6 +575,24 @@ def test_learned_order_breaks_ties_between_candidate_pairs():
     assert heard["learned"] is False    # ambiguous candidates still teach nothing
 
 
+def test_position_habits_generalize_order_to_unseen_pairs():
+    """M4: constructions generalise by position without a grammatical rule."""
+    words = Words()
+    for _ in range(5):
+        words.learn_order("red", "cup")
+        words.learn_order("blue", "cup")
+
+    # red/blue have mostly come first, cup mostly second.
+    assert words.order_score("red", "plate") > 0.5
+    assert words.order_score("plate", "red") < 0.5
+    assert words.order_score("cup", "plate") < 0.5
+    assert words.order_score("plate", "plate") == 0.5
+
+    words.bind_phrase("red", [0])
+    words.bind_phrase("plate", [1])
+    assert words.best_pair(["plate", "red"]) == ("red", "plate")
+
+
 def test_two_forms_compose_with_a_boundary():
     words = Words()
     words.bind_phrase("red", [0])

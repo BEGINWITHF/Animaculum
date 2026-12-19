@@ -834,12 +834,29 @@ class Words:
         """
         How much this direction is preferred, 0..1; 0.5 when unknown.
 
-        This is usage, not a rule: the order that keeps being heard wins.
+        Direct usage comes first: the order that keeps being heard wins.
+        If this particular pair has never been heard, the two scenes' own
+        positional habits stand in (`ORDER_PRIOR_GAIN`): a scene that has
+        mostly come first pulls its direction up, one that has mostly come
+        second pulls it down.  This is item-based generalisation, not a
+        grammatical rule (Tomasello 2003).
         """
         forward = self.order[(first, second)]
         backward = self.order[(second, first)]
         total = forward + backward
-        return 0.5 if total <= 0 else forward / float(total)
+        if total > 0:
+            return forward / float(total)
+        return 0.5 + float(P.ORDER_PRIOR_GAIN) * (
+            self._position_bias(first) - self._position_bias(second)) / 2.0
+
+    def _position_bias(self, scene):
+        """-1 (mostly second) .. +1 (mostly first), 0 when unseen."""
+        first = sum(int(count) for (left, right), count in self.order.items()
+                    if left == scene)
+        second = sum(int(count) for (left, right), count in self.order.items()
+                     if right == scene)
+        total = first + second
+        return 0.0 if total <= 0 else (first - second) / float(total)
 
     def best_pair(self, scenes):
         """

@@ -848,6 +848,13 @@ WORD_NAMING_PRIOR = 0.5
 # # ASSUMPTION: 0.15 is a small tie-breaking weight; it cannot overturn a
 # clear acoustic match, only choose among near-tied candidate pairs.
 PAIR_ORDER_WEIGHT = 0.15
+# M4 construction generalisation (2026-12-19): when no pair has been heard
+# in either direction yet, a scene's own tendency to appear first or second
+# borrows part of the order decision.  Tomasello 2003 describes item-based
+# constructions generalising by position; no paper gives a weight.
+# # ASSUMPTION: half of a scene's position bias is used, scaled by 0.5 into
+# the 0..1 order score.
+ORDER_PRIOR_GAIN = 0.25
 
 # # ASSUMPTION: when it becomes worth saying anything at all.
 VOICE_FATIGUE_AT = 0.45

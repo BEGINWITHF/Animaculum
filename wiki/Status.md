@@ -357,11 +357,12 @@ shapes and not words.
   are ranked by acoustic meaning plus a small usage-order bonus
   (`PAIR_ORDER_WEIGHT`, `OPEN-67`), so learned order can break near-ties;
   `compose()` returns the two forms' units with the boundary between them.
-  A clear, unambiguous hearing teaches the order; `speak_pair()` can say the
-  two forms with a longer gap at the boundary, and `best_pair()` picks the two
-  scenes that actually have forms instead of the first two keys. It is
-  usage-based order, not grammar, and two-word speech only happens when both
-  referents have forms.
+  A clear, unambiguous hearing teaches the order; scenes also generalise
+  their own first/second habits to unseen pairings (`OPEN-68`), and
+  `speak_pair()` can say the two forms with a longer gap at the boundary.
+  `best_pair()` picks the two scenes that actually have forms instead of the
+  first two keys. It is usage-based order, not grammar, and two-word speech
+  only happens when both referents have forms.
 
 ## The longer arc
 

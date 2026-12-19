@@ -17,6 +17,9 @@ again and again stops winning, which is what lets the bot leave a thing it
 has already touched instead of reaching at it forever.
 """
 
+import math
+import random
+
 import numpy as np
 
 from core.forward import frame_feature
@@ -29,9 +32,11 @@ from core.forward import frame_feature
 # size is a rendering choice, not a measured retinal angle.
 MICROSACCADE_AMPLITUDE_PX = 1.0
 MICROSACCADE_PERIOD_STEPS = 5
-_MICRO_DIRECTIONS = (
-    (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0),
-)
+# Between microsaccades the eye does not sit still: a small drift wanders
+# each step, then a microsaccade relocates the fixation by up to one pixel.
+# Both are rendering choices, not measured retinal angles.
+MICROSACCADE_DRIFT_PX = 0.2
+MICROSACCADE_SEED = 20261220
 
 
 class FixationalEyeMovements:
@@ -45,23 +50,43 @@ class FixationalEyeMovements:
     """
 
     def __init__(self, amplitude=MICROSACCADE_AMPLITUDE_PX,
-                 period=MICROSACCADE_PERIOD_STEPS):
+                 period=MICROSACCADE_PERIOD_STEPS,
+                 drift=MICROSACCADE_DRIFT_PX, seed=MICROSACCADE_SEED):
         self.amplitude = float(amplitude)
         self.period = max(1, int(period))
+        self.drift = max(0.0, float(drift))
+        self.seed = int(seed)
         self.reset()
 
     def reset(self):
         self._steps = 0
         self._phase = 0
+        self._rng = random.Random(self.seed)
         self.offset = (0.0, 0.0)
+
+    def _bounded(self, x, y):
+        radius = math.hypot(x, y)
+        if radius > self.amplitude and radius > 0.0:
+            scale = self.amplitude / radius
+            x, y = x * scale, y * scale
+        return (x, y)
 
     def advance(self):
         self._steps += 1
+        x, y = self.offset
         if self._steps % self.period == 0:
+            # Microsaccade: a new direction at (usually) full amplitude.
             self._phase += 1
-            dx, dy = _MICRO_DIRECTIONS[
-                self._phase % len(_MICRO_DIRECTIONS)]
-            self.offset = (dx * self.amplitude, dy * self.amplitude)
+            angle = self._rng.uniform(0.0, 2.0 * math.pi)
+            radius = self.amplitude * self._rng.uniform(0.7, 1.0)
+            x, y = radius * math.cos(angle), radius * math.sin(angle)
+        elif self.drift > 0.0:
+            # Ocular drift: small random walk between microsaccades.
+            angle = self._rng.uniform(0.0, 2.0 * math.pi)
+            step = self.drift * self._rng.uniform(0.5, 1.0)
+            x += step * math.cos(angle)
+            y += step * math.sin(angle)
+        self.offset = self._bounded(x, y)
         return self.offset
 
     def center(self, x, y):

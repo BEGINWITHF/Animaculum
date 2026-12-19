@@ -265,21 +265,38 @@ def test_the_centre_of_gaze_is_sharp_and_the_edge_is_not():
 
 def test_fixational_microsaccades_are_tiny_and_reset_after_saccade():
     from core.policy import FixationalEyeMovements
-    eye = FixationalEyeMovements(amplitude=1.0, period=5)
-    base = eye.center(100.0, 100.0)
+    base = (100.0, 100.0)
+    eye = FixationalEyeMovements(amplitude=1.0, period=5, drift=0.2)
+    assert eye.center(*base) == base
 
+    positions = []
     for _ in range(4):
         eye.advance()
-    assert eye.center(100.0, 100.0) == base
+        positions.append(eye.center(*base))
+    # Ocular drift moves the eye a little every step, never past 1 px.
+    assert len(set(positions)) > 1
+    for position in positions:
+        assert abs(position[0] - base[0]) <= 1.0
+        assert abs(position[1] - base[1]) <= 1.0
 
-    eye.advance()
-    moved = eye.center(100.0, 100.0)
+    eye.advance()               # the microsaccade step
+    moved = eye.center(*base)
     assert moved != base
     assert abs(moved[0] - base[0]) <= 1.0
     assert abs(moved[1] - base[1]) <= 1.0
 
+    # Same seed, same action sequence -> same frames.
+    twin = FixationalEyeMovements(amplitude=1.0, period=5, drift=0.2)
+    for _ in range(5):
+        twin.advance()
+    assert twin.center(*base) == moved
+
     eye.reset()
-    assert eye.center(100.0, 100.0) == base
+    assert eye.center(*base) == base
+    # After reset the sequence replays deterministically too.
+    for _ in range(4):
+        eye.advance()
+    assert eye.center(*base) == positions[-1]
 
 
 def test_a_move_leaves_tiny_fixational_offsets_and_a_saccade_resets_them():

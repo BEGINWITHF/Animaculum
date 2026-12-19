@@ -330,7 +330,8 @@ shapes and not words.
   eccentricity (`Strasburger et al. 2011`; `Rosenholtz 2016`). A small
   `saccade` can move the fovea within the view - up to a quarter of the width
   - before the head turns (`Martinez-Conde et al. 2004`). During a fixation a
-  deterministic 1 px microsaccade drift cycles every five steps and resets
+  seeded ocular drift wanders each step and a bounded microsaccade (random
+  direction/amplitude up to 1 px) fires every five steps; reset replays it and
   after a turn or saccade (`OPEN-64`).
 - **Action learning feeds curiosity** (`OPEN-51`) - the forward model's
   prediction error goes to `Body.action_surprise` on its own history, so a

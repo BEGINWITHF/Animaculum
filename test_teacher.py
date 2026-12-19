@@ -398,3 +398,21 @@ def test_deepseek_failure_pauses_network_retries_with_scripted_fallback():
     assert len(calls) == 2
     assert action == {"action": "wait"}
     assert teacher.failures == 1
+
+
+def test_joint_attention_episodes_count_distinct_stretches():
+    habitat = Habitat()
+    habitat.tv_on = True
+    habitat.agent.update({"x": 3.0, "y": 2.0, "heading": -1.5708})
+    habitat.teacher_action({"action": "point", "target": "tv"})
+    assert habitat.teacher_observation()["joint_attention"] == "tv"
+    assert habitat.joint_attention_episodes == 1
+    # Re-observing the same shared target is the same episode.
+    assert habitat.teacher_observation()["joint_attention"] == "tv"
+    assert habitat.joint_attention_episodes == 1
+    # Looking at a different target ends it; pointing back starts a new one.
+    habitat.teacher_action({"action": "point", "target": "phone"})
+    assert habitat.teacher_observation()["joint_attention"] is None
+    habitat.teacher_action({"action": "point", "target": "tv"})
+    assert habitat.teacher_observation()["joint_attention"] == "tv"
+    assert habitat.joint_attention_episodes == 2

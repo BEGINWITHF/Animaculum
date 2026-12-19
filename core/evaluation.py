@@ -363,6 +363,8 @@ def summarize_live(payload):
             "turn_attempts": turn_attempts,
             "turn_successes": turn_successes,
             "turn_success_rate": _ratio(turn_successes, turn_attempts),
+            "joint_attention_episodes": int(
+                world.get("joint_attention_episodes", 0) or 0),
             "forward": forward,
             "mean_forward_error": (
                 round(sum(numeric) / len(numeric), 4) if numeric else None),
@@ -488,13 +490,15 @@ def format_live_report(metrics, target="live host"):
                action.get("reach_successes", 0),
                action.get("reach_attempts", 0),
                val(action["mean_forward_error"]), val(action["teacher"])),
-            "  move success %s (%d/%d)   turn success %s (%d/%d)"
+            "  move success %s (%d/%d)   turn success %s (%d/%d)   "
+            "joint attention %d"
             % (val(action.get("move_success_rate")),
                action.get("move_successes", 0),
                action.get("move_attempts", 0),
                val(action.get("turn_success_rate")),
                action.get("turn_successes", 0),
-               action.get("turn_attempts", 0)),
+               action.get("turn_attempts", 0),
+               action.get("joint_attention_episodes", 0)),
             "  forward %s" % json.dumps(action["forward"], sort_keys=True),
         ]
     else:
@@ -533,6 +537,8 @@ HISTORY_FIELDS = (
         "move_success_rate")),
     ("action.turn_success_rate", lambda m: (m.get("action") or {}).get(
         "turn_success_rate")),
+    ("action.joint_attention_episodes", lambda m: (m.get("action") or {}).get(
+        "joint_attention_episodes")),
 )
 
 

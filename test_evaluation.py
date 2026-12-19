@@ -134,6 +134,7 @@ def test_live_summary_includes_action_and_forward_metrics():
             "reach_attempts": 4, "reach_successes": 3,
             "move_attempts": 2, "move_successes": 1,
             "turn_attempts": 4, "turn_successes": 4,
+            "joint_attention_episodes": 3,
             "forward": {"turn": 0.01, "move": 0.03, "reach": None},
             "tv_on": True, "phone_on": False,
             "teacher": {"backend": "scripted"},
@@ -153,6 +154,7 @@ def test_live_summary_includes_action_and_forward_metrics():
     assert metrics["action"]["action_success_rate"] == 0.75
     assert metrics["action"]["move_success_rate"] == 0.5
     assert metrics["action"]["turn_success_rate"] == 1.0
+    assert metrics["action"]["joint_attention_episodes"] == 3
     assert metrics["action"]["mean_forward_error"] == 0.02
     assert metrics["action"]["forward"]["reach"] is None
     assert metrics["action"]["teacher"] == "scripted"
@@ -161,6 +163,7 @@ def test_live_summary_includes_action_and_forward_metrics():
     assert "reach success 0.750 (3/4)" in text
     assert "move success 0.500 (1/2)" in text
     assert "turn success 1.000 (4/4)" in text
+    assert "joint attention 3" in text
     assert "social confirmations 1" in text
 
 

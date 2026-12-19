@@ -169,6 +169,10 @@ class Habitat:
         self.caregiver_auto = True
         self.teacher = {"gaze": "bot", "point": None, "last_said": None}
         self._point_until = 0.0
+        # How many distinct stretches of joint attention have started; a
+        # live operator read-out, not memory (OPEN-60, OPEN-85).
+        self.joint_attention_episodes = 0
+        self._joint_last = None
         self._bot_voice_at = -1e9
         self._last_look = {}
         self._press_flash = 0.0
@@ -356,6 +360,9 @@ class Habitat:
                 and (self.tv_on if teacher_target == "tv"
                      else self.phone_on)):
             joint = teacher_target
+        if joint is not None and joint != self._joint_last:
+            self.joint_attention_episodes += 1
+        self._joint_last = joint
         return {
             "time": round(float(self.time), 3),
             "bot": {"looking_at": looked,

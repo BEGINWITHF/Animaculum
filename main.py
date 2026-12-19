@@ -512,6 +512,9 @@ class Operator:
                     self.world, "turn_attempts", 0)),
                 "turn_successes": int(getattr(
                     self.world, "turn_successes", 0)),
+                "joint_attention_episodes": int(getattr(
+                    getattr(self.world, "habitat", None),
+                    "joint_attention_episodes", 0)),
                 "forward": forward,
             }
             # The habitat has states the old test range never had.  These are

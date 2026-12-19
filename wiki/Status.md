@@ -394,7 +394,8 @@ shapes and not words.
   evaluation reports `action_success_rate` (reach successes / attempts) in
   the report and history trend without adding any memory field; `move` and
   `turn` strict success counts are also reported (`move_success_rate`,
-  `turn_success_rate`).
+  `turn_success_rate`), and `joint_attention_episodes` counts contiguous
+  stretches where learner and teacher attend the same on screen.
 - **End-to-end room stack** (`OPEN-78`) - one short room session now runs
   through HabitatEye, SensorySystem, MemoryPipeline, PureLearningSystem,
   Body, HostIngest, imitation/voice, ScriptedTeacher and evaluation; a

@@ -379,3 +379,25 @@ def test_the_queue_is_bounded(server):
     for i in range(100):
         up.queue_command({"cmd": "tone", "call": "bored", "notes": [[190, 140]]})
     assert up.pending <= 32
+
+
+def test_a_later_syllable_glides_from_the_previous_one():
+    """Coarticulation: the vowel body starts at the last syllable's formants."""
+    words = RankedWords([(3.0, 0, 10), (2.8, 1, 5)])
+    says = [c for c in Voice().name(words, "cup", 100.0)
+            if c["cmd"] == "say"]
+    assert "from_f1" not in says[0] and "from_f2" not in says[0]
+    assert "transition_ms" not in says[0]
+    assert says[1]["from_f1"] == says[0]["f1"]
+    assert says[1]["from_f2"] == says[0]["f2"]
+    assert says[1]["transition_ms"] == P.VOICE_TRANSITION_MS
+
+
+def test_a_said_pair_keeps_the_transition_across_words():
+    calls = Voice().speak_pair(PairWords(), "red", "cup", 100.0)
+    says = [c for c in calls if c["cmd"] == "say"]
+    assert "from_f1" not in says[0]
+    assert says[1]["from_f1"] == says[0]["f1"]
+    assert says[2]["from_f1"] == says[1]["f1"]
+    assert says[2]["from_f2"] == says[1]["f2"]
+    assert says[2]["transition_ms"] == P.VOICE_TRANSITION_MS

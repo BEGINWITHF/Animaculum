@@ -247,3 +247,35 @@ def resonator(samples, rate, hz, bandwidth_hz=90.0):
         before = out[n - 2] if n >= 2 else 0.0
         out[n] = data[n] + a1 * previous + a2 * before
     return out
+
+
+def glide_resonator(samples, rate, start_hz, end_hz,
+                    bandwidth_hz=90.0, transition_samples=0):
+    """
+    The same two-pole resonator, with its centre moving to the target.
+
+    The first `transition_samples` interpolate linearly from `start_hz` to
+    `end_hz`; afterwards it is the ordinary fixed resonator.  This is the
+    production-side formant transition (Dorman et al. 1977), not a changing
+    perception parameter.
+    """
+    data = np.asarray(samples, dtype=np.float64)
+    out = np.zeros_like(data)
+    count = int(max(0, min(len(data), transition_samples)))
+    if count <= 0 or abs(float(start_hz) - float(end_hz)) < 1e-9:
+        return resonator(data, rate, end_hz, bandwidth_hz)
+    r = np.exp(-np.pi * bandwidth_hz / rate)
+    previous = before = 0.0
+    for n in range(len(data)):
+        if n < count:
+            fraction = n / float(count)
+            hz = float(start_hz) + (float(end_hz) - float(start_hz)) * fraction
+        else:
+            hz = float(end_hz)
+        theta = 2.0 * np.pi * hz / rate
+        a1 = 2.0 * r * np.cos(theta)
+        a2 = -r * r
+        value = data[n] + a1 * previous + a2 * before
+        out[n] = value
+        before, previous = previous, value
+    return out

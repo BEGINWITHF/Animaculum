@@ -50,20 +50,32 @@ def _wrap(angle):
     return (float(angle) + math.pi) % (2.0 * math.pi) - math.pi
 
 
-def _vowel(f1, f2, ms, rate=SAMPLE_RATE, burst=True):
+def _vowel(f1, f2, ms, rate=SAMPLE_RATE, burst=True,
+           from_f1=None, from_f2=None, transition_ms=0.0):
     """
     One CV syllable: a glottal pulse train through two formant resonators.
 
     The same source-filter model the panel uses (Fant 1960).  A short noise
     burst stands in for a stop release, so the syllable has the CV shape the
-    mouth already makes; nothing here is a phoneme label.
+    mouth already makes; nothing here is a phoneme label.  Optional
+    `from_f1`/`from_f2` with `transition_ms` glide the formants from the
+    preceding syllable (a coarticulated transition, Dorman et al. 1977).
     """
     count = max(1, int(rate * float(ms) / 1000.0))
     source = np.zeros(count, dtype=np.float64)
     period = max(1, int(rate / 120.0))
     source[::period] = 1.0
-    shaped = formants.resonator(source, rate, float(f1), 90.0)
-    shaped = formants.resonator(shaped, rate, float(f2), 110.0)
+    transition_samples = int(rate * max(0.0, float(transition_ms)) / 1000.0)
+    if from_f1 is not None and from_f2 is not None and transition_samples > 0:
+        shaped = formants.glide_resonator(
+            source, rate, float(from_f1), float(f1), 90.0,
+            transition_samples)
+        shaped = formants.glide_resonator(
+            shaped, rate, float(from_f2), float(f2), 110.0,
+            transition_samples)
+    else:
+        shaped = formants.resonator(source, rate, float(f1), 90.0)
+        shaped = formants.resonator(shaped, rate, float(f2), 110.0)
     peak = float(np.max(np.abs(shaped))) if shaped.size else 0.0
     if peak <= 0:
         return np.zeros(count, dtype=np.float32)
@@ -805,7 +817,11 @@ class Habitat:
                 ms = int(command.get("ms") or 250)
                 burst = command.get("onset") == "stop"
                 if f1 > 0 and f2 > 0:
-                    samples = _vowel(f1, f2, ms, burst=burst)
+                    samples = _vowel(
+                        f1, f2, ms, burst=burst,
+                        from_f1=command.get("from_f1"),
+                        from_f2=command.get("from_f2"),
+                        transition_ms=command.get("transition_ms", 0.0))
                     self._events.append((at, samples * 0.9))
                     at += ms / 1000.0 + (0.04 if burst else 0.0)
             elif command.get("cmd") == "tone":

@@ -148,6 +148,15 @@ class Voice:
         # room - the queue is for the device, this is for the person.
         self.log = []
 
+    @staticmethod
+    def _with_transition(command, previous):
+        """Attach a glide from the previous syllable's formants, if any."""
+        if previous:
+            command["from_f1"] = previous["f1"]
+            command["from_f2"] = previous["f2"]
+            command["transition_ms"] = int(P.VOICE_TRANSITION_MS)
+        return command
+
     def _quiet_long_enough(self, kind, now):
         # # ASSUMPTION: five seconds between different calls, five minutes
         # before the same call can repeat.  A name is a call: saying "that
@@ -291,6 +300,7 @@ class Voice:
         del self.log[:-20]
 
         commands = []
+        previous = None
         for index, (unit, partials) in enumerate(rendered):
             if index:
                 commands.append({
@@ -298,7 +308,7 @@ class Voice:
                     "why": "between syllables",
                     "notes": [[0, int(P.VOICE_SYLLABLE_GAP_MS)]],
                 })
-            commands.append({
+            command = {
                 "cmd": "say", "call": "name",
                 "why": "the sound that keeps arriving with this",
                 "f1": partials["f1"], "f2": partials["f2"],
@@ -315,7 +325,9 @@ class Voice:
                 "scene": scene,
                 "unit": unit, "syllable": index + 1,
                 "of": len(rendered),
-            })
+            }
+            commands.append(self._with_transition(command, previous))
+            previous = partials
         # Trailing pause: a later phrase may already be queued behind this
         # one, and without it the two would run together into one string.
         commands.append({
@@ -417,6 +429,7 @@ class Voice:
         del self.log[:-20]
 
         commands = []
+        previous = None
         for index, (unit, partials) in enumerate(rendered):
             if index:
                 between_words = index == boundary
@@ -427,7 +440,7 @@ class Voice:
                     "notes": [[0, int(P.VOICE_PHRASE_GAP_MS if between_words
                                       else P.VOICE_SYLLABLE_GAP_MS)]],
                 })
-            commands.append({
+            command = {
                 "cmd": "say", "call": "pair",
                 "why": "two things named together",
                 "f1": partials["f1"], "f2": partials["f2"],
@@ -436,7 +449,9 @@ class Voice:
                 "scene": "%s|%s" % (first, second),
                 "unit": unit, "syllable": index + 1,
                 "of": len(rendered),
-            })
+            }
+            commands.append(self._with_transition(command, previous))
+            previous = partials
         commands.append({
             "cmd": "tone", "call": "gap", "why": "after the phrase",
             "notes": [[0, int(P.VOICE_PHRASE_GAP_MS)]],

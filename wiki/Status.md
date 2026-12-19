@@ -65,6 +65,14 @@ running for real, long enough for the data to mean anything.
   target. A scene's first sequence is stored as a word form and reused, and
   the panel shows how many forms have settled. It is babble, not language: no
   meaning, no syntax, and only stop onsets.
+- **Formant transitions between syllables** (`OPEN-73`) - after the first
+  syllable, each onset glides from the previous syllable's F1/F2 to its own
+  target over `VOICE_TRANSITION_MS` (40 ms, assumed) instead of jumping
+  between static resonators. The same `glide_resonator` runs in the host's
+  `_vowel`/`Habitat.speak` and in the panel's `glideResonate` JavaScript, and
+  `Voice.name`/`speak_pair` attach the previous formants to later `say`
+  commands; the first syllable has no transition. It carries place across
+  the gap and across a word boundary; it is coarticulation, not new syntax.
 - **Hearing its own word forms** (`OPEN-41`) - the other direction of the
   vocabulary: a sequence of syllables is cut by energy, matched to learned
   units without learning anything new, and mapped back to the scene whose form

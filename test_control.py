@@ -361,9 +361,15 @@ def test_the_panel_can_open_a_syllable_with_a_stop(panel):
     base, _ = panel
     _, body = request(base + "/")
     page = body.decode("utf-8")
-    assert "function makeVowelPcm(f1, f2, ms, burstHz)" in page
+    assert ("function makeVowelPcm(f1, f2, ms, burstHz, "
+            "fromF1, fromF2, transitionMs)") in page
+    assert ("function glideResonate(input, rate, startHz, endHz, "
+            "bandwidth, transition)") in page
     assert 'command.onset === "stop"' in page
     assert "0.030" in page and "0.010" in page
+    assert "Number(command.from_f1)" in page
+    assert "Number(command.from_f2)" in page
+    assert "Number(command.transition_ms)" in page
 
 
 def test_the_panel_hears_its_own_voice_only_through_the_microphone(panel):
@@ -382,7 +388,8 @@ def test_the_panel_hears_its_own_voice_only_through_the_microphone(panel):
     assert "voiceLoop.muteUntil" not in page
     assert "/api/audio/self" not in page
     assert "voice.loop.selfDirect" not in page
-    assert "function makeVowelPcm(f1, f2, ms, burstHz)" in page
+    assert ("function makeVowelPcm(f1, f2, ms, burstHz, "
+            "fromF1, fromF2, transitionMs)") in page
     assert "async function playPhrase" in page
 
     # The route itself is gone: even a valid token gets "not found", so no

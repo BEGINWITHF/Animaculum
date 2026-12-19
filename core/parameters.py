@@ -907,6 +907,12 @@ VOICE_STOP_BURST_GAIN = 0.35
 # # ASSUMPTION: a longer pause after a phrase, so two names that were queued
 #         at different times do not run into one four-syllable string.
 VOICE_PHRASE_GAP_MS = 250
+# Coarticulation: a syllable's vowel body starts from the previous syllable's
+# formants and glides to its own target instead of jumping between two static
+# resonances.  Dorman, Studdert-Kennedy & Raphael 1977 (Percept Psychophys
+# 22:109-122) showed formant transitions carry the same place information as
+# the release burst; the 40 ms duration is our assumption.
+VOICE_TRANSITION_MS = 40
 
 # SOURCE: de Boer 2000 (J Phon 28:441-465) - vowel inventories self-organise
 #         from imitation and enough contrast between the sounds.

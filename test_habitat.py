@@ -276,3 +276,49 @@ def test_a_short_run_saves_the_memory_pipeline(tmp_path, monkeypatch, capsys):
               encoding="utf-8") as handle:
         state = json.load(handle)
     assert state["total_recorded"] + state["total_dropped"] >= 2
+
+
+def test_glide_resonator_matches_plain_without_transition():
+    from core import formants
+    pulses = np.zeros(2000, dtype=np.float64)
+    pulses[::37] = 1.0
+    fixed = formants.resonator(pulses, SAMPLE_RATE, 500, 90.0)
+    assert np.allclose(formants.glide_resonator(
+        pulses, SAMPLE_RATE, 300, 500, 90.0, 0), fixed)
+    assert np.allclose(formants.glide_resonator(
+        pulses, SAMPLE_RATE, 500, 500, 90.0, 400), fixed)
+    moved = formants.glide_resonator(
+        pulses, SAMPLE_RATE, 300, 500, 90.0, 400)
+    assert not np.allclose(fixed, moved)
+
+
+def test_a_vowel_glides_from_the_previous_formants():
+    from core.habitat import _vowel
+    plain = _vowel(300, 800, 250, rate=SAMPLE_RATE, burst=False)
+    same = _vowel(300, 800, 250, rate=SAMPLE_RATE, burst=False,
+                  transition_ms=0.0)
+    glided = _vowel(300, 800, 250, rate=SAMPLE_RATE, burst=False,
+                    from_f1=700, from_f2=1400, transition_ms=40.0)
+    assert glided.shape == plain.shape
+    assert np.array_equal(plain, same)
+    assert not np.array_equal(plain, glided)
+    count = int(SAMPLE_RATE * 0.040)
+    early = float(np.mean(np.abs(plain[:count] - glided[:count])))
+    tail = float(np.mean(np.abs(plain[-count // 2:]
+                               - glided[-count // 2:])))
+    assert early > tail * 5
+
+
+def test_the_room_passes_the_transition_to_the_mouth():
+    from core.habitat import _vowel
+    plain = _vowel(300, 800, 250, burst=True) * 0.9
+    glided = _vowel(300, 800, 250, burst=True,
+                    from_f1=700, from_f2=1400, transition_ms=40.0) * 0.9
+    habitat = Habitat()
+    habitat.speak([{"cmd": "say", "f1": 300, "f2": 800, "ms": 250,
+                    "onset": "stop", "from_f1": 700, "from_f2": 1400,
+                    "transition_ms": 40}])
+    spoken = habitat._events[-1][1]
+    assert spoken.shape == glided.shape
+    assert np.allclose(spoken, glided)
+    assert not np.allclose(spoken, plain)

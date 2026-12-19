@@ -1826,10 +1826,37 @@ function resonate(input, rate, hz, bandwidth) {
   return out;
 }
 
-function makeVowelPcm(f1, f2, ms, burstHz) {
+function glideResonate(input, rate, startHz, endHz, bandwidth, transition) {
+  // Time-varying centre frequency for the first `transition` samples:
+  // coarticulation from the previous syllable (Dorman et al. 1977).
+  const count = Math.max(0, Math.min(input.length, transition || 0));
+  if (!count || Math.abs(startHz - endHz) < 1e-9) {
+    return resonate(input, rate, endHz, bandwidth);
+  }
+  const r = Math.exp(-Math.PI * bandwidth / rate);
+  const out = new Float64Array(input.length);
+  let previous = 0.0;
+  let before = 0.0;
+  for (let n = 0; n < input.length; n++) {
+    const fraction = n < count ? n / count : 1.0;
+    const hz = startHz + (endHz - startHz) * fraction;
+    const theta = 2.0 * Math.PI * hz / rate;
+    const a1 = 2.0 * r * Math.cos(theta);
+    const a2 = -r * r;
+    const value = input[n] + a1 * previous + a2 * before;
+    out[n] = value;
+    before = previous;
+    previous = value;
+  }
+  return out;
+}
+
+function makeVowelPcm(f1, f2, ms, burstHz, fromF1, fromF2, transitionMs) {
   // A canonical syllable is CV, so a stop can be prepended: 30 ms of
   // closure, then a 10 ms release burst whose centre is the vowel's own F2
   // locus, then the vowel (Stevens & Blumstein 1978; Dorman et al. 1977).
+  // Optional fromF1/fromF2 + transitionMs glide the vowel body from the
+  // preceding syllable's formants to this target.
   const rate = 44100;
   const count = Math.max(1, Math.floor(rate * ms / 1000));
   const closure = burstHz ? Math.floor(rate * 0.030) : 0;
@@ -1838,10 +1865,17 @@ function makeVowelPcm(f1, f2, ms, burstHz) {
   const source = new Float64Array(count);
   const period = Math.max(1, Math.floor(rate / 120.0));
   for (let i = 0; i < count; i += period) source[i] = 1.0;
-  const shaped = resonate(resonate(source, rate, f1, 90.0),
-                          rate, f2, 110.0);
+  const hasGlide = fromF1 && fromF2 && transitionMs > 0;
+  const transition = hasGlide
+    ? Math.min(count, Math.floor(rate * transitionMs / 1000)) : 0;
+  const shaped = glideResonate(source, rate,
+                               hasGlide ? fromF1 : f1, f1, 90.0,
+                               transition);
+  const shaped2 = glideResonate(shaped, rate,
+                                hasGlide ? fromF2 : f2, f2, 110.0,
+                                transition);
   let peak = 0.0;
-  for (const value of shaped) peak = Math.max(peak, Math.abs(value));
+  for (const value of shaped2) peak = Math.max(peak, Math.abs(value));
   const pcm = new Int16Array(lead + count);
   if (peak <= 0) return pcm;
   const fade = Math.min(count / 4, Math.floor(rate / 100));
@@ -1849,7 +1883,7 @@ function makeVowelPcm(f1, f2, ms, burstHz) {
     let envelope = 1.0;
     if (i < fade) envelope = i / fade;
     else if (i > count - fade) envelope = (count - i) / fade;
-    const value = shaped[i] / peak * 9000.0 * 0.8 * envelope;
+    const value = shaped2[i] / peak * 9000.0 * 0.8 * envelope;
     pcm[lead + i] = Math.max(-32768, Math.min(32767, Math.round(value)));
   }
   if (burstHz) {
@@ -1888,7 +1922,11 @@ function sayPcm(command) {
   const ms = Number(command.ms) || 250;
   const burstHz = command.onset === "stop"
     ? (Number(command.burst_hz) || 0) : 0;
-  return { pcm: makeVowelPcm(f1, f2, ms, burstHz),
+  const fromF1 = Number(command.from_f1) || 0;
+  const fromF2 = Number(command.from_f2) || 0;
+  const transitionMs = Number(command.transition_ms) || 0;
+  return { pcm: makeVowelPcm(f1, f2, ms, burstHz,
+                             fromF1, fromF2, transitionMs),
            played: ms + (burstHz ? 40 : 0) };
 }
 

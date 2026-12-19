@@ -346,6 +346,10 @@ class Words:
         # Candidate forms heard while a scene was present, before there is
         # enough evidence to bind one: (scene, (unit, ...)) -> hearings.
         self.phrase_votes = collections.Counter()
+        # One-trial fast maps: (scene, (unit, ...)) -> when last heard.
+        # They guide comprehension briefly, but are not yet a settled form
+        # and are not available to production (Bion et al. 2013).
+        self.fast_maps = {}
         # Which order two scenes have been named in: (first, second) -> times.
         # Usage-based order, not a grammatical rule (Tomasello 2003).
         self.order = collections.Counter()
@@ -686,14 +690,30 @@ class Words:
                 heard.append((int(best), float(best_sim)))
         return heard
 
-    def comprehend(self, units, candidates=None):
+    def fast_map_for(self, scene, now=None):
+        """The one-trial form remembered for a scene, if still fresh."""
+        now = time.time() if now is None else float(now)
+        best = None
+        for (mapped_scene, units), at in list(self.fast_maps.items()):
+            if mapped_scene != scene:
+                continue
+            if now - float(at) > float(P.FAST_MAP_WINDOW_S):
+                self.fast_maps.pop((mapped_scene, units), None)
+                continue
+            if best is None or float(at) >= best[0]:
+                best = (float(at), units)
+        return list(best[1]) if best is not None else None
+
+    def comprehend(self, units, candidates=None, now=None):
         """
         Which scene does this sequence of units name?
 
         The other direction of `guess`: it is the same learned association,
         read from sound to scene instead of scene to sound.  A bound word
-        form is what a scene is called; a scene with no form yet is scored by
-        its single best unit.  Returns [(score, scene)] highest first.
+        form is what a scene is called; a fresh fast map can stand in
+        briefly before repetition settles it; otherwise a scene with no form
+        yet is scored by its single best unit.  Returns [(score, scene)]
+        highest first.
 
         The weights are ours (# ASSUMPTION): an exact sequence is a match;
         otherwise position and set overlap each carry part of the score.
@@ -706,6 +726,8 @@ class Words:
         scored = []
         for scene in candidates:
             form = self.phrase_for(scene, minimum=1)
+            if not form:
+                form = self.fast_map_for(scene, now)
             if not form:
                 best = self.guess(scene, top=1)
                 form = [best[0][1]] if best else []
@@ -725,7 +747,7 @@ class Words:
         scored.sort(reverse=True)
         return scored
 
-    def resolve(self, units, candidates=None):
+    def resolve(self, units, candidates=None, now=None):
         """
         What does this heard sequence refer to, with the disambiguation bias?
 
@@ -742,7 +764,7 @@ class Words:
         heard = [int(unit) for unit in units]
         if not heard:
             return {"novel": False, "scenes": [], "best": None}
-        ranked = self.comprehend(heard, candidates)
+        ranked = self.comprehend(heard, candidates, now=now)
         best = ranked[0][0] if ranked else 0.0
         if best >= P.WORD_NOVELTY:
             return {"novel": False, "scenes": ranked,
@@ -987,15 +1009,17 @@ class Words:
         self.social_confirmed += 1
         return True
 
-    def learn_phrase(self, scene, units, needed=2):
+    def learn_phrase(self, scene, units, needed=2, now=None):
         """
         Cross-situational word learning from hearing, not from saying.
 
-        A sequence heard while a scene is present is a candidate; the same
-        pair heard `needed` times becomes that scene's form (Smith & Yu 2008;
-        Yu & Smith 2007).  A scene that already has a form is not renamed -
-        mutual exclusivity (Markman & Wachtel 1988) - and a candidate that
-        loses to an existing form is simply not bound.
+        A sequence heard while a scene is present is a candidate; the first
+        hearing also leaves a fresh one-trial fast map that can guide
+        comprehension briefly (Bion, Borovsky & Fernald 2013), while the
+        same pair heard `needed` times becomes that scene's settled form
+        (Smith & Yu 2008; Yu & Smith 2007).  A scene that already has a form
+        is not renamed - mutual exclusivity (Markman & Wachtel 1988) - and a
+        candidate that loses to an existing form is simply not bound.
 
         Returns True when this hearing bound a new form.
         """
@@ -1004,6 +1028,7 @@ class Words:
         if self.phrase_for(scene, minimum=1) is not None:
             return False
 
+        now = time.time() if now is None else float(now)
         key = (scene, tuple(int(unit) for unit in units))
         self.phrase_votes[key] += 1
         # The table is for candidates, not an archive; keep it small.
@@ -1013,10 +1038,17 @@ class Words:
             self.phrase_votes.pop(oldest, None)
 
         if self.phrase_votes[key] < int(needed):
+            self.fast_maps[key] = now
+            if len(self.fast_maps) > 256:
+                oldest = min(self.fast_maps,
+                             key=lambda row: float(self.fast_maps[row]))
+                self.fast_maps.pop(oldest, None)
             return False
         self.bind_phrase(scene, units)
         for other in [row for row in self.phrase_votes if row[0] == scene]:
             self.phrase_votes.pop(other, None)
+        for other in [row for row in self.fast_maps if row[0] == scene]:
+            self.fast_maps.pop(other, None)
         return True
 
     def render(self, unit):
@@ -1100,6 +1132,10 @@ class Words:
             (scene, tuple(mapping[unit] for unit in units)): count
             for (scene, units), count in self.phrase_votes.items()
             if all(unit in mapping for unit in units)})
+        self.fast_maps = {
+            (scene, tuple(mapping[unit] for unit in units)): at
+            for (scene, units), at in self.fast_maps.items()
+            if all(unit in mapping for unit in units)}
         return before - len(keep)
 
     def state(self):
@@ -1131,6 +1167,8 @@ class Words:
             "phrase_votes": [[scene, [int(unit) for unit in units], count]
                              for (scene, units), count
                              in self.phrase_votes.items()],
+            "fast_maps": [[scene, [int(unit) for unit in units], float(at)]
+                          for (scene, units), at in self.fast_maps.items()],
             "order": [[first, second, count]
                       for (first, second), count in self.order.items()],
             "motor": [[int(unit), float(offset[0]), float(offset[1])]
@@ -1157,6 +1195,7 @@ class Words:
                                            collections.Counter())
                 self.phrases = collections.Counter()
                 self.phrase_votes = collections.Counter()
+                self.fast_maps = {}
                 self.order = collections.Counter()
                 self.spreads = []
                 self.last_heard = {}
@@ -1201,6 +1240,7 @@ class Words:
             if state.get("format", 2) < 3:
                 self.phrases = collections.Counter()
                 self.phrase_votes = collections.Counter()
+                self.fast_maps = {}
                 self.order = collections.Counter()
             else:
                 self.phrases = collections.Counter({
@@ -1211,6 +1251,10 @@ class Words:
                     (scene, tuple(int(unit) for unit in units)): int(count)
                     for scene, units, count in state.get("phrase_votes", [])
                     if all(0 <= int(unit) < size for unit in units)})
+                self.fast_maps = {
+                    (scene, tuple(int(unit) for unit in units)): float(at)
+                    for scene, units, at in state.get("fast_maps", [])
+                    if all(0 <= int(unit) < size for unit in units)}
                 self.order = collections.Counter({
                     (first, second): int(count)
                     for first, second, count in state.get("order", [])})
@@ -1219,6 +1263,7 @@ class Words:
             self.templates, self.pairs = [], collections.Counter()
             self.phrases = collections.Counter()
             self.phrase_votes = collections.Counter()
+            self.fast_maps = {}
             self.order = collections.Counter()
             self.spreads = []
             self.last_heard = {}

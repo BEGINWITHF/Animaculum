@@ -866,6 +866,13 @@ PAIR_ORDER_WEIGHT = 0.15
 # # ASSUMPTION: half of a scene's position bias is used, scaled by 0.5 into
 # the 0..1 order score.
 ORDER_PRIOR_GAIN = 0.25
+# Fast mapping vs slow retention (2026-12-20): one hearing of a new form
+# while a referent is present gives a tentative one-trial mapping that can
+# guide comprehension for a short while; only a second hearing binds it as
+# the settled form (Bion, Borovsky & Fernald 2013, Cognition 126:39-53).
+# # ASSUMPTION: five minutes for the tentative window; the paper contrasts
+#         one-trial disambiguation with slow retention, not a stopwatch.
+FAST_MAP_WINDOW_S = 300.0
 
 # # ASSUMPTION: when it becomes worth saying anything at all.
 VOICE_FATIGUE_AT = 0.45

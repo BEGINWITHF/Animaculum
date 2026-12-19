@@ -368,6 +368,13 @@ shapes and not words.
   real Server logs, the latest 27,638-decision distribution fitted
   `FATIGUE_GATE = 0.2003` (90% bootstrap 0.2000..0.2065), adopted; an older
   lower-work log gave 0.0537 and is recorded alongside it.
+- **Fast mapping before slow retention** (`OPEN-74`) - the first hearing of
+  a candidate form while a scene is present leaves a timestamped `fast_maps`
+  entry that `comprehend`/`resolve` may use for `FAST_MAP_WINDOW_S` (300 s,
+  assumed) without making it a settled form: production (`phrase_for`,
+  `compose`, `best_pair`) still ignores it. A second hearing binds the form
+  and clears the tentative entry; fast maps persist across restart and are
+  dropped when their units are forgotten.
 - **M6 evaluation report** (`OPEN-61`) - `evaluate.py` computes read-only
   memory selectivity, naming stability, held-in comprehension and imitation
   ratios from a host or world-run state directory.  With `--live` it reads

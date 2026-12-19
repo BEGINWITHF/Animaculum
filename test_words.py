@@ -969,3 +969,49 @@ def test_a_contingent_reply_from_the_room_lifts_valence(tmp_path):
     assert body.valence() > before
     assert body.valence() == pytest.approx(
         before + P.SOCIAL_VALENCE_GAIN, abs=0.01)
+
+
+def test_one_hearing_fast_maps_a_word_temporarily():
+    """
+    Bion, Borovsky & Fernald 2013: one encounter can map a new word to the
+    referent present, but that fast map is not yet a settled form and fades
+    if nothing confirms it.
+    """
+    words = Words()
+    assert words.learn_phrase("cup", [0, 1], now=100.0) is False
+    assert words.phrase_for("cup", minimum=1) is None
+    assert words.comprehend([0, 1], candidates=["cup"], now=110.0) == [
+        (1.0, "cup")]
+    answer = words.resolve([0, 1], candidates=["cup"], now=110.0)
+    assert answer["novel"] is False
+    assert answer["best"] == (1.0, "cup")
+
+    expired = 100.0 + P.FAST_MAP_WINDOW_S + 1.0
+    assert words.fast_map_for("cup", now=expired) is None
+    assert words.comprehend([0, 1], candidates=["cup"], now=expired) == []
+
+
+def test_a_second_hearing_settles_the_fast_map():
+    words = Words()
+    assert words.learn_phrase("cup", [0, 1], now=100.0) is False
+    assert words.learn_phrase("cup", [0, 1], now=120.0) is True
+    assert words.phrase_for("cup", minimum=1) == [0, 1]
+    assert not words.fast_maps
+    late = 120.0 + P.FAST_MAP_WINDOW_S + 1.0
+    assert words.comprehend([0, 1], candidates=["cup"], now=late) == [
+        (1.0, "cup")]
+
+
+def test_fast_maps_survive_a_restart_and_keep_a_timestamp():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.learn_phrase("cup", [0, 1], now=100.0)
+
+    other = Words()
+    other.load(words.state())
+
+    assert other.fast_map_for("cup", now=110.0) == [0, 1]
+    assert other.comprehend([0, 1], candidates=["cup"], now=110.0) == [
+        (1.0, "cup")]
+    assert other.fast_map_for("cup", now=100.0 + P.FAST_MAP_WINDOW_S + 1) is None

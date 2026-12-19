@@ -349,6 +349,13 @@ class Habitat:
             score = distance + (0.0 if current else 5.0)
             if score < nearest:
                 looked, nearest = name, score
+        teacher_target = (self.teacher.get("point")
+                          or self.teacher.get("gaze"))
+        joint = None
+        if (teacher_target in ("tv", "phone") and looked == teacher_target
+                and (self.tv_on if teacher_target == "tv"
+                     else self.phone_on)):
+            joint = teacher_target
         return {
             "time": round(float(self.time), 3),
             "bot": {"looking_at": looked,
@@ -357,6 +364,10 @@ class Habitat:
             "phone": {"on": bool(self.phone_on), "word": "outside"},
             "teacher": {"x": round(self.caregiver["x"], 2),
                         "y": round(self.caregiver["y"], 2)},
+            # The teacher's structured view names the shared target when
+            # learner and teacher attend the same on screen (the social
+            # triangle of joint attention; Tomasello 2003, OPEN-60).
+            "joint_attention": joint,
         }
 
     @staticmethod

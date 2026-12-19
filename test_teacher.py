@@ -344,3 +344,26 @@ def test_a_point_fades_unless_the_teacher_refreshes_it():
     habitat.time += P.TEACHER_POINT_HOLD_S
     habitat.tick()
     assert habitat.teacher["point"] is None
+
+
+def test_the_teacher_observation_reports_joint_attention():
+    habitat = Habitat()
+    habitat.tv_on = True
+    habitat.agent.update({"x": 3.0, "y": 2.0, "heading": -1.5708})
+    habitat.teacher_action({"action": "point", "target": "tv"})
+
+    observation = habitat.teacher_observation()
+    assert observation["bot"]["looking_at"] == "tv"
+    assert observation["joint_attention"] == "tv"
+
+    habitat.teacher_action({"action": "point", "target": "phone"})
+    assert habitat.teacher_observation()["joint_attention"] is None
+
+    from core.teacher import _prompt
+    assert "joint_attention" in _prompt(observation)
+    habitat.teacher_action({"action": "point", "target": "tv"})
+    habitat._bot_voice_at = habitat.time
+    action = ScriptedTeacher(repeat_gap=0.0).act(
+        habitat.teacher_observation(), now=20.0)
+    assert action["action"] == "repeat"
+    assert action["target"] == "tv"

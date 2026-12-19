@@ -54,7 +54,9 @@ class ScriptedTeacher:
         now = float(observation.get("time", time.time())
                     if now is None else now)
         bot = observation.get("bot") or {}
-        target = bot.get("looking_at")
+        shared = observation.get("joint_attention")
+        target = shared if shared in ("tv", "phone") else bot.get(
+            "looking_at")
         if bot.get("vocalizing") and target in ("tv", "phone"):
             if now - self.last_say.get(target, -1e9) >= self.repeat_gap:
                 self.last_say[target] = now
@@ -92,6 +94,8 @@ def _prompt(observation):
         "- wait until the learner looks at the object;\n"
         "- one short word per turn;\n"
         "- if it vocalises while looking at an object, repeat that word;\n"
+        "- `joint_attention` is the target both of you are looking at, or "
+        "null; use it when the learner vocalises;\n"
         "- do not flood it with words.\n"
         "Return only one JSON object, no prose, in one of these forms:\n"
         '{"action":"wait"}'

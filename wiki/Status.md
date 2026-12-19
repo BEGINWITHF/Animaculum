@@ -79,10 +79,11 @@ running for real, long enough for the data to mean anything.
   it is. The panel sends a whole phrase as one sound, so the host can recognise
   two or three syllables rather than one. It is recognition, not understanding
   of a referent yet, and it does not steer any action.
-- **Visible teacher cues** (`OPEN-58`) - the caregiver's eyes turn toward its
-  gaze target and pointing draws a visible arm toward the pointed-at object;
-  both live only in the rendered frame, so the learner still receives pixels
-  and PCM and nothing else.
+- **Visible teacher cues** (`OPEN-58`, `OPEN-82`) - the caregiver's eyes turn
+  toward its gaze target and pointing draws a visible arm toward the
+  pointed-at object; both live only in the rendered frame, so the learner
+  still receives pixels and PCM and nothing else. An unrefreshed point fades
+  after `TEACHER_POINT_HOLD_S` (6 s, assumed) instead of staying forever.
 - **Gaze follows the pointing hand** (`OPEN-60`) - the pointing arm and hand
   are sized as a pre-attentive colour cue, so the existing action chooser
   turns or saccades toward the pointed-at screen using only the frame; the

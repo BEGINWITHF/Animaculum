@@ -322,3 +322,25 @@ def test_saying_another_word_clears_a_stale_point():
 
     habitat.teacher_action({"action": "wait"})
     assert habitat.teacher["point"] == "tv"
+
+
+def test_a_point_fades_unless_the_teacher_refreshes_it():
+    from core import parameters as P
+
+    habitat = Habitat()
+    habitat.teacher_action({"action": "point", "target": "tv"})
+    assert habitat.teacher["point"] == "tv"
+
+    habitat.time += P.TEACHER_POINT_HOLD_S - 0.1
+    habitat.tick()
+    assert habitat.teacher["point"] == "tv"
+
+    habitat.time += 4.0
+    habitat.teacher_action({"action": "point", "target": "tv"})
+    habitat.time += 3.0
+    habitat.tick()
+    assert habitat.teacher["point"] == "tv"   # refreshed point is still alive
+
+    habitat.time += P.TEACHER_POINT_HOLD_S
+    habitat.tick()
+    assert habitat.teacher["point"] is None

@@ -37,7 +37,7 @@ import time
 
 import numpy as np
 
-from core import formants
+from core import formants, parameters as P
 from core.forward import FEATURE_DIM, ForwardModel, frame_feature
 from core.policy import ActionChooser, FixationalEyeMovements
 
@@ -168,6 +168,7 @@ class Habitat:
         self.caregiver = {"x": 4.62, "y": 2.86, "heading": math.pi}
         self.caregiver_auto = True
         self.teacher = {"gaze": "bot", "point": None, "last_said": None}
+        self._point_until = 0.0
         self._bot_voice_at = -1e9
         self._last_look = {}
         self._press_flash = 0.0
@@ -404,10 +405,14 @@ class Habitat:
         elif name == "point":
             self.teacher["point"] = target
             self.teacher["gaze"] = target or "bot"
+            self._point_until = self.time + float(P.TEACHER_POINT_HOLD_S)
         return action
 
     def tick(self):
         """Advance the short visual transients once per action, not per look."""
+        if (self.teacher.get("point") is not None
+                and self.time >= self._point_until):
+            self.teacher["point"] = None
         self._reach_flash = max(0.0, self._reach_flash - 1.0)
         self._press_flash = max(0.0, self._press_flash - 1.0)
         for button in self.buttons:

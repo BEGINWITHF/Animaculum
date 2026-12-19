@@ -962,3 +962,9 @@ SOCIAL_VALENCE_GAIN = 0.08
 # real microphone repetitions can be measured.
 PAIR_REPEAT_MIN_UNITS = 3
 PAIR_REPEAT_MAX_EDITS = 1
+# A teacher's point is a gesture, not a permanent flag (OPEN-63): if it is
+# not refreshed by another point action it fades after six seconds, roughly
+# two teacher turns at the 3 s turn rate.
+# # ASSUMPTION: no paper measures how long a caregiver holds a point before
+# the learner has followed it; 6 s is a placeholder.
+TEACHER_POINT_HOLD_S = 6.0

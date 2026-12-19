@@ -378,9 +378,12 @@ shapes and not words.
   `compose`, `best_pair`) still ignores it. A second hearing binds the form
   and clears the tentative entry; fast maps persist across restart and are
   dropped when their units are forgotten.
-- **M6 evaluation report** (`OPEN-61`) - `evaluate.py` computes read-only
-  memory selectivity, naming stability, held-in comprehension and imitation
-  ratios from a host or world-run state directory.  With `--live` it reads
+- **M6 evaluation report** (`OPEN-61`, `OPEN-77`) - `evaluate.py` computes
+  read-only memory selectivity, naming stability, held-in comprehension,
+  held-out-form comprehension (the scene's own form still retrieves it after
+  its bound phrase and fast map are temporarily hidden, so only unit
+  associations remain) and imitation ratios from a host or world-run state
+  directory.  With `--live` it reads
   the same plus action/forward errors and prediction from a running host's
   `/api/status` (`OPEN-66`).  The short habitat and world drivers now
   save the memory ledger, and self-hearing counts survive a restart.

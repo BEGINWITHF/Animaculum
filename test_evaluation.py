@@ -65,11 +65,13 @@ def test_the_evaluation_summarizes_saved_state(tmp_path):
     assert metrics["words"]["self_heard"] == 3
     assert metrics["words"]["order_links"] == 4
     assert metrics["words"]["known_form_accuracy"] == 1.0
+    assert metrics["words"]["heldout_form_accuracy"] == 0.5
     assert metrics["world"]["present"] is True
     assert metrics["world"]["tv_on"] is True
 
     text = format_report(metrics, str(tmp_path))
     assert "naming stability 0.500" in text
+    assert "held-out-form comprehension 0.500" in text
     assert "self-heard 3" in text
     assert "not saved" in text
 
@@ -79,6 +81,7 @@ def test_an_empty_root_reports_defaults_not_a_crash(tmp_path):
     assert metrics["memory"]["selectivity"] is None
     assert metrics["memory"]["episodes"] == 0
     assert metrics["words"]["known_form_accuracy"] is None
+    assert metrics["words"]["heldout_form_accuracy"] is None
     assert metrics["world"]["present"] is False
     assert "—" in format_report(metrics)
 
@@ -260,3 +263,22 @@ def test_cli_record_appends_after_computing(tmp_path, capsys):
     text = capsys.readouterr().out
     assert "1 snapshots" in text
     assert "memory.recorded" in text
+
+
+def test_heldout_form_comprehension_drops_without_unit_associations():
+    words = {
+        "format": 3,
+        "templates": [[0.0] * 19, [0.1] * 19],
+        "spreads": [0.0, 0.0],
+        "last_heard": {"0": 0.0, "1": 0.0},
+        "pairs": [[0, "a", 2]],
+        "scenes": {"a": 2, "b": 1},
+        "units": {"0": 2, "1": 1},
+        "phrases": [["a", [0], 2], ["b", [1], 2]],
+        "phrase_votes": [], "order": [],
+        "motor": [], "imitation": {}, "feedback": 0,
+        "social_confirmed": 0, "seen": 2,
+    }
+    metrics = summarize({"sensory": {"words": words}})
+    assert metrics["words"]["known_form_accuracy"] == 1.0
+    assert metrics["words"]["heldout_form_accuracy"] == 0.5

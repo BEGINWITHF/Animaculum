@@ -88,6 +88,46 @@ def _known_form_accuracy(words_state):
         return None
 
 
+def _heldout_form_accuracy(words_state):
+    """
+    Share of named scenes that still retrieve themselves when their own
+    bound form is hidden (generalisation via unit associations, not the
+    held-in form lookup `_known_form_accuracy` measures).
+    """
+    try:
+        from core.words import Words
+        words = Words()
+        words.load(words_state)
+        scenes = sorted({scene for (scene, _units) in words.phrases})
+        if not scenes:
+            return None
+        tested = 0
+        hits = 0
+        for scene in scenes:
+            form = words.phrase_for(scene, minimum=1)
+            if not form:
+                continue
+            tested += 1
+            saved_phrases = {key: count for key, count in words.phrases.items()
+                             if key[0] == scene}
+            saved_maps = {key: at for key, at in words.fast_maps.items()
+                          if key[0] == scene}
+            for key in saved_phrases:
+                words.phrases.pop(key, None)
+            for key in saved_maps:
+                words.fast_maps.pop(key, None)
+            try:
+                ranked = words.comprehend(form)
+            finally:
+                words.phrases.update(saved_phrases)
+                words.fast_maps.update(saved_maps)
+            if ranked and ranked[0][1] == scene:
+                hits += 1
+        return _ratio(hits, tested)
+    except Exception:                       # noqa: BLE001 - report, never crash
+        return None
+
+
 def summarize(states, now=None):
     """Compute M6 indicators from the dict `load_states` returns."""
     states = states or {}
@@ -175,6 +215,8 @@ def summarize(states, now=None):
                                and len(row) >= 3),
             "known_form_accuracy": _known_form_accuracy(words_state)
             if words_state else None,
+            "heldout_form_accuracy": _heldout_form_accuracy(words_state)
+            if words_state else None,
         },
         "world": {
             "present": bool(world),
@@ -220,7 +262,8 @@ def format_report(metrics, data_root="data"):
         "  named scenes %d   settled %d   naming stability %s"
         % (w["named_scenes"], w["settled_scenes"],
            val(w["naming_stability"])),
-        "  known-form comprehension %s" % val(w["known_form_accuracy"]),
+        "  known-form comprehension %s   held-out-form comprehension %s"
+        % (val(w["known_form_accuracy"]), val(w["heldout_form_accuracy"])),
         "  imitation %d/%d (%s)   self-heard %d   order links %d"
         % (w["imitation_successes"], w["imitation_attempts"],
            val(w["imitation_success_rate"]), w["self_heard"],
@@ -444,6 +487,8 @@ HISTORY_FIELDS = (
     ("words.settled_scenes", lambda m: (m.get("words") or {}).get("settled_scenes")),
     ("words.naming_stability", lambda m: (m.get("words") or {}).get(
         "naming_stability")),
+    ("words.heldout_form_accuracy", lambda m: (m.get("words") or {}).get(
+        "heldout_form_accuracy")),
     ("words.imitation_success_rate", lambda m: (m.get("words") or {}).get(
         "imitation_success_rate")),
     ("words.self_heard", lambda m: (m.get("words") or {}).get("self_heard")),

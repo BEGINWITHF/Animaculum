@@ -850,6 +850,75 @@ class Words:
                 "split": best[5], "score": round(best[1], 4),
                 "order": round(best[2], 3), "learned": learned}
 
+    def listen_triple(self, samples, rate, candidates=None, minimum=0.55):
+        """
+        Hear three word forms in one utterance (M4 extended construction).
+
+        Every pair of split points is tried; each segment is resolved with
+        `comprehend` (top two candidates kept), and the triple with the best
+        mean acoustic meaning plus adjacent usage-order bonus wins.  Three
+        scenes must be distinct.  Order is learned only when the parse is
+        good and unambiguous, the same rule `listen_pair` uses.
+        """
+        heard = self.listen(samples, rate)
+        units = heard["units"]
+        if len(units) < 3:
+            return {"units": units, "triple": None, "splits": None}
+        best = None
+        second = 0.0
+        for split1 in range(1, len(units) - 1):
+            left = self.comprehend(units[:split1], candidates)[:2]
+            if not left:
+                continue
+            for split2 in range(split1 + 1, len(units)):
+                mid = self.comprehend(
+                    units[split1:split2], candidates)[:2]
+                right = self.comprehend(units[split2:], candidates)[:2]
+                if not mid or not right:
+                    continue
+                for lscore, lscene in left:
+                    for mscore, mscene in mid:
+                        if mscene == lscene:
+                            continue
+                        for rscore, rscene in right:
+                            if rscene in (lscene, mscene):
+                                continue
+                            meaning = (lscore + mscore + rscore) / 3.0
+                            order = (
+                                self.order_score(lscene, mscene)
+                                + self.order_score(mscene, rscene)) / 2.0
+                            rank = meaning + P.PAIR_ORDER_WEIGHT * (
+                                order - 0.5)
+                            candidate = (
+                                rank, meaning, order,
+                                (lscore, lscene), (mscore, mscene),
+                                (rscore, rscene), split1, split2)
+                            triple_names = (lscene, mscene, rscene)
+                            if best is None or candidate[0] > best[0]:
+                                if best is not None and (
+                                        (best[3][1], best[4][1], best[5][1])
+                                        != triple_names):
+                                    second = max(second, best[1], meaning)
+                                best = candidate
+                            elif (lscene, mscene, rscene) != (
+                                    best[3][1], best[4][1], best[5][1]):
+                                second = max(second, meaning)
+        if best is None or best[1] < float(minimum):
+            return {"units": units, "triple": None, "splits": None}
+        learned = False
+        if best[1] >= 0.80 and best[1] - second >= 0.10:
+            self.learn_order(best[3][1], best[4][1])
+            self.learn_order(best[4][1], best[5][1])
+            learned = True
+        return {
+            "units": units,
+            "triple": [best[3], best[4], best[5]],
+            "splits": (best[6], best[7]),
+            "score": round(best[1], 4),
+            "order": round(best[2], 3),
+            "learned": learned,
+        }
+
     def learn_order(self, first, second, count=1):
         """Count one time two scenes were named in this order."""
         if not first or not second or first == second:
@@ -957,6 +1026,50 @@ class Words:
                     best = (forward, first, second)
         return None if best is None else (best[1], best[2])
 
+    def best_triple(self, scenes):
+        """Which three formed scenes make the best-ordered three-word phrase."""
+        keys = []
+        for scene in scenes or []:
+            key = str(scene)
+            if key not in keys and self.phrase_for(key, minimum=1):
+                keys.append(key)
+        if len(keys) < 3:
+            return None
+        best = None
+        for first in keys:
+            for second in keys:
+                if second == first:
+                    continue
+                for third in keys:
+                    if third in (first, second):
+                        continue
+                    order = (self.order_score(first, second)
+                             + self.order_score(second, third)) / 2.0
+                    if best is None or order > best[0]:
+                        best = (order, first, second, third)
+        return None if best is None else (best[1], best[2], best[3])
+
+    def compose_sequence(self, scenes, minimum=1):
+        """
+        Units and word boundaries for two or more word forms in order.
+
+        Returns None unless every scene has a form.  Boundaries are the
+        syllable indices where words 2..n start; an empty list for one word.
+        """
+        scenes = [str(scene) for scene in (scenes or [])]
+        if len(scenes) < 1:
+            return None
+        units = []
+        boundaries = []
+        for index, scene in enumerate(scenes):
+            form = self.phrase_for(scene, minimum=minimum)
+            if not form:
+                return None
+            units.extend(int(unit) for unit in form)
+            if index < len(scenes) - 1:
+                boundaries.append(len(units))
+        return {"units": units, "boundaries": boundaries}
+
     def compose(self, first, second, minimum=1):
         """
         The units of two word forms, with the boundary between them.
@@ -964,11 +1077,11 @@ class Words:
         Returns None unless both scenes have a form.  Production still needs a
         mouth that keeps the boundary as a longer gap; this is the units half.
         """
-        left = self.phrase_for(first, minimum=minimum)
-        right = self.phrase_for(second, minimum=minimum)
-        if not left or not right:
+        sequence = self.compose_sequence([first, second], minimum=minimum)
+        if not sequence:
             return None
-        return {"units": list(left) + list(right), "boundary": len(left)}
+        return {"units": sequence["units"],
+                "boundary": sequence["boundaries"][0]}
 
     def guess(self, scene, top=3, minimum=2):
         """
@@ -1070,6 +1183,31 @@ class Words:
             "at": now,
         }
 
+    def expect_sequence_understanding(self, scenes, units, boundaries,
+                                      now=None):
+        """Remember a multi-word phrase waiting for its contingent repeat."""
+        scenes = [str(scene) for scene in (scenes or [])]
+        units = [int(unit) for unit in (units or [])]
+        boundaries = [int(value) for value in (boundaries or [])]
+        if len(scenes) < 2 or not units:
+            self._expected_understanding = None
+            return
+        if len(boundaries) != len(scenes) - 1 or any(
+                not (0 < value < len(units)) for value in boundaries):
+            self._expected_understanding = None
+            return
+        if any(not (a < b) for a, b in zip(boundaries, boundaries[1:])):
+            self._expected_understanding = None
+            return
+        now = time.time() if now is None else float(now)
+        self._expected_understanding = {
+            "scene": "|".join(scenes),
+            "scenes": scenes,
+            "units": units,
+            "boundaries": boundaries,
+            "at": now,
+        }
+
     @staticmethod
     def _sequence_edit_distance(left, right):
         """Small Levenshtein distance for two unit sequences."""
@@ -1127,6 +1265,26 @@ class Words:
             self._expected_understanding = None
             self.bind_phrase(pending["first"], expected[:boundary], count=1)
             self.bind_phrase(pending["second"], expected[boundary:], count=1)
+            self.social_confirmed += 1
+            return True
+        if pending.get("scenes"):
+            if units is None:
+                return False
+            expected = [int(unit) for unit in pending.get("units", [])]
+            heard = [int(unit) for unit in units]
+            if heard != expected:
+                if len(expected) < int(P.PAIR_REPEAT_MIN_UNITS):
+                    return False
+                if self._sequence_edit_distance(heard, expected) > int(
+                        P.PAIR_REPEAT_MAX_EDITS):
+                    return False
+            scenes = list(pending.get("scenes") or [])
+            ends = list(pending.get("boundaries") or []) + [len(expected)]
+            self._expected_understanding = None
+            start = 0
+            for scene, end in zip(scenes, ends):
+                self.bind_phrase(scene, expected[start:end], count=1)
+                start = end
             self.social_confirmed += 1
             return True
         if not scene or str(scene) != pending.get("scene"):

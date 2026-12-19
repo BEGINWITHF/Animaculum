@@ -434,8 +434,10 @@ shapes and not words.
   their own first/second habits to unseen pairings (`OPEN-68`), and
   `speak_pair()` can say the two forms with a longer gap at the boundary.
   `best_pair()` picks the two scenes that actually have forms instead of the
-  first two keys. It is usage-based order, not grammar, and two-word speech
-  only happens when both referents have forms.
+  first two keys. Three formed scenes can also be composed, heard
+  (`listen_triple`), spoken (`speak_triple` with two word boundaries) and
+  confirmed as a sequence. It is usage-based order, not grammar, and
+  multi-word speech only happens when the referents have forms.
 
 ## The longer arc
 

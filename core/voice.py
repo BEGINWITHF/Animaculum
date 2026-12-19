@@ -464,6 +464,88 @@ class Voice:
         })
         return commands
 
+    def speak_triple(self, words, first, second, third, now, body=None):
+        """
+        Say three word forms together with a longer gap at both boundaries.
+
+        The M4 extension beyond `speak_pair`: `Words.compose_sequence` gives
+        the units and two word boundaries; each boundary gets the phrase gap
+        and a caregiver repeating the whole sequence can confirm all three
+        forms once each.
+        """
+        if words is None or not first or not second or not third:
+            return []
+        scenes = [first, second, third]
+        compose = getattr(words, "compose_sequence", None)
+        composed = compose(scenes) if compose is not None else None
+        if not composed:
+            return []
+        units = composed["units"]
+        boundaries = [int(value) for value in composed["boundaries"]]
+        slot = "triple:%s|%s|%s" % (first, second, third)
+        if not self._quiet_long_enough(slot, now):
+            return []
+
+        rendered = []
+        for unit in units:
+            partials = words.render(unit)
+            if not partials:
+                return []
+            rendered.append((unit, partials))
+        if not rendered:
+            return []
+
+        expect = getattr(words, "expect_sequence_understanding", None)
+        if expect is not None:
+            expect(scenes, units, boundaries, now)
+
+        self.last_spoken[slot] = now
+        self.last_call = "triple"
+        self.last_call_at = now
+        self.spoken_count += 1
+        self.log.append({
+            "t": round(now, 1), "call": "triple",
+            "why": "three things named together",
+            "notes": [partials for _unit, partials in rendered],
+            "units": [unit for unit, _partials in rendered],
+            "boundaries": boundaries,
+            "fatigue": round(body.fatigue(now), 3) if body else 0.0,
+            "boredom": round(body.boredom(now), 3) if body else 0.0,
+            "arousal": round(body.arousal(now), 3) if body else 0.0,
+            "asleep": False,
+        })
+        del self.log[:-20]
+
+        commands = []
+        previous = None
+        for index, (unit, partials) in enumerate(rendered):
+            if index:
+                between_words = index in boundaries
+                commands.append({
+                    "cmd": "tone", "call": "gap",
+                    "why": ("between words" if between_words
+                            else "between syllables"),
+                    "notes": [[0, int(P.VOICE_PHRASE_GAP_MS if between_words
+                                      else P.VOICE_SYLLABLE_GAP_MS)]],
+                })
+            command = {
+                "cmd": "say", "call": "triple",
+                "why": "three things named together",
+                "f1": partials["f1"], "f2": partials["f2"],
+                "ms": int(P.VOICE_SYLLABLE_MS),
+                "onset": "stop", "burst_hz": stop_burst_hz(partials["f2"]),
+                "scene": "|".join(str(scene) for scene in scenes),
+                "unit": unit, "syllable": index + 1,
+                "of": len(rendered),
+            }
+            commands.append(self._with_transition(command, previous))
+            previous = partials
+        commands.append({
+            "cmd": "tone", "call": "gap", "why": "after the phrase",
+            "notes": [[0, int(P.VOICE_PHRASE_GAP_MS)]],
+        })
+        return commands
+
     def _choose_units(self, ranked):
         """
         Which syllables this scene's form gets, from the ranking it has.

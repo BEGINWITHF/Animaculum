@@ -412,3 +412,37 @@ def test_a_said_pair_keeps_the_transition_across_words():
     assert says[2]["from_f1"] == says[1]["f1"]
     assert says[2]["from_f2"] == says[1]["f2"]
     assert says[2]["transition_ms"] == P.VOICE_TRANSITION_MS
+
+
+class TripleWords:
+    def compose_sequence(self, scenes):
+        if list(scenes) == ["red", "cup", "plate"]:
+            return {"units": [0, 1, 2, 3], "boundaries": [1, 3]}
+        return None
+
+    def render(self, unit):
+        return {"f1": 300 + 100 * unit, "f2": 900 + 200 * unit}
+
+
+def test_three_forms_can_be_said_with_two_word_boundaries():
+    words = TripleWords()
+    seen = []
+    words.expect_sequence_understanding = (
+        lambda scenes, units, boundaries, now: seen.append(
+            (list(scenes), list(units), list(boundaries), now)))
+
+    calls = Voice().speak_triple(words, "red", "cup", "plate", 100.0)
+
+    says = [c for c in calls if c["cmd"] == "say"]
+    tones = [c for c in calls if c["cmd"] == "tone"]
+    assert [c["unit"] for c in says] == [0, 1, 2, 3]
+    assert all(c["call"] == "triple" for c in says)
+    assert [c["notes"] for c in tones] == [
+        [[0, 250]], [[0, 90]], [[0, 250]], [[0, 250]]]
+    assert calls[0]["scene"] == "red|cup|plate"
+    assert seen == [(["red", "cup", "plate"], [0, 1, 2, 3], [1, 3], 100.0)]
+
+
+def test_a_triple_without_three_forms_says_nothing():
+    assert Voice().speak_triple(
+        TripleWords(), "red", "cup", "missing", 100.0) == []

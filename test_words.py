@@ -1180,3 +1180,55 @@ def test_a_settling_form_clears_another_scenes_tentative_claim():
     assert words.form_owner([0, 1]) == "cup"
     assert words.fast_map_for("table", now=104.0) is None
     assert not [key for key in words.phrase_votes if key[0] == "table"]
+
+
+def test_three_forms_compose_with_two_word_boundaries():
+    words = Words()
+    words.bind_phrase("red", [0])
+    words.bind_phrase("cup", [1, 2])
+    words.bind_phrase("plate", [3])
+
+    seq = words.compose_sequence(["red", "cup", "plate"])
+    assert seq == {"units": [0, 1, 2, 3], "boundaries": [1, 3]}
+    assert words.compose_sequence(["red", "cup", "missing"]) is None
+    assert words.best_triple(["plate", "red", "cup"]) in {
+        ("red", "cup", "plate"), ("cup", "plate", "red"),
+        ("plate", "red", "cup")}
+
+
+def test_three_heard_forms_name_three_scenes_and_teach_order():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "red")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.observe(vowel(700, 1100), RATE, "plate")
+    words.bind_phrase("red", [0])
+    words.bind_phrase("cup", [1])
+    words.bind_phrase("plate", [2])
+
+    heard = words.listen_triple(
+        phrase((500, 1500), (300, 800), (700, 1100)), RATE,
+        candidates=["red", "cup", "plate"])
+
+    assert heard["units"] == [0, 1, 2]
+    assert heard["splits"] == (1, 2)
+    assert [item[1] for item in heard["triple"]] == ["red", "cup", "plate"]
+    assert heard["learned"] is True
+    assert words.order[("red", "cup")] == 1
+    assert words.order[("cup", "plate")] == 1
+
+
+def test_a_three_word_repeat_confirms_all_three_forms():
+    words = Words()
+    words.bind_phrase("red", [0], count=1)
+    words.bind_phrase("cup", [1, 2], count=1)
+    words.bind_phrase("plate", [3], count=1)
+    words.expect_sequence_understanding(
+        ["red", "cup", "plate"], [0, 1, 2, 3], [1, 3], now=10.0)
+
+    assert words.acknowledge_hearing(None, now=11.0, units=[0, 1, 2, 3]) is True
+    assert words.phrases[("red", (0,))] == 2
+    assert words.phrases[("cup", (1, 2))] == 2
+    assert words.phrases[("plate", (3,))] == 2
+    assert words.social_confirmed == 1
+    assert words.acknowledge_hearing(
+        None, now=11.1, units=[0, 1, 2, 3]) is False

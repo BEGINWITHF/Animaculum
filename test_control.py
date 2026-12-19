@@ -626,3 +626,11 @@ def test_the_world_card_shows_joint_attention_episodes(panel):
     assert "joint_attention_episodes" in page
     assert "world.joints" in page
     assert "共同注意" in page
+
+
+def test_the_panel_knows_three_word_calls(panel):
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    assert "call.triple" in page and "why.triple" in page
+    assert "三词" in page

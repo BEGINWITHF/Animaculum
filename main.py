@@ -962,13 +962,23 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
                     scene = scene_key(senses.seeing)
                     calls = []
                     if not pipeline.asleep:
-                        # Two things in front of it, and both have forms:
-                        # say them as two words (M4 production).
-                        pair = senses.words.best_pair(induction)
-                        if pair:
-                            calls = voice.speak_pair(
-                                senses.words, pair[0], pair[1],
-                                time.time(), body)
+                        # Three or two things in front of it, all with
+                        # forms: say the richest phrase the constructions
+                        # allow (M4 production).
+                        triple = None
+                        best_triple = getattr(senses.words, "best_triple", None)
+                        if best_triple is not None:
+                            triple = best_triple(induction)
+                        if triple:
+                            calls = voice.speak_triple(
+                                senses.words, triple[0], triple[1],
+                                triple[2], time.time(), body)
+                        else:
+                            pair = senses.words.best_pair(induction)
+                            if pair:
+                                calls = voice.speak_pair(
+                                    senses.words, pair[0], pair[1],
+                                    time.time(), body)
                     if not calls:
                         calls = ([] if pipeline.asleep else
                                  voice.name(senses.words, scene, time.time(),

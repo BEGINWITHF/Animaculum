@@ -553,6 +553,28 @@ def test_best_pair_prefers_a_formed_pair_and_its_order():
     assert words.best_pair(["cup", "red"]) == ("red", "cup")
 
 
+def test_learned_order_breaks_ties_between_candidate_pairs():
+    """M4: usage order participates in pair comprehension, not only in split ties."""
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "zebra")
+    words.observe(vowel(300, 800), RATE, "yellow")
+    assert len(words.templates) == 2
+    for scene, units in (("zebra", [0]), ("apple", [0]),
+                         ("yellow", [1]), ("blue", [1])):
+        # Ambiguous homophone scenes: acoustic meanings tie at 1.0.
+        words.scenes[scene] += 1
+        words.bind_phrase(scene, units)
+    words.learn_order("apple", "blue", count=10)   # strong usage order
+
+    heard = words.listen_pair(phrase((500, 1500), (300, 800)), RATE,
+                              candidates=["zebra", "apple", "yellow", "blue"])
+
+    assert heard["pair"][0][1] == "apple"
+    assert heard["pair"][1][1] == "blue"
+    assert heard["order"] > 0.9
+    assert heard["learned"] is False    # ambiguous candidates still teach nothing
+
+
 def test_two_forms_compose_with_a_boundary():
     words = Words()
     words.bind_phrase("red", [0])

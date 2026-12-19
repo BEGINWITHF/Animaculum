@@ -353,8 +353,9 @@ shapes and not words.
   screen and mixed room audio reach the learner; paths and container metadata
   stay in the environment.
 - **Two heard forms** (`OPEN-56`) - a sequence is tried at every split point
-  and the two halves are resolved separately (`red` + `cup`). When two splits
-  tie on meaning, the order that has been heard more often wins, and
+  and the two halves are resolved separately (`red` + `cup`). Candidate pairs
+  are ranked by acoustic meaning plus a small usage-order bonus
+  (`PAIR_ORDER_WEIGHT`, `OPEN-67`), so learned order can break near-ties;
   `compose()` returns the two forms' units with the boundary between them.
   A clear, unambiguous hearing teaches the order; `speak_pair()` can say the
   two forms with a longer gap at the boundary, and `best_pair()` picks the two

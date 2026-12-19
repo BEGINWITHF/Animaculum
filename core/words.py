@@ -775,10 +775,13 @@ class Words:
         Hear two word forms in one utterance, and say which two scenes.
 
         The first step of composition (M4): a sequence is tried at every
-        split point, each half is resolved with `comprehend`, and the split
-        whose two best scores average highest wins.  When two splits tie on
-        meaning, the order that has been heard more often wins - usage, not a
-        grammatical rule (Tomasello 2003).
+        split point, each half is resolved with `comprehend` into a ranked
+        candidate list, and the split whose candidate pair scores highest
+        wins.  The pair score is the mean acoustic meaning plus a small
+        usage-based order bonus (`PAIR_ORDER_WEIGHT`; Tomasello 2003): when
+        two readings are acoustically tied, the order that has been heard
+        more often chooses.  The bonus is bounded so it cannot override a
+        clear match.
 
         Returns {"units": [...], "pair": [(score, scene), (score, scene)],
         "split": k, "score": mean} or pair=None.
@@ -794,25 +797,32 @@ class Words:
             right = self.comprehend(units[split:], candidates)
             if not left or not right:
                 continue
-            score = (left[0][0] + right[0][0]) / 2.0
-            order = self.order_score(left[0][1], right[0][1])
-            if best is None or (score, order) > (best[0], best[1]):
-                if best is not None:
-                    second = max(second, best[0])
-                best = (score, order, left[0], right[0], split)
-            else:
-                second = max(second, score)
-        if best is None or best[0] < float(minimum):
+            for lscore, lscene in left:
+                for rscore, rscene in right:
+                    meaning = (lscore + rscore) / 2.0
+                    order = self.order_score(lscene, rscene)
+                    rank = meaning + P.PAIR_ORDER_WEIGHT * (order - 0.5)
+                    candidate = (rank, meaning, order,
+                                 (lscore, lscene), (rscore, rscene), split)
+                    if best is None or candidate[0] > best[0]:
+                        if best is not None and (
+                                (best[3][1], best[4][1])
+                                != (lscene, rscene)):
+                            second = max(second, best[1], meaning)
+                        best = candidate
+                    elif (lscene, rscene) != (best[3][1], best[4][1]):
+                        second = max(second, meaning)
+        if best is None or best[1] < float(minimum):
             return {"units": units, "pair": None, "split": None}
         # Learn the order only when the parse is both good and unambiguous;
         # otherwise two equal readings would teach whichever came first.
         learned = False
-        if best[0] >= 0.80 and best[0] - second >= 0.10:
-            self.learn_order(best[2][1], best[3][1])
+        if best[1] >= 0.80 and best[1] - second >= 0.10:
+            self.learn_order(best[3][1], best[4][1])
             learned = True
-        return {"units": units, "pair": [best[2], best[3]],
-                "split": best[4], "score": round(best[0], 4),
-                "order": round(best[1], 3), "learned": learned}
+        return {"units": units, "pair": [best[3], best[4]],
+                "split": best[5], "score": round(best[1], 4),
+                "order": round(best[2], 3), "learned": learned}
 
     def learn_order(self, first, second, count=1):
         """Count one time two scenes were named in this order."""

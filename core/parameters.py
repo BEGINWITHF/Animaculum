@@ -842,6 +842,12 @@ VOICE_NAME_MAX_AGE_S = 10.0
 #         be fitted on the bot's own decisions, not measurements.
 WORD_NOVELTY = 0.6
 WORD_NAMING_PRIOR = 0.5
+# M4 composition (2026-12-19): how much a learned two-word order can swing
+# which candidate pair a degraded hearing resolves to.  Usage-based order,
+# not a grammatical rule (Tomasello 2003, already cited in the IO plan).
+# # ASSUMPTION: 0.15 is a small tie-breaking weight; it cannot overturn a
+# clear acoustic match, only choose among near-tied candidate pairs.
+PAIR_ORDER_WEIGHT = 0.15
 
 # # ASSUMPTION: when it becomes worth saying anything at all.
 VOICE_FATIGUE_AT = 0.45

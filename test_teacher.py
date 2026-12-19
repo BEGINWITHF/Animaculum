@@ -367,3 +367,34 @@ def test_the_teacher_observation_reports_joint_attention():
         habitat.teacher_observation(), now=20.0)
     assert action["action"] == "repeat"
     assert action["target"] == "tv"
+
+
+def test_deepseek_failure_pauses_network_retries_with_scripted_fallback():
+    from core import parameters as P
+    calls = []
+
+    def post(endpoint, payload, timeout):
+        calls.append(payload)
+        if len(calls) == 1:
+            raise OSError("network down")
+        return _Response('{"action":"wait"}')
+
+    teacher = DeepSeekTeacher(api_key="test-key", post=post)
+    observation = {"time": 100.0, "bot": {"looking_at": "tv"},
+                   "tv": {"on": True}, "phone": {"on": False}}
+    teacher.act(observation)
+    assert teacher.failures == 1
+    assert len(calls) == 1
+
+    # Inside the backoff window the network is not called again.
+    teacher.act({**observation, "time": 105.0})
+    assert teacher.cooldown_skips == 1
+    assert len(calls) == 1
+    assert teacher.failures == 1
+
+    # After the backoff window the next turn tries the model again.
+    later = 100.0 + P.TEACHER_FAILURE_BACKOFF_S + 1.0
+    action = teacher.act({**observation, "time": later})
+    assert len(calls) == 2
+    assert action == {"action": "wait"}
+    assert teacher.failures == 1

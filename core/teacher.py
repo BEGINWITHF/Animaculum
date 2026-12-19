@@ -202,6 +202,8 @@ class DeepSeekTeacher:
         self.last_error = None
         self.calls = 0
         self.failures = 0
+        self.cooldown_skips = 0
+        self._retry_after = None
 
     def _request(self, payload):
         if self._post is not None:
@@ -216,6 +218,11 @@ class DeepSeekTeacher:
     def act(self, observation, now=None):
         if not self.api_key:
             self.last_error = "no DeepSeek API key"
+            return self.fallback.act(observation, now)
+        now_value = float((observation or {}).get("time", time.time())
+                          if now is None else now)
+        if self._retry_after is not None and now_value < self._retry_after:
+            self.cooldown_skips += 1
             return self.fallback.act(observation, now)
         payload = {
             "model": self.model,
@@ -239,15 +246,20 @@ class DeepSeekTeacher:
             if rejection is not None:
                 raise ValueError("guard: %s" % rejection)
             self.last_error = None
+            self._retry_after = None
             return action
         except Exception as exc:          # noqa: BLE001 - a teacher must not stop the room
+            from core import parameters as P
             self.failures += 1
             self.last_error = "%s: %s" % (type(exc).__name__, exc)
+            self._retry_after = now_value + float(
+                P.TEACHER_FAILURE_BACKOFF_S)
             return self.fallback.act(observation, now)
 
     def stats(self):
         return {"backend": "deepseek", "model": self.model,
                 "calls": self.calls, "failures": self.failures,
+                "cooldown_skips": self.cooldown_skips,
                 "last_error": self.last_error}
 
 

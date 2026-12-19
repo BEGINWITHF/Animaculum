@@ -38,7 +38,7 @@ def test_the_evaluation_summarizes_saved_state(tmp_path):
         "phrases": [["0", [0], 2], ["1", [1, 0], 1]],
         "phrase_votes": [], "order": [["0", "1", 4]],
         "motor": [], "imitation": {"attempts": 4, "successes": 2},
-        "feedback": 3, "seen": 7,
+        "feedback": 3, "social_confirmed": 2, "seen": 7,
     }
     _write(tmp_path, "senses/sensory_state.json", {"words": words})
     _write(tmp_path, "world_state.json",
@@ -61,6 +61,7 @@ def test_the_evaluation_summarizes_saved_state(tmp_path):
     assert metrics["words"]["settled_scenes"] == 1
     assert metrics["words"]["naming_stability"] == 0.5
     assert metrics["words"]["imitation_success_rate"] == 0.5
+    assert metrics["words"]["social_confirmations"] == 2
     assert metrics["words"]["self_heard"] == 3
     assert metrics["words"]["order_links"] == 4
     assert metrics["words"]["known_form_accuracy"] == 1.0

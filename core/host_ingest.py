@@ -381,6 +381,18 @@ class HostIngest:
             # vocabulary grow while the bot was asleep - the same PIPE-4
             # leak the categories had, one layer up.
             self._observe_words(samples, rate)
+            # M5: if the external sound is a word form the learner just said,
+            # while it still holds the referent, treat it as contingent
+            # social feedback: one more use of the form and a small valence
+            # lift.  It is detected from PCM recognition, not a text channel.
+            if words is not None and heard_scene:
+                try:
+                    confirmed = words.acknowledge_hearing(
+                        heard_scene, time.time())
+                except Exception:           # noqa: BLE001 - feedback is optional
+                    confirmed = False
+                if confirmed and body is not None:
+                    body.social_signal(positive=True, now=time.time())
         if self.learn is not None:
             self.learn(entry, self.senses.hearing.last_induction,
                        surprise=self.pipeline.last_error)

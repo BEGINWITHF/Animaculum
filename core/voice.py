@@ -259,9 +259,15 @@ class Voice:
         # Counting it earlier made every cycle increment the form, so a
         # scene reached "settled" without ever being named twice (found
         # 2026-11-02: one form showed 64 uses after nine utterances).
+        spoken_units = [unit for unit, _partials in rendered]
         bind = getattr(words, "bind_phrase", None)
         if bind is not None:
-            bind(scene, [unit for unit, _partials in rendered])
+            bind(scene, spoken_units)
+        # M5: remember what was said for a short while; a contingent repeat
+        # from the caregiver can then confirm the form (social feedback).
+        expect = getattr(words, "expect_understanding", None)
+        if expect is not None:
+            expect(scene, spoken_units, now)
 
         self.last_spoken[slot] = now
         self.last_call = "name"

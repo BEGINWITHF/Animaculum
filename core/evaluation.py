@@ -167,6 +167,8 @@ def summarize(states, now=None):
             "imitation_attempts": attempts,
             "imitation_successes": successes,
             "imitation_success_rate": _ratio(successes, attempts),
+            "social_confirmations": int(
+                words_state.get("social_confirmed", 0) or 0),
             "self_heard": int(words_state.get("feedback", 0) or 0),
             "order_links": sum(int(row[2]) for row in order
                                if isinstance(row, (list, tuple))
@@ -223,6 +225,7 @@ def format_report(metrics, data_root="data"):
         % (w["imitation_successes"], w["imitation_attempts"],
            val(w["imitation_success_rate"]), w["self_heard"],
            w["order_links"]),
+        "  social confirmations %d" % w["social_confirmations"],
         "WORLD",
         "  present %s%s"
         % (m["world"]["present"],

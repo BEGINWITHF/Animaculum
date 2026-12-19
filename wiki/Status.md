@@ -333,6 +333,10 @@ shapes and not words.
 - **World runs** (`OPEN-55`) - `python main.py --world-list` lists the
   timestamped runs, and `--world-resume NAME` continues one. A run is a
   directory, not a memory.
+- **Social confirmation** (`OPEN-65`) - when the caregiver repeats the form
+  the learner just named and the ear recognises the same scene within 3 s,
+  that counts as one more use of the form and lifts valence slightly; the
+  signal is detected from PCM, not from a text channel or reward button.
 - **Separate surprise channels on the panel** (`OPEN-62`) - sensory
   prediction progress and action/forward-model progress each keep their own
   latest bonus (`sensory_surprise` / `action_surprise`) and the body card

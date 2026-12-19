@@ -361,6 +361,23 @@ class Body:
             self._arouse(error, now)
         return bonus
 
+    def social_signal(self, positive=True, now=None):
+        """
+        A contingent caregiver response is a nonverbal social signal (M5).
+
+        It moves valence only - it does not write a memory field (DATA-5) and
+        it is not a text reward.  Kuhl (2004) and Goldstein & Schwade (2008)
+        describe social gating and contingent feedback as learning signals;
+        the size of this step is an assumption in `core.parameters`.
+        """
+        now = time.time() if now is None else float(now)
+        step = float(P.SOCIAL_VALENCE_GAIN)
+        delta = step if positive else -step
+        current = self.valence(now)
+        self._valence = max(0.0, min(1.0, current + delta))
+        self._valence_ts = now
+        return self.valence(now)
+
     def action_surprise(self, error, now=None):
         """
         The same learning-progress rule, on the consequences of actions.

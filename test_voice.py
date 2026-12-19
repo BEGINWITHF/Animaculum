@@ -260,6 +260,17 @@ def test_a_weak_association_says_nothing():
     assert Voice().name(RankedWords([(1.2, 0, 4)]), "cup", 100.0) == []
 
 
+def test_naming_remembers_the_phrase_for_social_confirmation():
+    """M5: a spoken name is left open for a short contingent reply."""
+    words = BoundWords([(6.0, 0, 10), (1.0, 1, 5)])
+    seen = []
+    words.expect_understanding = lambda scene, units, now: seen.append(
+        (scene, list(units), now))
+
+    assert Voice().name(words, "cup", 100.0)
+    assert seen == [("cup", [0, 0], 100.0)]
+
+
 def test_the_same_phrase_is_not_repeated_immediately():
     words = RankedWords([(6.0, 0, 10), (1.0, 1, 5)])
     voice = Voice()

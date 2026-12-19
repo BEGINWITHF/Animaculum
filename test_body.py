@@ -232,6 +232,15 @@ def test_sensory_and_action_surprise_read_out_separately():
     assert body.last_sensory_surprise == pytest.approx(sensory_bonus)
 
 
+def test_social_signal_lifts_valence():
+    """M5: contingent social feedback is a body state, not a memory field."""
+    body = Body(now=0.0)
+    before = body.valence(0.0)
+    after = body.social_signal(positive=True, now=0.0)
+    assert after == pytest.approx(before + P.SOCIAL_VALENCE_GAIN)
+    assert body.valence(0.0) > before
+
+
 def test_error_staying_high_pays_nothing():
     """Unlearnable input is not interesting (Gottlieb & Oudeyer 2018)."""
     body = Body(now=0.0)

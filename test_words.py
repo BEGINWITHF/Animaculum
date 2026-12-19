@@ -859,3 +859,73 @@ def test_self_hearing_count_survives_a_restart():
     old = Words()
     old.load(legacy)
     assert old.feedback_count == 0
+
+
+def test_a_contingent_repetition_confirms_the_word_form():
+    """M5: the caregiver repeating our form counts as understanding."""
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.bind_phrase("cup", [0])
+    words.expect_understanding("cup", [0], now=10.0)
+    assert words.phrase_for("cup", minimum=2) is None
+
+    assert words.acknowledge_hearing("cup", now=11.0) is True
+
+    assert words.phrase_for("cup", minimum=2) == [0]
+    assert words.social_confirmed == 1
+    # One reply confirms once, not once per chunk/request.
+    assert words.acknowledge_hearing("cup", now=11.1) is False
+
+
+def test_understanding_needs_the_same_scene_and_a_fresh_window():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.bind_phrase("cup", [0])
+
+    words.expect_understanding("cup", [0], now=10.0)
+    assert words.acknowledge_hearing("table", now=11.0) is False
+    assert words.acknowledge_hearing(
+        "cup", now=10.0 + P.SOCIAL_CONTINGENCY_WINDOW_S + 0.1) is False
+    assert words.social_confirmed == 0
+
+
+def test_social_confirmations_survive_a_restart():
+    words = Words()
+    words.social_confirmed = 2
+    restored = Words()
+    restored.load(words.state())
+    assert restored.social_confirmed == 2
+
+
+def test_a_contingent_reply_from_the_room_lifts_valence(tmp_path):
+    """HostIngest detects the answer from PCM, then confirms and feels it."""
+    import time
+
+    from core.body import Body
+    from core.host_ingest import HostIngest
+    from core.memory_pipeline import MemoryPipeline
+    from core.sensory import SensorySystem
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    body = Body(now=time.time())
+    body.heard = lambda *args, **kwargs: None       # isolate the social lift
+    pipeline.body = body
+    senses = SensorySystem(str(tmp_path / "senses"))
+    senses.words.scenes["0"] = 1
+    senses.words.bind_phrase("0", [0])
+    senses.words.expect_understanding("0", [0], now=time.time())
+    senses.words.recognize = lambda samples, rate: [(0, 1.0)]
+    senses.words.observe = lambda samples, rate, scene: [0]
+    before = body.valence()
+
+    ingest = HostIngest(senses, pipeline)
+    pcm, rate = _pcm(440)
+    answer = ingest("sound", pcm, {"device": "mic", "sample_rate": rate})
+
+    assert answer["recorded"] is True
+    assert senses.words.social_confirmed == 1
+    assert senses.words.phrase_for("0", minimum=2) == [0]
+    assert body.valence() > before
+    assert body.valence() == pytest.approx(
+        before + P.SOCIAL_VALENCE_GAIN, abs=0.01)

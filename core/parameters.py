@@ -893,3 +893,17 @@ VOICE_REDUPLICATION_RATIO = 1.5
 # # ASSUMPTION: a command that the device did not collect in time is dropped.
 #         A cry from a minute ago is no longer about anything.
 VOICE_TTL_S = 60.0
+
+# M5 social feedback: a contingent response from the caregiver (the same word
+# coming back while the learner is still attending the referent) is a
+# nonverbal social signal.  It lifts valence and counts as one more use of the
+# word form, so a form settles sooner when it is understood.
+# SOURCE: Kuhl (2004), *Early language acquisition*, Nature Reviews
+#         Neuroscience 5:831-843 - social gating; Goldstein & Schwade (2008),
+#         Psychol Sci 19:1123-1129 - contingent social feedback changes
+#         infant vocal content (already cited for the voice loop).
+# # ASSUMPTION: a 3 s contingency window, a +0.08 valence step, and one extra
+# phrase use per confirmed hearing.  None is a measured effect size for this
+# agent; they are placeholders until its own decisions can be fitted.
+SOCIAL_CONTINGENCY_WINDOW_S = 3.0
+SOCIAL_VALENCE_GAIN = 0.08

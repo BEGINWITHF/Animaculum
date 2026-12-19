@@ -363,6 +363,10 @@ class Words:
         # Self-hearing targets still owed a sound: [(f1, f2, at, window)].
         # A phrase arms one per syllable, in playback order (2026-11-02).
         self._expected = []
+        # M5: the last phrase just spoken, waiting for a contingent answer
+        # from the caregiver; ephemeral, never persisted.
+        self._expected_understanding = None
+        self.social_confirmed = 0
 
     def _unit_for(self, vector):
         """
@@ -914,6 +918,48 @@ class Words:
         key = (scene, tuple(int(unit) for unit in units))
         self.phrases[key] += int(count)
 
+    def expect_understanding(self, scene, units, now=None):
+        """
+        Remember a phrase just said, so a contingent repetition can confirm it.
+
+        `Voice.name` calls this when a form is spoken.  The phrase itself is
+        already counted by `bind_phrase`; this stores only the short window
+        in which a heard repetition may count as social understanding (M5).
+        """
+        if not scene or not units:
+            self._expected_understanding = None
+            return
+        now = time.time() if now is None else float(now)
+        self._expected_understanding = {
+            "scene": str(scene),
+            "units": [int(unit) for unit in units],
+            "at": now,
+        }
+
+    def acknowledge_hearing(self, scene, now=None):
+        """
+        Did the world just answer with the form we produced?  If so, confirm it.
+
+        This is triggered by the *same* external sound that the ear already
+        recognises, not by a text channel or a reward button.  A match inside
+        `SOCIAL_CONTINGENCY_WINDOW_S` counts one extra use of the phrase and
+        returns True; the pending phrase is consumed so one response cannot
+        confirm repeatedly.
+        """
+        pending = getattr(self, "_expected_understanding", None)
+        if not isinstance(pending, dict) or not scene:
+            return False
+        now = time.time() if now is None else float(now)
+        if str(scene) != pending.get("scene"):
+            return False
+        if now - float(pending.get("at", now)) > P.SOCIAL_CONTINGENCY_WINDOW_S:
+            self._expected_understanding = None
+            return False
+        self._expected_understanding = None
+        self.bind_phrase(pending["scene"], pending["units"], count=1)
+        self.social_confirmed += 1
+        return True
+
     def learn_phrase(self, scene, units, needed=2):
         """
         Cross-situational word learning from hearing, not from saying.
@@ -1065,6 +1111,7 @@ class Words:
             "imitation": {"attempts": self.imitation_attempts,
                           "successes": self.imitation_successes},
             "feedback": int(self.feedback_count),
+            "social_confirmed": int(self.social_confirmed),
             "seen": self.seen,
         }
 
@@ -1118,6 +1165,7 @@ class Words:
             self.imitation_attempts = int(imitation.get("attempts", 0))
             self.imitation_successes = int(imitation.get("successes", 0))
             self.feedback_count = int(state.get("feedback", 0))
+            self.social_confirmed = int(state.get("social_confirmed", 0))
             # Phrases were added on 2026-11-02.  A format-2 count came from
             # the per-cycle bug, so it is not a number of utterances and is
             # dropped rather than migrated.  In any format, a form that
@@ -1151,6 +1199,7 @@ class Words:
             self.imitation_attempts = 0
             self.imitation_successes = 0
             self.feedback_count = 0
+            self.social_confirmed = 0
 
     def stats(self):
         """
@@ -1175,6 +1224,7 @@ class Words:
             "imitation": {"attempts": self.imitation_attempts,
                           "successes": self.imitation_successes,
                           "last": self.last_imitation},
+            "social_confirmed": self.social_confirmed,
             "best": self.guess(max(self.scenes, key=self.scenes.get))
             if self.scenes else [],
             "scenes": scenes,

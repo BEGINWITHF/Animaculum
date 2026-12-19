@@ -372,7 +372,8 @@ shapes and not words.
   snapshot to `<data_root>/evaluation_history.jsonl` every ten-minute save;
   `evaluate.py --record PATH` / `--trend PATH` can append and summarize
   first/last/delta across days with a tiny text sparkline; the history file
-  trims itself to `EVALUATION_HISTORY_LIMIT` rows once it doubles.  A three-day virtual soak test covers
+  trims itself to `EVALUATION_HISTORY_LIMIT` rows once it doubles, and the
+  operator panel shows the same compact history table when the file exists.  A three-day virtual soak test covers
   nightly sleep, episode promotion and history persistence; real 24h
   multi-device hardware runs remain an external check.
 - **Calibration audit** (`OPEN-70`, `OPEN-72`) - `calibrate.py` scans every

@@ -99,3 +99,28 @@ def test_operator_status_works_with_a_world_teacher(tmp_path):
     assert payload["world"]["teacher"]["backend"] == "scripted"
     assert payload["world"]["steps"] == 0
     assert payload["schema_version"] == 3
+
+
+def test_operator_history_summary_reads_the_trend_file(tmp_path):
+    from core.evaluation import append_history
+    from core.pure_learning import PureLearningSystem
+
+    path = str(tmp_path / "evaluation_history.jsonl")
+    append_history({"memory": {"recorded": 2}}, path, now=1000.0)
+    append_history({"memory": {"recorded": 5}}, path, now=2000.0)
+    host.senses = SensorySystem(str(tmp_path / "senses"))
+    host.pipeline = MemoryPipeline(
+        data_dir=str(tmp_path / "memory"), policy={"min_salience": 0.0})
+    host.brain = PureLearningSystem(data_dir=str(tmp_path / "pure"))
+    op = host.Operator(host.senses, host.pipeline, host.brain)
+    op.history_path = path
+
+    payload = op.status()
+
+    assert payload["history"]["snapshots"] == 2
+    recorded = [item for item in payload["history"]["metrics"]
+                if item["metric"] == "memory.recorded"][0]
+    assert recorded["first"] == 2.0
+    assert recorded["last"] == 5.0
+    assert recorded["delta"] == 3.0
+    assert recorded["series"] == [2.0, 5.0]

@@ -300,11 +300,11 @@ def test_every_section_has_an_info_button_in_both_languages(panel):
     page = body.decode("utf-8")
 
     keys = re.findall(r'data-i18n-tip="tip\.card\.([a-z]+)"', page)
-    assert len(keys) == 14
-    assert len(set(keys)) == 14
+    assert len(keys) == 15
+    assert len(set(keys)) == 15
     for key in keys:
         assert page.count('"tip.card.%s":' % key) == 2, key
-    assert page.count('class="info cardinfo"') == 14
+    assert page.count('class="info cardinfo"') == 15
 
 
 def test_the_panel_has_trend_charts_and_diagnostics(panel):
@@ -634,3 +634,12 @@ def test_the_panel_knows_three_word_calls(panel):
     page = body.decode("utf-8")
     assert "call.triple" in page and "why.triple" in page
     assert "三词" in page
+
+
+def test_the_panel_has_an_evaluation_history_card(panel):
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    for needle in ("historyCard", "histTable", "textSpark",
+                   "hist.note", "tip.card.hist"):
+        assert needle in page

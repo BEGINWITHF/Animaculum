@@ -443,6 +443,9 @@ class Operator:
         self.teacher = None
         self.started = time.time()
         self.uplink = None
+        # Optional evaluation history JSONL shown in the panel's trend card.
+        self.history_path = None
+        self._history_cache = None
         # A new process, a new identity.  The panel compares this instead of
         # guessing from uptime going backwards (2026-10-31).
         self.boot_id = os.urandom(6).hex()
@@ -562,6 +565,7 @@ class Operator:
             # None unless --world; otherwise a small read-out for the panel's
             # operator view (not a memory, not a sensory channel).
             "world": world,
+            "history": self.history_summary(),
             "body": body,
             "voice": voice,
             "sleep_recent": recent_sleeps,
@@ -580,6 +584,46 @@ class Operator:
                 "voice_boredom": P.VOICE_BOREDOM_AT,
             },
         })
+        return payload
+
+    def history_summary(self, limit=48):
+        """
+        Compact evaluation-history trend for the operator panel.
+
+        Reads `<data_root>/evaluation_history.jsonl` read-only, caches for
+        15 s, and keeps only the last `limit` points of each series so a
+        multi-day file does not bloat every status poll.
+        """
+        path = getattr(self, "history_path", None)
+        if not path or not os.path.exists(path):
+            return None
+        now = time.time()
+        cached = getattr(self, "_history_cache", None)
+        if cached and now - cached[0] < 15.0:
+            return cached[1]
+        try:
+            from core.evaluation import load_history, summarize_history
+            rows = load_history(path)
+            if not rows:
+                payload = None
+            else:
+                metrics = []
+                for item in summarize_history(rows):
+                    series = [float(value)
+                              for value in item.get("series", [])]
+                    metrics.append({
+                        "metric": item["metric"],
+                        "first": item["first"],
+                        "last": item["last"],
+                        "delta": item["delta"],
+                        "points": item["points"],
+                        "series": [round(value, 4)
+                                   for value in series[-int(limit):]],
+                    })
+                payload = {"snapshots": len(rows), "metrics": metrics}
+        except Exception:                   # noqa: BLE001 - a panel must not crash
+            payload = None
+        self._history_cache = (now, payload)
         return payload
 
     def world_frame(self):
@@ -865,6 +909,8 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
 
     uplink = start_uplink()
     operator = Operator(senses, pipeline, brain)
+    operator.history_path = os.path.join(
+        data_root, "evaluation_history.jsonl")
     operator.voice = voice
     operator.ingest = uplink.ingest if uplink is not None else None
     operator.uplink = uplink

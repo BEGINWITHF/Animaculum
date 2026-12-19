@@ -571,6 +571,16 @@ body.awake .ico-trace {
     </div>
   </div>
 
+  <div class="card span12" id="historyCard" style="display:none">
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-6 4 4 6-8 3 4"/></svg><span data-i18n="hist">evaluation history</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.hist">i</button></h2>
+    <div class="muted" id="histNote">—</div>
+    <table id="histTable" style="margin-top:8px">
+      <tr><th data-i18n="hist.metric">metric</th><th data-i18n="hist.first">first</th>
+          <th data-i18n="hist.last">last</th><th data-i18n="hist.delta">delta</th>
+          <th data-i18n="hist.spark">trend</th></tr>
+    </table>
+  </div>
+
   <div class="card span12">
     <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="10" cy="18" r="1.5"/></svg><span data-i18n="diag">diagnostics</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.diag">i</button></h2>
     <div class="diag">
@@ -780,6 +790,10 @@ const I18N = {
     "why.name": "一直和这个一起出现的声音",
     "why.pair": "两个东西一起命名", "why.triple": "三个东西一起命名",
     "trends": "趋势", "diag": "诊断",
+    "hist": "评估历史", "hist.metric": "指标", "hist.first": "首",
+    "hist.last": "末", "hist.delta": "变化", "hist.spark": "趋势",
+    "hist.note": "个快照 · 只读 evaluation_history.jsonl",
+    "tip.card.hist": "按 evaluate.py --record 写下的多天快照显示首→末、变化量和迷你趋势；只读，不进记忆。",
     "wm": "世界模型", "wm.sense": "感官", "wm.horizon": "预测跨度",
     "wm.learned": "学习误差", "wm.hand": "手工误差",
     "wm.samples": "样本", "wm.better": "更好？",
@@ -912,6 +926,11 @@ const I18N = {
     "why.pair": "two things named together",
     "why.triple": "three things named together",
     "trends": "trends", "diag": "diagnostics",
+    "hist": "evaluation history", "hist.metric": "metric",
+    "hist.first": "first", "hist.last": "last", "hist.delta": "delta",
+    "hist.spark": "trend",
+    "hist.note": "snapshots · read-only evaluation_history.jsonl",
+    "tip.card.hist": "First -> last, delta and a mini trend from snapshots written by evaluate.py --record; read-only, never memory.",
     "wm": "world model", "wm.sense": "sense", "wm.horizon": "horizon",
     "wm.learned": "learned error", "wm.hand": "hand error",
     "wm.samples": "samples", "wm.better": "better?",
@@ -1236,6 +1255,19 @@ function drawCall(notes) {
     });
 }
 
+function textSpark(values) {
+  const chars = "▁▂▃▄▅▆▇█";
+  const pts = (values || []).slice(-16).map(Number).filter(Number.isFinite);
+  if (!pts.length) return "";
+  const lo = Math.min(...pts), hi = Math.max(...pts);
+  if (hi <= lo) return chars[3].repeat(pts.length);
+  return pts.map(v => {
+    const idx = Math.max(0, Math.min(7,
+      Math.round((v - lo) / (hi - lo) * 7)));
+    return chars[idx];
+  }).join("");
+}
+
 function fill(j) {
   $("stateText").textContent = t("state." + j.state);
   $("state").className = "pill " + j.state;
@@ -1425,6 +1457,25 @@ function fill(j) {
       cell.textContent = (v2 === undefined || v2 === null) ? "—" : v2;
     });
   });
+
+  const hist = j.history || null;
+  $("historyCard").style.display =
+    (hist && hist.metrics && hist.metrics.length) ? "" : "none";
+  if (hist && hist.metrics && hist.metrics.length) {
+    $("histNote").textContent = hist.snapshots + " " + t("hist.note");
+    const ht = $("histTable");
+    while (ht.rows.length > 1) ht.deleteRow(1);
+    hist.metrics.slice(0, 12).forEach(m => {
+      const row = ht.insertRow();
+      [
+        m.metric,
+        Number(m.first).toFixed(3),
+        Number(m.last).toFixed(3),
+        (m.delta >= 0 ? "+" : "") + Number(m.delta).toFixed(3),
+        textSpark(m.series),
+      ].forEach(value => { row.insertCell().textContent = value; });
+    });
+  }
 
   $("raw").textContent = JSON.stringify(j, null, 2);
 

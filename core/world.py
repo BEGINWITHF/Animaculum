@@ -293,6 +293,24 @@ def list_runs(root):
     return runs
 
 
+def resolve_run(root, name):
+    """
+    The path of an existing run named `name` under `root`, or None.
+
+    `--world-resume NAME` used to join any name and silently create a new
+    run when it was mistyped.  Buys a check, not a new memory: a name is
+    only one of the `run-*` directories `list_runs` can show, and a path
+    separator is never allowed.
+    """
+    import os
+
+    text = str(name or "")
+    if not text or text != os.path.basename(text) or not text.startswith("run-"):
+        return None
+    path = os.path.join(str(root), text)
+    return path if os.path.isdir(path) else None
+
+
 class WorldEye:
     """
     The eye and the hand for the virtual world, in one object `main.py` can

@@ -299,6 +299,16 @@ def test_world_runs_are_listed(tmp_path):
     assert runs[0]["age_s"] >= 0.0
 
 
+def test_resuming_names_only_an_existing_run(tmp_path):
+    from core.world import resolve_run
+    (tmp_path / "run-a").mkdir()
+
+    assert resolve_run(str(tmp_path), "run-a") == str(tmp_path / "run-a")
+    assert resolve_run(str(tmp_path), "run-missing") is None
+    assert resolve_run(str(tmp_path), "../run-a") is None
+    assert resolve_run(str(tmp_path), "not-a-run") is None
+
+
 def test_a_grey_edge_is_not_a_thing():
     """Strong salience on a grey wall edge must not offer a reach."""
     from core.policy import ActionChooser

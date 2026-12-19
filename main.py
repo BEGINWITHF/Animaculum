@@ -1070,7 +1070,13 @@ if __name__ == "__main__":
         if "--world-resume" in sys.argv:
             index = sys.argv.index("--world-resume")
             if index + 1 < len(sys.argv):
-                world_data = os.path.join(world_data, sys.argv[index + 1])
+                from core.world import resolve_run
+                candidate = resolve_run(world_data, sys.argv[index + 1])
+                if candidate is None:
+                    print("no world run named %r under %s"
+                          % (sys.argv[index + 1], world_data))
+                    sys.exit(2)
+                world_data = candidate
     world_steps = None
     if "--world-steps" in sys.argv:
         index = sys.argv.index("--world-steps")

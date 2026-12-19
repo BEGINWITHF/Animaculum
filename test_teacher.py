@@ -416,3 +416,24 @@ def test_joint_attention_episodes_count_distinct_stretches():
     habitat.teacher_action({"action": "point", "target": "tv"})
     assert habitat.teacher_observation()["joint_attention"] == "tv"
     assert habitat.joint_attention_episodes == 2
+
+
+def test_an_unsegmented_long_text_is_refused_and_short_one_passes():
+    from core.teacher import enforce_teaching_action
+
+    observation = {"bot": {"looking_at": "tv", "vocalizing": False},
+                   "tv": {"on": True}, "phone": {"on": False}}
+    long_action, reason = enforce_teaching_action(
+        {"action": "say", "target": "tv", "text": "这是一个皮球"}, observation)
+    assert reason and "unsegmented" in reason
+    assert long_action["text"] == "这是一个皮球"
+
+    short_action, reason = enforce_teaching_action(
+        {"action": "say", "target": "tv", "text": "皮球"}, observation)
+    assert reason is None
+    assert short_action["text"] == "皮球"
+
+    spaced_action, reason = enforce_teaching_action(
+        {"action": "say", "target": "tv", "text": "red ball"}, observation)
+    assert reason is None
+    assert spaced_action["text"] == "red"

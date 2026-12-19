@@ -141,6 +141,21 @@ def _parse_action(content):
     return clean
 
 
+def _no_space_script(text):
+    """True for scripts that normally do not separate words with spaces."""
+    for char in str(text or ""):
+        code = ord(char)
+        if (0x3040 <= code <= 0x30FF          # kana
+                or 0x3400 <= code <= 0x9FFF   # CJK
+                or 0xAC00 <= code <= 0xD7AF   # Hangul
+                or 0x0E00 <= code <= 0x0E7F   # Thai
+                or 0x0E80 <= code <= 0x0EFF   # Lao
+                or 0x1000 <= code <= 0x109F   # Myanmar
+                or 0x1780 <= code <= 0x17FF): # Khmer
+            return True
+    return False
+
+
 def enforce_teaching_action(action, observation):
     """
     Apply the teaching rules the model was prompted with, not only parse them.
@@ -173,6 +188,10 @@ def enforce_teaching_action(action, observation):
             words = str(text).split()
             if len(words) > 1:
                 action["text"] = words[0]
+            elif _no_space_script(text):
+                from core import parameters as P
+                if len(str(text)) > int(P.TEACHER_MAX_NO_SPACE_CHARS):
+                    return action, "unsegmented text is longer than one word"
     elif name == "point":
         if target not in ("tv", "phone") or not (
                 (screens.get(target) or {}).get("on")):

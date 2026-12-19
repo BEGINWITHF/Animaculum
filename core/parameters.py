@@ -973,6 +973,12 @@ TEACHER_POINT_HOLD_S = 6.0
 # caregiver for this long before retrying the network (OPEN-69).
 # # ASSUMPTION (engineering): 30 s backoff, not a measured teacher trait.
 TEACHER_FAILURE_BACKOFF_S = 30.0
+# Scripts that do not put spaces between words cannot be split by whitespace
+# in the teacher guard.  A short token is allowed unchanged; a long run in
+# such a script is refused (fallback to the scripted caregiver) instead of
+# slipping a whole sentence into one "word" turn.
+# # ASSUMPTION (engineering): four code points covers ordinary short words.
+TEACHER_MAX_NO_SPACE_CHARS = 4
 
 # Evaluation history is an operator trend file, not a memory (DATA-5).  A
 # ten-minute snapshot is ~2 kB, so 2,000 rows is roughly two weeks; the file

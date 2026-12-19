@@ -86,6 +86,21 @@ def test_the_eye_has_no_blocked_or_touched_field():
         assert not hasattr(eye, name)
 
 
+def test_habitat_reach_counts_only_found_buttons_as_success():
+    eye = HabitatEye()
+    eye.chooser.choose = lambda *args, **kwargs: "reach"
+    eye.chooser.used = lambda action: None
+    eye.act({})
+    assert eye.reach_attempts == 1
+    assert eye.reach_successes == 0
+
+    _near_tv_button(eye.habitat)
+    eye.act({})
+    assert eye.reach_attempts == 2
+    assert eye.reach_successes == 1
+    assert eye.habitat.tv_on is True
+
+
 def test_a_movement_is_learned_from_the_frame_not_a_flag():
     """A blocked move is not reported; the next frame simply does not move."""
     eye = HabitatEye()

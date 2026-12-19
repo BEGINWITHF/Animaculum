@@ -312,6 +312,24 @@ def test_the_world_eye_sees_and_acts():
     assert eye.see().shape == frame.shape
 
 
+def test_strict_reach_success_counts_attempts_and_hits():
+    from core.world import WorldEye
+    eye = WorldEye()
+    eye.chooser.choose = lambda *args, **kwargs: "reach"
+    eye.chooser.used = lambda action: None
+    eye.world.reach = lambda: {"action": "reach", "touched": None,
+                              "distance": None}
+    eye.act({})
+    assert eye.reach_attempts == 1
+    assert eye.reach_successes == 0
+
+    eye.world.reach = lambda: {"action": "reach", "touched": 2,
+                              "distance": 1.0}
+    eye.act({})
+    assert eye.reach_attempts == 2
+    assert eye.reach_successes == 1
+
+
 def test_an_action_outcome_reaches_the_body():
     from core.body import Body
     from core.world import WorldEye

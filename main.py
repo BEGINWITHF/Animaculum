@@ -500,6 +500,10 @@ class Operator:
                     self.world, "started", time.time()), 1),
                 "steps": int(getattr(self.world, "steps", 0)),
                 "touched": list(getattr(self.world, "touched", [])),
+                "reach_attempts": int(getattr(
+                    self.world, "reach_attempts", 0)),
+                "reach_successes": int(getattr(
+                    self.world, "reach_successes", 0)),
                 "forward": forward,
             }
             # The habitat has states the old test range never had.  These are

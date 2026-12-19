@@ -334,6 +334,11 @@ class WorldEye:
         self.chooser = ActionChooser(width=self.world.width)
         self.body = None          # set by the host in --world mode
         self.touched = []
+        # Strict action success: every reach is one attempt, and it succeeds
+        # only when the world reports a thing inside reach.  These are live
+        # operator read-outs, not senses or memory (OPEN-66, 2026-12-20).
+        self.reach_attempts = 0
+        self.reach_successes = 0
         self.steps = 0
         self.started = time.time()
         self.run_name = None      # set by the host from --world-data
@@ -371,9 +376,11 @@ class WorldEye:
                 self.world.turn(self.chooser.side)
         else:
             outcome = self.world.reach()
-            if outcome["touched"] is not None and \
-                    outcome["touched"] not in self.touched:
-                self.touched.append(outcome["touched"])
+            self.reach_attempts += 1
+            if outcome["touched"] is not None:
+                self.reach_successes += 1
+                if outcome["touched"] not in self.touched:
+                    self.touched.append(outcome["touched"])
         self.chooser.used(action)
         if action in ("turn", "saccade"):
             self.fixation.reset()

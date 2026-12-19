@@ -855,6 +855,12 @@ class HabitatEye:
         self.forward = ForwardModel(dim=FEATURE_DIM)
         self.chooser = ActionChooser(width=self.habitat.width)
         self.body = None
+        # Strict action success for the live evaluator: one reach is one
+        # attempt, and it succeeds only when `press()` found a button.  The
+        # button id itself still stays in the world and never reaches the
+        # brain (CAP-7).
+        self.reach_attempts = 0
+        self.reach_successes = 0
         self.steps = 0
         self.started = time.time()
         self.run_name = None
@@ -892,7 +898,9 @@ class HabitatEye:
         elif action == "move":
             self.habitat.move()
         elif action == "reach":
-            self.habitat.press()
+            self.reach_attempts += 1
+            if self.habitat.press() is not None:
+                self.reach_successes += 1
         else:                                  # keep the vocabulary closed
             self.habitat.reach()
         self.chooser.used(action)

@@ -342,9 +342,14 @@ def summarize_live(payload):
         numeric = [float(value) for value in forward.values()
                    if isinstance(value, (int, float))]
         touched = world.get("touched") or []
+        attempts = int(world.get("reach_attempts", 0) or 0)
+        successes = int(world.get("reach_successes", 0) or 0)
         action = {
             "steps": int(world.get("steps", 0) or 0),
             "touched": len(touched),
+            "reach_attempts": attempts,
+            "reach_successes": successes,
+            "action_success_rate": _ratio(successes, attempts),
             "forward": forward,
             "mean_forward_error": (
                 round(sum(numeric) / len(numeric), 4) if numeric else None),
@@ -461,8 +466,12 @@ def format_live_report(metrics, target="live host"):
     if action:
         lines += [
             "ACTION",
-            "  steps %d   touched %d   mean forward error %s   teacher %s"
+            "  steps %d   touched %d   reach success %s (%d/%d)   "
+            "mean forward error %s   teacher %s"
             % (action["steps"], action["touched"],
+               val(action.get("action_success_rate")),
+               action.get("reach_successes", 0),
+               action.get("reach_attempts", 0),
                val(action["mean_forward_error"]), val(action["teacher"])),
             "  forward %s" % json.dumps(action["forward"], sort_keys=True),
         ]
@@ -496,6 +505,8 @@ HISTORY_FIELDS = (
         "social_confirmations")),
     ("action.mean_forward_error", lambda m: (m.get("action") or {}).get(
         "mean_forward_error")),
+    ("action.reach_success_rate", lambda m: (m.get("action") or {}).get(
+        "action_success_rate")),
 )
 
 

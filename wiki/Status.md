@@ -378,6 +378,11 @@ shapes and not words.
   `compose`, `best_pair`) still ignores it. A second hearing binds the form
   and clears the tentative entry; fast maps persist across restart and are
   dropped when their units are forgotten.
+- **Strict reach success** (`OPEN-79`) - `WorldEye` and `HabitatEye` count
+  every `reach` action as an attempt and only a reach that actually found a
+  thing/button as a success; `Operator.status()` carries both, and the live
+  evaluation reports `action_success_rate` (reach successes / attempts) in
+  the report and history trend without adding any memory field.
 - **End-to-end room stack** (`OPEN-78`) - one short room session now runs
   through HabitatEye, SensorySystem, MemoryPipeline, PureLearningSystem,
   Body, HostIngest, imitation/voice, ScriptedTeacher and evaluation; a

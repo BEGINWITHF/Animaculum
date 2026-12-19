@@ -131,6 +131,7 @@ def test_live_summary_includes_action_and_forward_metrics():
         },
         "world": {
             "steps": 20, "touched": [0, 2],
+            "reach_attempts": 4, "reach_successes": 3,
             "forward": {"turn": 0.01, "move": 0.03, "reach": None},
             "tv_on": True, "phone_on": False,
             "teacher": {"backend": "scripted"},
@@ -145,11 +146,15 @@ def test_live_summary_includes_action_and_forward_metrics():
     assert metrics["words"]["imitation_success_rate"] == 0.75
     assert metrics["action"]["steps"] == 20
     assert metrics["action"]["touched"] == 2
+    assert metrics["action"]["reach_attempts"] == 4
+    assert metrics["action"]["reach_successes"] == 3
+    assert metrics["action"]["action_success_rate"] == 0.75
     assert metrics["action"]["mean_forward_error"] == 0.02
     assert metrics["action"]["forward"]["reach"] is None
     assert metrics["action"]["teacher"] == "scripted"
     text = format_live_report(metrics)
     assert "mean forward error 0.020" in text
+    assert "reach success 0.750 (3/4)" in text
     assert "social confirmations 1" in text
 
 

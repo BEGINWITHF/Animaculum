@@ -118,6 +118,12 @@ class Body:
         # (2026-11-02).
         self._action_errors = collections.deque(
             maxlen=P.CURIOSITY_HISTORY)
+        # Last learning-progress bonus from each channel (0..1), kept apart
+        # for the operator panel so a falling forward-model error and a
+        # falling sensory prediction error are not read as one number
+        # (OPEN-51, 2026-12-19).  Read-outs only, not memories.
+        self.last_sensory_surprise = 0.0
+        self.last_action_surprise = 0.0
         self.work_units = 0.0
         self.engaged_count = 0
         # OPEN-24: valence is the slow axis.  0.5 is neutral; consonant sound
@@ -345,6 +351,7 @@ class Body:
                 bonus = max(0.0, (mean - error) / mean)
             bonus = min(1.0, bonus)
 
+        self.last_sensory_surprise = float(bonus)
         self._errors.append(error)
         if bonus > 0.0:
             self._curiosity = min(
@@ -375,6 +382,7 @@ class Body:
                 bonus = max(0.0, (mean - error) / mean)
             bonus = min(1.0, bonus)
 
+        self.last_action_surprise = float(bonus)
         self._action_errors.append(error)
         if bonus > 0.0:
             self._curiosity = min(

@@ -330,6 +330,10 @@ shapes and not words.
 - **World runs** (`OPEN-55`) - `python main.py --world-list` lists the
   timestamped runs, and `--world-resume NAME` continues one. A run is a
   directory, not a memory.
+- **Separate surprise channels on the panel** (`OPEN-62`) - sensory
+  prediction progress and action/forward-model progress each keep their own
+  latest bonus (`sensory_surprise` / `action_surprise`) and the body card
+  shows both, instead of collapsing them into one curiosity number.
 - **M6 evaluation report** (`OPEN-61`) - `evaluate.py` computes read-only
   memory selectivity, naming stability, held-in comprehension and imitation
   ratios from a host or world-run state directory; live-only action metrics

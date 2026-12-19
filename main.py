@@ -469,6 +469,10 @@ class Operator:
                     "emotion_confidence": self.body.emotion()["confidence"],
                     "work_units": round(self.body.work_units, 1),
                     "engaged_count": self.body.engaged_count,
+                    "sensory_surprise": round(
+                        self.body.last_sensory_surprise, 3),
+                    "action_surprise": round(
+                        self.body.last_action_surprise, 3),
                 }
             voice = None
             if self.voice is not None:

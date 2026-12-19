@@ -477,6 +477,8 @@ body.awake .ico-trace {
     <div class="row"><span data-i18n="body.moodArousal">mood arousal</span><span id="moodArousalV">—</span></div>
     <div class="bar" id="moodArousalBar"><i></i></div>
     <div class="row"><span data-i18n="body.emotion">emotion</span><span id="emotionV">—</span></div>
+    <div class="row"><span data-i18n="body.sensorySurprise">sensory surprise</span><span id="sensorySurpriseV">—</span></div>
+    <div class="row"><span data-i18n="body.actionSurprise">action surprise</span><span id="actionSurpriseV">—</span></div>
     <div class="muted" id="bodyExtra">—</div>
   </div>
 
@@ -764,6 +766,7 @@ const I18N = {
     "body.mood": "心情",
     "body.curiosity": "好奇心",
     "body.moodArousal": "心情唤醒度",    "body.emotion": "情绪",
+    "body.sensorySurprise": "感官新奇", "body.actionSurprise": "动作新奇",
     "emotion.neutral": "平静", "emotion.joy": "喜悦", "emotion.anger": "愤怒",
     "emotion.fear": "恐惧", "emotion.sadness": "悲伤",
     "emotion.tenderness": "温柔", "emotion.surprise": "惊讶",
@@ -892,6 +895,8 @@ const I18N = {
     "body.curiosity": "curiosity",
     "body.moodArousal": "mood arousal",
     "body.emotion": "emotion",
+    "body.sensorySurprise": "sensory surprise",
+    "body.actionSurprise": "action surprise",
     "emotion.neutral": "calm", "emotion.joy": "joy", "emotion.anger": "anger",
     "emotion.fear": "fear", "emotion.sadness": "sadness",
     "emotion.tenderness": "tenderness", "emotion.surprise": "surprise",
@@ -1253,6 +1258,10 @@ function fill(j) {
   $("moodV").textContent = (b.mood ?? 0.5).toFixed(2);
   $("curiosityV").textContent = (b.curiosity ?? 0).toFixed(2);
   $("moodArousalV").textContent = (b.mood_arousal ?? 0).toFixed(2);
+  $("sensorySurpriseV").textContent =
+    (b.sensory_surprise ?? 0).toFixed(2);
+  $("actionSurpriseV").textContent =
+    (b.action_surprise ?? 0).toFixed(2);
   $("emotionV").textContent = b.emotion
     ? t("emotion." + b.emotion) +
       (typeof b.emotion_confidence === "number"

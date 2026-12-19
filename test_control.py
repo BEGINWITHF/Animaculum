@@ -132,6 +132,19 @@ def test_every_element_id_on_the_page_is_unique(panel):
     assert duplicates == []
 
 
+def test_the_panel_reads_both_surprise_channels(panel):
+    """OPEN-51: sensory and action learning progress stay visibly separate."""
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    assert 'id="sensorySurpriseV"' in page
+    assert 'id="actionSurpriseV"' in page
+    assert 'data-i18n="body.sensorySurprise"' in page
+    assert 'data-i18n="body.actionSurprise"' in page
+    assert "sensory_surprise" in page
+    assert "action_surprise" in page
+
+
 def test_the_page_reloads_itself_when_the_host_restarts(panel):
     """
     An open panel keeps the HTML it loaded, so after a deploy it showed the

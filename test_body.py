@@ -215,6 +215,23 @@ def test_action_errors_have_their_own_history():
     assert body.curiosity(0.0) > 0.0
 
 
+def test_sensory_and_action_surprise_read_out_separately():
+    """OPEN-51: the two learning-progress channels get separate panel values."""
+    body = Body(now=0.0)
+    assert body.last_sensory_surprise == 0.0
+    assert body.last_action_surprise == 0.0
+
+    body.surprise(0.20, 0.0)
+    sensory_bonus = body.surprise(0.05, 0.0)
+    assert body.last_sensory_surprise == pytest.approx(sensory_bonus)
+    assert body.last_action_surprise == 0.0
+
+    body.action_surprise(0.20, 0.0)
+    action_bonus = body.action_surprise(0.05, 0.0)
+    assert body.last_action_surprise == pytest.approx(action_bonus)
+    assert body.last_sensory_surprise == pytest.approx(sensory_bonus)
+
+
 def test_error_staying_high_pays_nothing():
     """Unlearnable input is not interesting (Gottlieb & Oudeyer 2018)."""
     body = Body(now=0.0)

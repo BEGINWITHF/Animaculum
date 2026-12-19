@@ -351,7 +351,8 @@ shapes and not words.
   scene within 3 s, that counts as one more use of the form and lifts
   valence slightly; the signal is detected from PCM, not from a text
   channel or reward button. A two-word phrase left open by `speak_pair()`
-  is confirmed only when the whole recognised unit sequence is repeated;
+  is confirmed when the whole recognised unit sequence is repeated, with
+  one syllable of noise tolerated once the phrase has at least three units;
   each half then counts one more use of its own form.
 - **Separate surprise channels on the panel** (`OPEN-62`) - sensory
   prediction progress and action/forward-model progress each keep their own

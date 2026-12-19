@@ -1058,6 +1058,24 @@ class Words:
             "at": now,
         }
 
+    @staticmethod
+    def _sequence_edit_distance(left, right):
+        """Small Levenshtein distance for two unit sequences."""
+        a = [int(unit) for unit in left]
+        b = [int(unit) for unit in right]
+        if len(a) < len(b):
+            a, b = b, a
+        previous = list(range(len(b) + 1))
+        for i, unit_a in enumerate(a, 1):
+            current = [i]
+            for j, unit_b in enumerate(b, 1):
+                current.append(min(
+                    previous[j] + 1,
+                    current[j - 1] + 1,
+                    previous[j - 1] + (unit_a != unit_b)))
+            previous = current
+        return previous[-1]
+
     def acknowledge_hearing(self, scene=None, now=None, units=None):
         """
         Did the world just answer with the form we produced?  If so, confirm it.
@@ -1070,7 +1088,10 @@ class Words:
 
         For a two-word phrase the pending record carries both scenes and a
         boundary; the heard `units` must repeat the whole sequence, and each
-        half is counted against its own form.
+        half is counted against its own form.  A phrase of at least
+        `PAIR_REPEAT_MIN_UNITS` syllables also accepts one edit (a dropped,
+        added or substituted syllable) so microphone noise does not lose a
+        genuine repetition; shorter phrases require an exact match.
         """
         pending = getattr(self, "_expected_understanding", None)
         if not isinstance(pending, dict):
@@ -1082,13 +1103,18 @@ class Words:
         if pending.get("first") and pending.get("second"):
             if units is None:
                 return False
+            expected = [int(unit) for unit in pending.get("units", [])]
             heard = [int(unit) for unit in units]
-            if heard != pending.get("units"):
-                return False
+            if heard != expected:
+                if len(expected) < int(P.PAIR_REPEAT_MIN_UNITS):
+                    return False
+                if self._sequence_edit_distance(heard, expected) > int(
+                        P.PAIR_REPEAT_MAX_EDITS):
+                    return False
             boundary = int(pending.get("boundary", 0))
             self._expected_understanding = None
-            self.bind_phrase(pending["first"], heard[:boundary], count=1)
-            self.bind_phrase(pending["second"], heard[boundary:], count=1)
+            self.bind_phrase(pending["first"], expected[:boundary], count=1)
+            self.bind_phrase(pending["second"], expected[boundary:], count=1)
             self.social_confirmed += 1
             return True
         if not scene or str(scene) != pending.get("scene"):

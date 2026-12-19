@@ -1098,3 +1098,30 @@ def test_a_corrupt_vocabulary_file_leaves_no_stale_scenes():
     assert not words.scenes
     assert not words.units
     assert words.seen == 0
+
+
+def test_a_noisy_two_word_repeat_tolerates_one_syllable_edit():
+    words = Words()
+    words.bind_phrase("red", [0], count=1)
+    words.bind_phrase("cup", [1, 2], count=1)
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1, now=10.0)
+    assert words.acknowledge_hearing(None, now=11.0, units=[0, 1, 3]) is True
+    assert words.phrases[("red", (0,))] == 2
+    assert words.phrases[("cup", (1, 2))] == 2
+
+    # A deletion still matches when the whole phrase has at least three units.
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1, now=12.0)
+    assert words.acknowledge_hearing(None, now=13.0, units=[0, 1]) is True
+    assert words.phrases[("cup", (1, 2))] == 3
+
+    # Two edits are not a repetition.
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1, now=14.0)
+    assert words.acknowledge_hearing(None, now=15.0, units=[0, 2, 1]) is False
+    assert words.social_confirmed == 2
+
+    # A short phrase keeps the exact-match requirement.
+    words.bind_phrase("red", [6], count=1)
+    words.bind_phrase("cup", [7], count=1)
+    words.expect_pair_understanding("red", "cup", [6, 7], 1, now=16.0)
+    assert words.acknowledge_hearing(None, now=17.0, units=[6, 8]) is False
+    assert words.acknowledge_hearing(None, now=18.0, units=[6, 7]) is True

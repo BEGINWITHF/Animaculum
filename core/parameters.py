@@ -954,3 +954,11 @@ VOICE_TTL_S = 60.0
 # agent; they are placeholders until its own decisions can be fitted.
 SOCIAL_CONTINGENCY_WINDOW_S = 3.0
 SOCIAL_VALENCE_GAIN = 0.08
+# M5 pair repeated through a noisy microphone (2026-12-20): a two-word phrase
+# of at least this many syllables still counts as a contingent repeat when
+# the ear drops, adds or substitutes one syllable; shorter phrases require
+# an exact match so a two-syllable pair cannot match a different form.
+# # ASSUMPTION: one edit and a three-syllable floor are placeholders until
+# real microphone repetitions can be measured.
+PAIR_REPEAT_MIN_UNITS = 3
+PAIR_REPEAT_MAX_EDITS = 1

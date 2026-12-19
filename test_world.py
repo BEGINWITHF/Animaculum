@@ -421,3 +421,33 @@ def test_move_and_turn_strict_success_are_counted():
     eye.act({})
     assert eye.turn_attempts == 1
     assert eye.turn_successes == 1
+
+
+def test_prune_runs_keeps_newest_and_ignores_other_dirs(tmp_path):
+    from core.world import prune_runs
+
+    root = tmp_path / "world_run"
+    root.mkdir()
+    keep_dir = root / "not-a-run"
+    keep_dir.mkdir()
+    names = ["run-20261220-00000%d" % i for i in range(5)]
+    for name in names:
+        (root / name).mkdir()
+    removed = prune_runs(str(root), keep=2)
+    assert removed == names[:3]
+    assert sorted(p.name for p in root.iterdir()) == [
+        "not-a-run", names[3], names[4]]
+    assert keep_dir.exists()
+
+
+def test_prune_runs_dry_run_lists_without_deleting(tmp_path):
+    from core.world import prune_runs
+
+    root = tmp_path / "world_run"
+    root.mkdir()
+    names = ["run-20261220-00000%d" % i for i in range(4)]
+    for name in names:
+        (root / name).mkdir()
+    removed = prune_runs(str(root), keep=1, dry_run=True)
+    assert removed == names[:3]
+    assert len(list(root.iterdir())) == 4

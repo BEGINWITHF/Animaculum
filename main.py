@@ -1133,6 +1133,23 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
                 feed.close()
 
 if __name__ == "__main__":
+    if "--world-prune" in sys.argv:
+        from core.world import prune_runs
+        root = os.path.join("data", "world_run")
+        if "--world-data" in sys.argv:
+            index = sys.argv.index("--world-data")
+            if index + 1 < len(sys.argv):
+                root = sys.argv[index + 1]
+        keep = 5
+        index = sys.argv.index("--world-prune")
+        if index + 1 < len(sys.argv) and sys.argv[index + 1].isdigit():
+            keep = int(sys.argv[index + 1])
+        removed = prune_runs(root, keep=keep)
+        print("pruned %d run(s) under %s (kept newest %d): %s"
+              % (len(removed), root, keep,
+                 ", ".join(removed) if removed else "none"))
+        sys.exit(0)
+
     if "--world-list" in sys.argv:
         from core.world import list_runs
         root = os.path.join("data", "world_run")

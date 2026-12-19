@@ -293,6 +293,34 @@ def list_runs(root):
     return runs
 
 
+def prune_runs(root, keep=5, dry_run=False):
+    """
+    Remove old `run-*` directories under `root`, keeping the newest `keep`.
+
+    Only directories whose name starts with `run-` are candidates; anything
+    else in the data root is left untouched.  Returns the removed run names
+    (on a dry run, the names that would be removed).
+    """
+    import os
+    import shutil
+
+    keep = max(0, int(keep))
+    runs = list_runs(root)
+    if len(runs) <= keep:
+        return []
+    doomed = runs[:len(runs) - keep]
+    removed = []
+    for run in doomed:
+        path = run["path"]
+        name = run["name"]
+        if not os.path.isdir(path) or not name.startswith("run-"):
+            continue
+        if not dry_run:
+            shutil.rmtree(path)
+        removed.append(name)
+    return removed
+
+
 def resolve_run(root, name):
     """
     The path of an existing run named `name` under `root`, or None.

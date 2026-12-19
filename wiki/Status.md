@@ -346,9 +346,10 @@ shapes and not words.
 - **The eye does not bounce back** (`OPEN-54`) - after a saccade the eye
   rests for three steps, and returning to the same side is halved; inhibition
   of return (`Klein 2000`; `Posner & Cohen 1984`).
-- **World runs** (`OPEN-55`) - `python main.py --world-list` lists the
-  timestamped runs, and `--world-resume NAME` continues one. A run is a
-  directory, not a memory.
+- **World runs** (`OPEN-55`, `OPEN-95`) - `python main.py --world-list` lists
+  the timestamped runs, and `--world-resume NAME` continues one.
+  `--world-prune [KEEP]` keeps the newest runs and removes only old `run-*`
+  directories. A run is a directory, not a memory.
 - **Teacher action guard** (`OPEN-69`, `OPEN-87`, `OPEN-94`) - the DeepSeek
   teacher's proposed action is checked against the room observation before
   it can enter: speech needs an on screen the learner is looking at, a

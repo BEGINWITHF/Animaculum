@@ -243,3 +243,186 @@ def evaluate(data_root="data"):
     """Load, summarize; no file is created or changed."""
     states = load_states(data_root)
     return summarize(states)
+
+
+def fetch_status(config_path="configs/control.json", timeout=5.0):
+    """
+    Read the running host's `/api/status` with the control token.
+
+    This is the live half of M6: action success, forward-model error and
+    current prediction errors never enter state files, so they can only be
+    read from the operator API.  Nothing is written by this call.
+    """
+    import urllib.request
+    from core.control import load_config
+
+    cfg = load_config(config_path, create=False, quiet=True)
+    host = str(cfg.get("bind") or "127.0.0.1")
+    if host in ("0.0.0.0", "::", ""):
+        host = "127.0.0.1"
+    url = "http://%s:%s/api/status" % (host, int(cfg["port"]))
+    request = urllib.request.Request(
+        url, headers={"Authorization": "Bearer %s" % cfg["token"]})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        code = getattr(response, "status", 200)
+        if code != 200:
+            raise RuntimeError("status answered HTTP %s" % code)
+        raw = response.read()
+    return json.loads(raw.decode("utf-8"))
+
+
+def summarize_live(payload):
+    """Turn one `/api/status` payload into the live M6 metric block."""
+    payload = payload or {}
+    senses = payload.get("senses") or {}
+    seeing = senses.get("seeing") or {}
+    hearing = senses.get("hearing") or {}
+    words = payload.get("words") or {}
+    body = payload.get("body") or {}
+    world = payload.get("world")
+    prediction = payload.get("prediction") or {}
+    recorded = int(payload.get("total_recorded", 0) or 0)
+    dropped = int(payload.get("total_dropped", 0) or 0)
+    asleep = int(payload.get("total_dropped_asleep", 0) or 0)
+    recent = payload.get("recent")
+    if recent is None:
+        recent = 0
+    recent_cap = int(payload.get("recent_capacity", 0) or 0)
+    imitation = words.get("imitation") or {}
+    attempts = int(imitation.get("attempts", 0) or 0)
+    successes = int(imitation.get("successes", 0) or 0)
+    named = int(words.get("named_scenes", 0) or 0)
+    settled = int(words.get("phrases", 0) or 0)
+    action = None
+    if isinstance(world, dict):
+        forward = world.get("forward") or {}
+        numeric = [float(value) for value in forward.values()
+                   if isinstance(value, (int, float))]
+        touched = world.get("touched") or []
+        action = {
+            "steps": int(world.get("steps", 0) or 0),
+            "touched": len(touched),
+            "forward": forward,
+            "mean_forward_error": (
+                round(sum(numeric) / len(numeric), 4) if numeric else None),
+            "tv_on": world.get("tv_on"),
+            "phone_on": world.get("phone_on"),
+            "teacher": (world.get("teacher") or {}).get("backend")
+            if isinstance(world.get("teacher"), dict) else None,
+        }
+    return {
+        "live": True,
+        "state": payload.get("state"),
+        "pressure": payload.get("pressure"),
+        "memory": {
+            "recorded": recorded,
+            "dropped_awake": dropped,
+            "dropped_asleep": asleep,
+            "selectivity": _ratio(recorded, recorded + dropped + asleep),
+            "recent": int(recent) if isinstance(recent, (int, float)) else 0,
+            "recent_capacity": recent_cap,
+            "recent_load": _ratio(recent, recent_cap),
+            "episodes": int(payload.get("episodes", 0) or 0),
+            "sleeps": int(payload.get("sleep_count", 0) or 0),
+        },
+        "senses": {
+            "visual_categories": seeing.get("unique_objects"),
+            "sound_categories": hearing.get("sound_categories"),
+            "focus_sight": seeing.get("focus_level"),
+            "focus_sound": hearing.get("focus_level"),
+        },
+        "prediction": {
+            "errors": prediction.get("errors") or {},
+            "confidence": prediction.get("confidence"),
+            "novelty": prediction.get("novelty"),
+        },
+        "body": {
+            "fatigue": body.get("fatigue"),
+            "boredom": body.get("boredom"),
+            "valence": body.get("valence"),
+            "curiosity": body.get("curiosity"),
+            "sensory_surprise": body.get("sensory_surprise"),
+            "action_surprise": body.get("action_surprise"),
+        },
+        "words": {
+            "units": words.get("units"),
+            "associations": words.get("associations"),
+            "auditions": words.get("auditions"),
+            "named_scenes": named,
+            "settled_scenes": settled,
+            "naming_stability": _ratio(settled, named),
+            "self_heard": words.get("feedback"),
+            "social_confirmations": words.get("social_confirmed"),
+            "imitation_attempts": attempts,
+            "imitation_successes": successes,
+            "imitation_success_rate": _ratio(successes, attempts),
+            "imitating_unit": imitation.get("last", {}).get("unit")
+            if isinstance(imitation.get("last"), dict) else None,
+        },
+        "action": action,
+    }
+
+
+def format_live_report(metrics, target="live host"):
+    """Plain-text view of `summarize_live`."""
+    def val(value):
+        return "—" if value is None else (
+            "%.3f" % value if isinstance(value, float) else str(value))
+
+    m = metrics
+    lines = ["Animaculum live evaluation - %s" % target, "=" * 40,
+             "state %s   pressure %s" % (val(m.get("state")),
+                                         val(m.get("pressure")))]
+    mem = m["memory"]
+    lines += [
+        "MEMORY",
+        "  selectivity %s (%d kept / %d awake + %d asleep dropped)"
+        % (val(mem["selectivity"]), mem["recorded"],
+           mem["dropped_awake"], mem["dropped_asleep"]),
+        "  recent %d/%d   episodes %d   sleeps %d"
+        % (mem["recent"], mem["recent_capacity"], mem["episodes"],
+           mem["sleeps"]),
+        "SENSES",
+        "  visual categories %s   sound categories %s"
+        % (val(m["senses"]["visual_categories"]),
+           val(m["senses"]["sound_categories"])),
+    ]
+    w = m["words"]
+    lines += [
+        "WORDS",
+        "  units %s   associations %s   named %d   settled %d   stability %s"
+        % (val(w["units"]), val(w["associations"]), w["named_scenes"],
+           w["settled_scenes"], val(w["naming_stability"])),
+        "  imitation %s/%s (%s)   self-heard %s   social confirmations %s"
+        % (val(w["imitation_successes"]), val(w["imitation_attempts"]),
+           val(w["imitation_success_rate"]), val(w["self_heard"]),
+           val(w["social_confirmations"])),
+    ]
+    pred = m["prediction"]
+    lines += [
+        "PREDICTION",
+        "  errors %s   confidence %s   novelty %s"
+        % (json.dumps(pred["errors"], sort_keys=True),
+           val(pred["confidence"]), val(pred["novelty"])),
+    ]
+    body = m["body"]
+    lines += [
+        "BODY",
+        "  fatigue %s   boredom %s   valence %s   curiosity %s"
+        % (val(body["fatigue"]), val(body["boredom"]),
+           val(body["valence"]), val(body["curiosity"])),
+        "  sensory surprise %s   action surprise %s"
+        % (val(body["sensory_surprise"]), val(body["action_surprise"])),
+    ]
+    action = m.get("action")
+    if action:
+        lines += [
+            "ACTION",
+            "  steps %d   touched %d   mean forward error %s   teacher %s"
+            % (action["steps"], action["touched"],
+               val(action["mean_forward_error"]), val(action["teacher"])),
+            "  forward %s" % json.dumps(action["forward"], sort_keys=True),
+        ]
+    else:
+        lines += ["ACTION", "  not in world mode"]
+    return "\n".join(lines)

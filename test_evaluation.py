@@ -100,3 +100,95 @@ def test_summarize_accepts_legacy_short_term_entries():
     })
     assert metrics["memory"]["recent"] == 2
     assert metrics["words"]["naming_stability"] is None
+
+
+def test_live_summary_includes_action_and_forward_metrics():
+    from core.evaluation import format_live_report, summarize_live
+
+    payload = {
+        "state": "awake", "pressure": 0.42,
+        "total_recorded": 10, "total_dropped": 4,
+        "total_dropped_asleep": 6, "recent": 3,
+        "recent_capacity": 65, "episodes": 2, "sleep_count": 1,
+        "senses": {
+            "seeing": {"unique_objects": 5, "focus_level": 0.3},
+            "hearing": {"sound_categories": 4, "focus_level": 0.2},
+        },
+        "prediction": {"errors": {"0.25": 0.1, "2.0": 0.2},
+                       "confidence": 0.7, "novelty": 0.3},
+        "body": {"fatigue": 0.1, "boredom": 0.2, "valence": 0.6,
+                 "curiosity": 0.8, "sensory_surprise": 0.1,
+                 "action_surprise": 0.2},
+        "words": {
+            "units": 3, "associations": 8, "auditions": 12,
+            "named_scenes": 2, "phrases": 1, "feedback": 4,
+            "social_confirmed": 1,
+            "imitation": {"attempts": 4, "successes": 3,
+                          "last": {"unit": 1}},
+        },
+        "world": {
+            "steps": 20, "touched": [0, 2],
+            "forward": {"turn": 0.01, "move": 0.03, "reach": None},
+            "tv_on": True, "phone_on": False,
+            "teacher": {"backend": "scripted"},
+        },
+    }
+
+    metrics = summarize_live(payload)
+
+    assert metrics["live"] is True
+    assert metrics["memory"]["selectivity"] == 0.5
+    assert metrics["words"]["naming_stability"] == 0.5
+    assert metrics["words"]["imitation_success_rate"] == 0.75
+    assert metrics["action"]["steps"] == 20
+    assert metrics["action"]["touched"] == 2
+    assert metrics["action"]["mean_forward_error"] == 0.02
+    assert metrics["action"]["forward"]["reach"] is None
+    assert metrics["action"]["teacher"] == "scripted"
+    text = format_live_report(metrics)
+    assert "mean forward error 0.020" in text
+    assert "social confirmations 1" in text
+
+
+def test_fetch_status_uses_the_control_bearer_and_config(tmp_path, monkeypatch):
+    import urllib.request
+
+    from core.evaluation import fetch_status
+
+    cfg = tmp_path / "control.json"
+    cfg.write_text(json.dumps({"bind": "0.0.0.0", "port": 8766,
+                               "token": "secret-token"}), encoding="utf-8")
+    seen = {}
+
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"state":"awake","total_recorded":3}'
+
+    def fake_urlopen(request, timeout):
+        seen["url"] = request.full_url
+        seen["auth"] = request.headers.get("Authorization")
+        seen["timeout"] = timeout
+        return Response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    payload = fetch_status(str(cfg), timeout=3.0)
+
+    assert payload["state"] == "awake"
+    assert seen["url"] == "http://127.0.0.1:8766/api/status"
+    assert seen["auth"] == "Bearer secret-token"
+    assert seen["timeout"] == 3.0
+
+
+def test_the_live_cli_reports_a_missing_config_without_crashing(
+        tmp_path, capsys):
+    assert evaluate.main(["--live", "--config",
+                          str(tmp_path / "missing.json")]) == 1
+    assert "live evaluation failed" in capsys.readouterr().out

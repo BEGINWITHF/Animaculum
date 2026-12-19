@@ -1213,6 +1213,7 @@ class Words:
         seen = sorted(self.scenes, key=self.scenes.get, reverse=True)[:6]
         for scene in seen:
             scenes[scene] = self.guess(scene, top=3)
+        named = {scene for (scene, _units) in self.phrases}
         settled = {scene for (scene, _units), count in self.phrases.items()
                    if count >= 2}
         return {
@@ -1220,6 +1221,7 @@ class Words:
             "associations": len(self.pairs),
             "auditions": self.seen,
             "feedback": self.feedback_count,
+            "named_scenes": len(named),
             "phrases": len(settled),
             "imitation": {"attempts": self.imitation_attempts,
                           "successes": self.imitation_successes,

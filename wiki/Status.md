@@ -343,8 +343,9 @@ shapes and not words.
   shows both, instead of collapsing them into one curiosity number.
 - **M6 evaluation report** (`OPEN-61`) - `evaluate.py` computes read-only
   memory selectivity, naming stability, held-in comprehension and imitation
-  ratios from a host or world-run state directory; live-only action metrics
-  are explicitly left to the panel.  The short habitat and world drivers now
+  ratios from a host or world-run state directory.  With `--live` it reads
+  the same plus action/forward errors and prediction from a running host's
+  `/api/status` (`OPEN-66`).  The short habitat and world drivers now
   save the memory ledger, and self-hearing counts survive a restart.
 - **Local video on the room's screens** (`OPEN-59`) - `run_habitat.py` and
   `main.py --world` accept `--tv-video` / `--phone-video`; frames are read at

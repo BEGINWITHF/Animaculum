@@ -1232,3 +1232,21 @@ def test_a_three_word_repeat_confirms_all_three_forms():
     assert words.social_confirmed == 1
     assert words.acknowledge_hearing(
         None, now=11.1, units=[0, 1, 2, 3]) is False
+
+
+def test_naming_bias_strengthens_with_vocabulary_experience():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.bind_phrase("cup", [0, 1])
+    for index in range(4):
+        words.bind_phrase("scene-%d" % index, [0])
+    words.observe(vowel(700, 1100), RATE, "new")
+    assert words.naming_prior() > P.WORD_NAMING_PRIOR
+    assert words.naming_prior() == pytest.approx(P.WORD_NAMING_PRIOR_MAX)
+
+    answer = words.resolve([2, 2], candidates=["cup", "new"])
+
+    assert answer["novel"] is True
+    assert answer["best"][1] == "new"
+    assert answer["best"][0] == pytest.approx(words.naming_prior())

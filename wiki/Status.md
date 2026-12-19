@@ -97,10 +97,12 @@ running for real, long enough for the data to mean anything.
   the ledger key of the region attention is on (`last_attended`), not to the
   set of every category in the frame; the whole-frame key remains only a
   fallback when no attended region exists.
-- **Reference with a disambiguation bias** (`OPEN-42`) - a heard sequence that
-  does not match a known form is treated as a new word, and an unnamed scene
-  is preferred over a named one (`Markman & Wachtel 1988`; graded, not a
-  switch: `Frank et al. 2009`, `Lewis et al. 2020`). The two numbers are
+- **Reference with a disambiguation bias** (`OPEN-42`, `OPEN-97`) - a heard
+  sequence that does not match a known form is treated as a new word, and an
+  unnamed scene is preferred over a named one (`Markman & Wachtel 1988`;
+  graded, not a switch: `Frank et al. 2009`, `Lewis et al. 2020`). The
+  unnamed-scene prior rises with the number of named scenes up to a cap, so
+  the bias strengthens with vocabulary experience; its numbers remain
   assumptions until the bot's own decisions can fit them. Active gaze is
   deliberately deferred: infant gaze is action-coupled (`Franchak et al.
   2011`), so it belongs with the effector work, not before it.

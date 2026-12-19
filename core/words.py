@@ -751,6 +751,15 @@ class Words:
         scored.sort(reverse=True)
         return scored
 
+    def naming_prior(self):
+        """Mutual-exclusivity pull toward an unnamed referent, by experience."""
+        named = len({scene for (scene, _units) in self.phrases})
+        experience = min(1.0, max(0, named - 1) / float(
+            P.WORD_NAMING_EXPERIENCE_WORDS))
+        return min(float(P.WORD_NAMING_PRIOR_MAX),
+                   float(P.WORD_NAMING_PRIOR)
+                   + float(P.WORD_NAMING_PRIOR_EXPERIENCE_GAIN) * experience)
+
     def resolve(self, units, candidates=None, now=None):
         """
         What does this heard sequence refer to, with the disambiguation bias?
@@ -777,7 +786,7 @@ class Words:
         pool = list(candidates) if candidates is not None else list(self.scenes)
         unnamed = [scene for scene in pool
                    if self.phrase_for(scene, minimum=1) is None]
-        prior = float(P.WORD_NAMING_PRIOR)
+        prior = self.naming_prior()
         merged = sorted(ranked + [(prior, scene) for scene in unnamed],
                         reverse=True)
         return {"novel": True, "scenes": merged,

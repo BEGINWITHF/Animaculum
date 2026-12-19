@@ -1008,6 +1008,15 @@ def main(host_only=False, world_mode=False, world_data=None, fresh=False,
                     statefile.save(body_path, body.state())
                     if world_path is not None:
                         statefile.save(world_path, camera.state())
+                # A multi-day trend snapshot: operator read-out, never a
+                # memory field (DATA-5).  Keep a failure from stopping the loop.
+                try:
+                    from core.evaluation import append_history, summarize_live
+                    append_history(
+                        summarize_live(operator.status()),
+                        os.path.join(data_root, "evaluation_history.jsonl"))
+                except Exception:          # noqa: BLE001 - a report must not kill the bot
+                    pass
                 last_saved = time.time()
 
             # 4. REST - Brief pause between sensing

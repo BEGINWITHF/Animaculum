@@ -426,3 +426,113 @@ def format_live_report(metrics, target="live host"):
     else:
         lines += ["ACTION", "  not in world mode"]
     return "\n".join(lines)
+
+
+# --- multi-day history -----------------------------------------------------
+
+HISTORY_FIELDS = (
+    ("memory.recorded", lambda m: (m.get("memory") or {}).get("recorded")),
+    ("memory.episodes", lambda m: (m.get("memory") or {}).get("episodes")),
+    ("memory.selectivity", lambda m: (m.get("memory") or {}).get("selectivity")),
+    ("seeing.categories", lambda m: (m.get("seeing") or {}).get(
+        "categories", (m.get("senses") or {}).get("visual_categories"))),
+    ("hearing.categories", lambda m: (m.get("hearing") or {}).get(
+        "categories", (m.get("senses") or {}).get("sound_categories"))),
+    ("words.units", lambda m: (m.get("words") or {}).get("units")),
+    ("words.associations", lambda m: (m.get("words") or {}).get("associations")),
+    ("words.named_scenes", lambda m: (m.get("words") or {}).get("named_scenes")),
+    ("words.settled_scenes", lambda m: (m.get("words") or {}).get("settled_scenes")),
+    ("words.naming_stability", lambda m: (m.get("words") or {}).get(
+        "naming_stability")),
+    ("words.imitation_success_rate", lambda m: (m.get("words") or {}).get(
+        "imitation_success_rate")),
+    ("words.self_heard", lambda m: (m.get("words") or {}).get("self_heard")),
+    ("words.social_confirmations", lambda m: (m.get("words") or {}).get(
+        "social_confirmations")),
+    ("action.mean_forward_error", lambda m: (m.get("action") or {}).get(
+        "mean_forward_error")),
+)
+
+
+def append_history(metrics, path, now=None, mode=None):
+    """Append one compact multi-day snapshot to a JSONL history file."""
+    import time
+
+    path = str(path)
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    row = {
+        "at": float(time.time() if now is None else now),
+        "mode": mode or ("live" if metrics.get("live") else "offline"),
+        "metrics": metrics,
+    }
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return row
+
+
+def load_history(path):
+    """Read a JSONL history, quietly skipping malformed/partial lines."""
+    rows = []
+    try:
+        with open(str(path), encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if (isinstance(row, dict) and "at" in row
+                        and isinstance(row.get("metrics"), dict)):
+                    rows.append(row)
+    except OSError:
+        return []
+    return rows
+
+
+def summarize_history(rows):
+    """First/last/delta of each comparable metric across snapshots."""
+    rows = sorted(rows or [], key=lambda row: float(row.get("at", 0.0)))
+    result = []
+    for name, getter in HISTORY_FIELDS:
+        points = []
+        for row in rows:
+            value = getter(row.get("metrics") or {})
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                points.append(float(value))
+        if not points:
+            continue
+        first, last = points[0], points[-1]
+        result.append({
+            "metric": name,
+            "first": round(first, 4),
+            "last": round(last, 4),
+            "delta": round(last - first, 4),
+            "points": len(points),
+        })
+    return result
+
+
+def format_trend(rows, target="history"):
+    """Plain-text multi-day trend report."""
+    rows = sorted(rows or [], key=lambda row: float(row.get("at", 0.0)))
+    if not rows:
+        return "no evaluation history in %s" % target
+    from datetime import datetime
+    start = datetime.fromtimestamp(float(rows[0]["at"])).isoformat(
+        timespec="seconds")
+    end = datetime.fromtimestamp(float(rows[-1]["at"])).isoformat(
+        timespec="seconds")
+    lines = ["Animaculum trend - %s" % target, "=" * 40,
+             "%d snapshots  %s .. %s" % (len(rows), start, end)]
+    modes = sorted({str(row.get("mode") or "?") for row in rows})
+    lines.append("modes: %s" % ", ".join(modes))
+    for item in summarize_history(rows):
+        lines.append(
+            "  %-32s %8.4g -> %8.4g  (delta %+.4g, n=%d)"
+            % (item["metric"], item["first"], item["last"],
+               item["delta"], item["points"]))
+    return "\n".join(lines)

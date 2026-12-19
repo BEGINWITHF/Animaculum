@@ -192,3 +192,71 @@ def test_the_live_cli_reports_a_missing_config_without_crashing(
     assert evaluate.main(["--live", "--config",
                           str(tmp_path / "missing.json")]) == 1
     assert "live evaluation failed" in capsys.readouterr().out
+
+
+def test_history_records_snapshots_and_summarizes_a_trend(tmp_path):
+    from core.evaluation import (
+        append_history, format_trend, load_history, summarize_history,
+    )
+
+    path = str(tmp_path / "history.jsonl")
+    first = {"live": True, "memory": {"recorded": 10, "episodes": 1,
+                                      "selectivity": 0.5},
+             "senses": {"visual_categories": 2, "sound_categories": 1},
+             "words": {"units": 2, "associations": 3, "named_scenes": 1,
+                       "settled_scenes": 0, "naming_stability": 0.0,
+                       "imitation_success_rate": None, "self_heard": 0,
+                       "social_confirmations": 0},
+             "action": {"mean_forward_error": 0.10}}
+    second = {"live": True, "memory": {"recorded": 20, "episodes": 3,
+                                       "selectivity": 0.4},
+              "senses": {"visual_categories": 3, "sound_categories": 2},
+              "words": {"units": 4, "associations": 7, "named_scenes": 2,
+                        "settled_scenes": 2, "naming_stability": 1.0,
+                        "imitation_success_rate": 0.5, "self_heard": 3,
+                        "social_confirmations": 2},
+              "action": {"mean_forward_error": 0.04}}
+
+    append_history(first, path, now=1000.0)
+    append_history(second, path, now=2000.0)
+    with open(path, encoding="utf-8") as handle:
+        assert len(handle.readlines()) == 2
+
+    rows = load_history(path)
+    assert [row["at"] for row in rows] == [1000.0, 2000.0]
+    trend = summarize_history(rows)
+    by_name = {item["metric"]: item for item in trend}
+    assert by_name["words.units"]["delta"] == 2.0
+    assert by_name["words.settled_scenes"]["delta"] == 2.0
+    assert by_name["action.mean_forward_error"]["delta"] == -0.06
+    assert by_name["words.imitation_success_rate"]["points"] == 1
+    text = format_trend(rows, path)
+    assert "2 snapshots" in text
+    assert "words.units" in text
+    assert "delta +" in text
+
+
+def test_history_ignores_bad_lines_and_reports_empty(tmp_path, capsys):
+    from core.evaluation import load_history
+
+    path = tmp_path / "history.jsonl"
+    path.write_text(
+        'not json\n{"at": 1, "metrics": {"words": {"units": 2}}}\n',
+        encoding="utf-8")
+    rows = load_history(str(path))
+    assert len(rows) == 1 and rows[0]["at"] == 1
+    assert evaluate.main(["--trend", str(tmp_path / "missing.jsonl")]) == 1
+    assert "no evaluation history" in capsys.readouterr().out
+
+
+def test_cli_record_appends_after_computing(tmp_path, capsys):
+    _write(tmp_path, "memory/pipeline_state.json",
+           {"total_recorded": 4, "total_dropped": 4})
+    history = tmp_path / "hist.jsonl"
+    assert evaluate.main(["--data", str(tmp_path), "--record",
+                          str(history), "--json"]) == 0
+    capsys.readouterr()
+    assert evaluate.main(["--trend", str(history)]) == 0
+    text = capsys.readouterr().out
+    assert "1 snapshots" in text
+    assert "memory.recorded" in text

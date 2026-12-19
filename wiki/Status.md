@@ -346,6 +346,12 @@ shapes and not words.
   prediction progress and action/forward-model progress each keep their own
   latest bonus (`sensory_surprise` / `action_surprise`) and the body card
   shows both, instead of collapsing them into one curiosity number.
+- **Long-run history** (`OPEN-71`) - the host appends a compact evaluation
+  snapshot to `<data_root>/evaluation_history.jsonl` every ten-minute save;
+  `evaluate.py --record PATH` / `--trend PATH` can append and summarize
+  first/last/delta across days.  A three-day virtual soak test covers
+  nightly sleep, episode promotion and history persistence; real 24h
+  multi-device hardware runs remain an external check.
 - **Calibration audit** (`OPEN-70`) - `calibrate.py` scans every saved
   `decisions.jsonl`, reports observed input distributions, adopts a
   `FATIGUE_GATE` fit only when it hits the external vigilance target with a

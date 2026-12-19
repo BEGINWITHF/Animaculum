@@ -78,7 +78,8 @@ running for real, long enough for the data to mean anything.
 - **Gaze follows the pointing hand** (`OPEN-60`) - the pointing arm and hand
   are sized as a pre-attentive colour cue, so the existing action chooser
   turns or saccades toward the pointed-at screen using only the frame; the
-  learner never reads the teacher's state.
+  learner never reads the teacher's state.  The gesture is cleared when the
+  teacher looks elsewhere or names a different target (`OPEN-63`).
 - **Object-level reference** (`OPEN-57`) - a heard or spoken form now binds to
   the ledger key of the region attention is on (`last_attended`), not to the
   set of every category in the frame; the whole-frame key remains only a

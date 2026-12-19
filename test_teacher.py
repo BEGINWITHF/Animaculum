@@ -227,3 +227,37 @@ def test_pointing_left_turns_toward_the_television():
 
     assert action == "turn"
     assert eye.habitat.agent["heading"] < before
+
+
+def test_pointing_ends_when_the_teacher_looks_elsewhere():
+    habitat = Habitat()
+    habitat.agent.update({"x": 3.0, "y": 4.0, "heading": -1.1})
+    habitat.teacher_action({"action": "point", "target": "tv"})
+    pointed = habitat.render().copy()
+    assert habitat.teacher["point"] == "tv"
+
+    habitat.teacher_action({"action": "look", "target": "phone"})
+    after = habitat.render()
+
+    assert habitat.teacher["point"] is None
+    assert habitat.teacher["gaze"] == "phone"
+    assert not np.array_equal(pointed, after)
+
+
+def test_saying_another_word_clears_a_stale_point():
+    habitat = Habitat()
+    habitat.teacher_action({"action": "point", "target": "tv"})
+    assert habitat.teacher["point"] == "tv"
+
+    habitat.teacher_action({"action": "say", "target": "phone",
+                            "text": "outside"})
+    assert habitat.teacher["point"] is None
+
+    habitat.teacher_action({"action": "point", "target": "tv"})
+    habitat.teacher_action({"action": "say", "target": "tv",
+                            "text": "ball"})
+    # Naming the same thing while pointing keeps the arm.
+    assert habitat.teacher["point"] == "tv"
+
+    habitat.teacher_action({"action": "wait"})
+    assert habitat.teacher["point"] == "tv"

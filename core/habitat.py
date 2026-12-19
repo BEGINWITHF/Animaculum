@@ -381,8 +381,14 @@ class Habitat:
                 self._events.append((self.time + 0.15, samples * 0.9))
                 self.teacher["last_said"] = text
                 self.teacher["gaze"] = target or "bot"
+            # A point at a different thing is stale once another word is
+            # said; pointing while naming the same thing is kept (OPEN-60).
+            if (self.teacher.get("point") is not None and target
+                    and target != self.teacher.get("point")):
+                self.teacher["point"] = None
         elif name == "look":
             self.teacher["gaze"] = target or "bot"
+            self.teacher["point"] = None
         elif name == "point":
             self.teacher["point"] = target
             self.teacher["gaze"] = target or "bot"

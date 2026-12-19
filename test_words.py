@@ -1037,3 +1037,29 @@ def test_a_productive_frame_opens_a_slot_for_a_new_filler():
     assert words._position_bias("cup") > 0      # raw counts lean cup first
     assert words.order_score("green", "cup") > 0.7
     assert words.order_score("cup", "green") < 0.3
+
+
+def test_a_two_word_repeat_confirms_both_forms_once():
+    words = Words()
+    words.bind_phrase("red", [0], count=1)
+    words.bind_phrase("cup", [1, 2], count=1)
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1, now=10.0)
+
+    # A partial or reordered repeat is not the same answer.
+    assert words.acknowledge_hearing(None, now=11.0, units=[0, 2, 1]) is False
+    assert words.social_confirmed == 0
+    # The pending pair is still open for the exact contingent answer.
+    assert words.acknowledge_hearing(None, now=11.5, units=[0, 1, 2]) is True
+    assert words.phrases[("red", (0,))] == 2
+    assert words.phrases[("cup", (1, 2))] == 2
+    assert words.social_confirmed == 1
+    # One reply confirms once.
+    assert words.acknowledge_hearing(None, now=11.6, units=[0, 1, 2]) is False
+
+
+def test_a_two_word_repeat_must_arrive_inside_the_window():
+    words = Words()
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1, now=10.0)
+    late = 10.0 + P.SOCIAL_CONTINGENCY_WINDOW_S + 0.1
+    assert words.acknowledge_hearing(None, now=late, units=[0, 1, 2]) is False
+    assert words.social_confirmed == 0

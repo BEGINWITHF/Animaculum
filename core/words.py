@@ -1030,7 +1030,35 @@ class Words:
             "at": now,
         }
 
-    def acknowledge_hearing(self, scene, now=None):
+    def expect_pair_understanding(self, first, second, units, boundary,
+                                  now=None):
+        """
+        Remember a two-word phrase just said, waiting for its contingent repeat.
+
+        Like `expect_understanding` for one name (M5), but the repayment has
+        to reproduce the whole sequence: each half then counts one more use
+        of its own scene's form.  The boundary is where one word ends and the
+        other starts.
+        """
+        if not first or not second or not units:
+            self._expected_understanding = None
+            return
+        units = [int(unit) for unit in units]
+        boundary = int(boundary)
+        if not (0 < boundary < len(units)):
+            self._expected_understanding = None
+            return
+        now = time.time() if now is None else float(now)
+        self._expected_understanding = {
+            "scene": "%s|%s" % (first, second),
+            "first": str(first),
+            "second": str(second),
+            "units": units,
+            "boundary": boundary,
+            "at": now,
+        }
+
+    def acknowledge_hearing(self, scene=None, now=None, units=None):
         """
         Did the world just answer with the form we produced?  If so, confirm it.
 
@@ -1039,15 +1067,31 @@ class Words:
         `SOCIAL_CONTINGENCY_WINDOW_S` counts one extra use of the phrase and
         returns True; the pending phrase is consumed so one response cannot
         confirm repeatedly.
+
+        For a two-word phrase the pending record carries both scenes and a
+        boundary; the heard `units` must repeat the whole sequence, and each
+        half is counted against its own form.
         """
         pending = getattr(self, "_expected_understanding", None)
-        if not isinstance(pending, dict) or not scene:
+        if not isinstance(pending, dict):
             return False
         now = time.time() if now is None else float(now)
-        if str(scene) != pending.get("scene"):
-            return False
         if now - float(pending.get("at", now)) > P.SOCIAL_CONTINGENCY_WINDOW_S:
             self._expected_understanding = None
+            return False
+        if pending.get("first") and pending.get("second"):
+            if units is None:
+                return False
+            heard = [int(unit) for unit in units]
+            if heard != pending.get("units"):
+                return False
+            boundary = int(pending.get("boundary", 0))
+            self._expected_understanding = None
+            self.bind_phrase(pending["first"], heard[:boundary], count=1)
+            self.bind_phrase(pending["second"], heard[boundary:], count=1)
+            self.social_confirmed += 1
+            return True
+        if not scene or str(scene) != pending.get("scene"):
             return False
         self._expected_understanding = None
         self.bind_phrase(pending["scene"], pending["units"], count=1)

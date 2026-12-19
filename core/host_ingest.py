@@ -385,10 +385,10 @@ class HostIngest:
             # while it still holds the referent, treat it as contingent
             # social feedback: one more use of the form and a small valence
             # lift.  It is detected from PCM recognition, not a text channel.
-            if words is not None and heard_scene:
+            if words is not None and (heard_scene or heard_units):
                 try:
                     confirmed = words.acknowledge_hearing(
-                        heard_scene, time.time())
+                        heard_scene, time.time(), units=heard_units)
                 except Exception:           # noqa: BLE001 - feedback is optional
                     confirmed = False
                 if confirmed and body is not None:

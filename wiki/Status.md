@@ -346,10 +346,13 @@ shapes and not words.
   needs an on screen the learner is looking at, a repeat needs a vocalisation,
   pointing needs an on screen, and multi-word text is cut to one word; a
   rejected action falls back to the scripted caregiver.
-- **Social confirmation** (`OPEN-65`) - when the caregiver repeats the form
-  the learner just named and the ear recognises the same scene within 3 s,
-  that counts as one more use of the form and lifts valence slightly; the
-  signal is detected from PCM, not from a text channel or reward button.
+- **Social confirmation** (`OPEN-65`, `OPEN-76`) - when the caregiver
+  repeats the form the learner just named and the ear recognises the same
+  scene within 3 s, that counts as one more use of the form and lifts
+  valence slightly; the signal is detected from PCM, not from a text
+  channel or reward button. A two-word phrase left open by `speak_pair()`
+  is confirmed only when the whole recognised unit sequence is repeated;
+  each half then counts one more use of its own form.
 - **Separate surprise channels on the panel** (`OPEN-62`) - sensory
   prediction progress and action/forward-model progress each keep their own
   latest bonus (`sensory_surprise` / `action_surprise`) and the body card

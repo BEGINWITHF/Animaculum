@@ -411,6 +411,12 @@ class Voice:
         if not rendered:
             return []
 
+        # M5 for two words: a caregiver repeating the whole pair can confirm
+        # both forms once each, not only a single name.
+        expect = getattr(words, "expect_pair_understanding", None)
+        if expect is not None:
+            expect(first, second, units, boundary, now)
+
         self.last_spoken[slot] = now
         self.last_call = "pair"
         self.last_call_at = now

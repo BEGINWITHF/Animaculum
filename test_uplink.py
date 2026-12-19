@@ -475,6 +475,44 @@ def test_the_sound_answer_says_why_the_gate_refused_it(tmp_path):
     assert result["salience"] < result["gate"]
 
 
+@needs_numpy
+def test_a_repeated_pair_from_the_room_confirms_both_forms(tmp_path):
+    """M5: the caregiver repeating a two-word phrase confirms both forms."""
+    import time
+
+    from core.body import Body
+    from core.memory_pipeline import MemoryPipeline
+    from core.sensory import SensorySystem
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    body = Body(now=time.time())
+    body.heard = lambda *args, **kwargs: None
+    pipeline.body = body
+    senses = SensorySystem(str(tmp_path / "senses"))
+    words = senses.words
+    words.bind_phrase("red", [0], count=1)
+    words.bind_phrase("cup", [1, 2], count=1)
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1,
+                                    now=time.time())
+    words.recognize = lambda samples, rate: [
+        (0, 1.0), (1, 1.0), (2, 1.0)]
+    words.observe = lambda samples, rate, scene: [0, 1, 2]
+    before = body.valence()
+
+    ingest = HostIngest(senses, pipeline)
+    raw_pcm = pcm(0.5)
+    answer = ingest("sound", raw_pcm, {"device": "mic", "sample_rate": 16000})
+
+    assert answer["recorded"] is True
+    assert words.social_confirmed == 1
+    assert words.phrases[("red", (0,))] == 2
+    assert words.phrases[("cup", (1, 2))] == 2
+    from core import parameters as P
+    assert body.valence() == pytest.approx(
+        before + P.SOCIAL_VALENCE_GAIN, abs=0.01)
+
+
 def test_a_phrase_heard_across_chunks_becomes_a_form(host):
     """
     2026-11-02: the panel sends half a second per request, so a two-syllable

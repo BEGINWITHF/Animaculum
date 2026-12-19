@@ -300,6 +300,17 @@ def test_two_forms_can_be_said_together():
     assert calls[0]["call"] == "pair"
 
 
+def test_saying_a_pair_leaves_it_open_for_confirmation():
+    words = PairWords()
+    seen = []
+    words.expect_pair_understanding = (
+        lambda first, second, units, boundary, now: seen.append(
+            (first, second, list(units), boundary, now)))
+
+    assert Voice().speak_pair(words, "red", "cup", 100.0)
+    assert seen == [("red", "cup", [0, 1, 2], 1, 100.0)]
+
+
 def test_a_pair_without_two_forms_says_nothing():
     assert Voice().speak_pair(PairWords(), "red", "plate", 100.0) == []
 

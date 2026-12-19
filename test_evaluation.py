@@ -287,3 +287,33 @@ def test_heldout_form_comprehension_drops_without_unit_associations():
     metrics = summarize({"sensory": {"words": words}})
     assert metrics["words"]["known_form_accuracy"] == 1.0
     assert metrics["words"]["heldout_form_accuracy"] == 0.5
+
+
+def test_history_is_bounded_and_keeps_the_newest_rows(tmp_path):
+    from core import parameters as P
+    from core.evaluation import append_history, load_history
+
+    path = str(tmp_path / "history.jsonl")
+    before = P.EVALUATION_HISTORY_LIMIT
+    P.EVALUATION_HISTORY_LIMIT = 3
+    try:
+        for step in range(7):
+            append_history({"memory": {"recorded": step}}, path,
+                           now=1000.0 + step)
+        rows = load_history(path)
+        assert len(rows) == 3
+        assert [row["metrics"]["memory"]["recorded"] for row in rows] == [
+            4, 5, 6]
+    finally:
+        P.EVALUATION_HISTORY_LIMIT = before
+
+
+def test_trend_report_draws_a_sparkline(tmp_path):
+    from core.evaluation import append_history, format_trend, load_history
+
+    path = str(tmp_path / "history.jsonl")
+    for step, value in enumerate((1, 2, 4, 3, 8)):
+        append_history({"memory": {"recorded": value}}, path,
+                       now=1000.0 + step)
+    text = format_trend(load_history(path), path)
+    assert any(char in text for char in "▁▂▃▄▅▆▇█")

@@ -968,3 +968,11 @@ PAIR_REPEAT_MAX_EDITS = 1
 # # ASSUMPTION: no paper measures how long a caregiver holds a point before
 # the learner has followed it; 6 s is a placeholder.
 TEACHER_POINT_HOLD_S = 6.0
+
+# Evaluation history is an operator trend file, not a memory (DATA-5).  A
+# ten-minute snapshot is ~2 kB, so 2,000 rows is roughly two weeks; the file
+# is trimmed back to this many rows once it exceeds twice that, keeping the
+# history file bounded without rewriting it on every save.
+# # ASSUMPTION (engineering): 2,000 rows is a retention budget, not a
+#         measured interval.
+EVALUATION_HISTORY_LIMIT = 2000

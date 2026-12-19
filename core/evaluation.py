@@ -516,7 +516,7 @@ HISTORY_FIELDS = (
 
 
 def append_history(metrics, path, now=None, mode=None):
-    """Append one compact multi-day snapshot to a JSONL history file."""
+    """Append one compact multi-day snapshot to a bounded JSONL history."""
     import time
 
     path = str(path)
@@ -530,6 +530,21 @@ def append_history(metrics, path, now=None, mode=None):
     }
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+    from core import parameters as P
+    limit = int(getattr(P, "EVALUATION_HISTORY_LIMIT", 0) or 0)
+    if limit > 0:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                count = sum(1 for line in handle if line.strip())
+        except OSError:
+            count = 0
+        if count > limit * 2:
+            rows = load_history(path)
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as handle:
+                for kept in rows[-limit:]:
+                    handle.write(json.dumps(kept, ensure_ascii=False) + "\n")
+            os.replace(tmp, path)
     return row
 
 
@@ -573,8 +588,27 @@ def summarize_history(rows):
             "last": round(last, 4),
             "delta": round(last - first, 4),
             "points": len(points),
+            "series": [round(value, 4) for value in points],
         })
     return result
+
+
+_SPARK = "▁▂▃▄▅▆▇█"
+
+
+def _sparkline(values, width=16):
+    """Tiny text trend for the last `width` points of a metric."""
+    points = [float(value) for value in (values or [])][-int(width):]
+    if not points:
+        return ""
+    low, high = min(points), max(points)
+    if high <= low:
+        return _SPARK[3] * len(points)
+    bars = []
+    for value in points:
+        index = int(round((value - low) / (high - low) * (len(_SPARK) - 1)))
+        bars.append(_SPARK[max(0, min(len(_SPARK) - 1, index))])
+    return "".join(bars)
 
 
 def format_trend(rows, target="history"):
@@ -593,7 +627,8 @@ def format_trend(rows, target="history"):
     lines.append("modes: %s" % ", ".join(modes))
     for item in summarize_history(rows):
         lines.append(
-            "  %-32s %8.4g -> %8.4g  (delta %+.4g, n=%d)"
+            "  %-32s %8.4g -> %8.4g  (delta %+.4g, n=%d)  %s"
             % (item["metric"], item["first"], item["last"],
-               item["delta"], item["points"]))
+               item["delta"], item["points"],
+               _sparkline(item.get("series"))))
     return "\n".join(lines)

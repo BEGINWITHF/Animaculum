@@ -877,6 +877,10 @@ class HabitatEye:
         # brain (CAP-7).
         self.reach_attempts = 0
         self.reach_successes = 0
+        self.move_attempts = 0
+        self.move_successes = 0
+        self.turn_attempts = 0
+        self.turn_successes = 0
         self.steps = 0
         self.started = time.time()
         self.run_name = None
@@ -908,11 +912,18 @@ class HabitatEye:
         before = frame_feature(self.frame)
         action = self.chooser.choose(self.frame, attention, self.forward)
         if action == "turn":
+            self.turn_attempts += 1
+            self.turn_successes += 1
             self.habitat.turn(self.chooser.side)
         elif action == "saccade":
             self.saccade(*self.chooser.saccade)
         elif action == "move":
+            pos_before = (self.habitat.agent["x"], self.habitat.agent["y"])
             self.habitat.move()
+            self.move_attempts += 1
+            pos_after = (self.habitat.agent["x"], self.habitat.agent["y"])
+            if pos_after != pos_before:
+                self.move_successes += 1
         elif action == "reach":
             self.reach_attempts += 1
             if self.habitat.press() is not None:

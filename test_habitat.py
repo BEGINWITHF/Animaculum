@@ -337,3 +337,18 @@ def test_the_room_passes_the_transition_to_the_mouth():
     assert spoken.shape == glided.shape
     assert np.allclose(spoken, glided)
     assert not np.allclose(spoken, plain)
+
+
+def test_habitat_move_into_a_wall_fails_strict_success():
+    eye = HabitatEye()
+    eye.chooser.choose = lambda *args, **kwargs: "move"
+    eye.chooser.used = lambda action: None
+    eye.habitat.agent.update({"x": 0.35, "y": 3.0,
+                              "heading": math.pi})
+    eye.act({})
+    assert eye.move_attempts == 1
+    assert eye.move_successes == 0
+    eye.habitat.agent["heading"] = 0.0
+    eye.act({})
+    assert eye.move_attempts == 2
+    assert eye.move_successes == 1

@@ -339,6 +339,10 @@ class WorldEye:
         # operator read-outs, not senses or memory (OPEN-66, 2026-12-20).
         self.reach_attempts = 0
         self.reach_successes = 0
+        self.move_attempts = 0
+        self.move_successes = 0
+        self.turn_attempts = 0
+        self.turn_successes = 0
         self.steps = 0
         self.started = time.time()
         self.run_name = None      # set by the host from --world-data
@@ -366,14 +370,19 @@ class WorldEye:
         before = frame_feature(self.frame)
         action = self.chooser.choose(self.frame, attention, self.forward)
         if action == "turn":
+            self.turn_attempts += 1
+            self.turn_successes += 1
             self.world.turn(self.chooser.side)
         elif action == "saccade":
             self.saccade(*self.chooser.saccade)
         elif action == "move":
+            self.move_attempts += 1
             outcome = self.world.move()
             if outcome["blocked"] is not None:
                 action = "turn"
                 self.world.turn(self.chooser.side)
+            else:
+                self.move_successes += 1
         else:
             outcome = self.world.reach()
             self.reach_attempts += 1

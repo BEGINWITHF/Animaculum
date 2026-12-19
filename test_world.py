@@ -398,3 +398,26 @@ def test_the_same_world_and_actions_give_the_same_state():
         world.move(7.0)
         world.reach()
     assert a.state() == b.state()
+
+
+def test_move_and_turn_strict_success_are_counted():
+    from core.world import WorldEye
+    eye = WorldEye()
+    eye.chooser.choose = lambda *args, **kwargs: "move"
+    eye.chooser.used = lambda action: None
+    eye.world.move = lambda: {"action": "move", "x": 0.0, "y": 0.0,
+                              "blocked": None}
+    eye.act({})
+    assert eye.move_attempts == 1
+    assert eye.move_successes == 1
+
+    eye.world.move = lambda: {"action": "move", "x": 0.0, "y": 0.0,
+                              "blocked": "wall"}
+    eye.act({})
+    assert eye.move_attempts == 2
+    assert eye.move_successes == 1
+
+    eye.chooser.choose = lambda *args, **kwargs: "turn"
+    eye.act({})
+    assert eye.turn_attempts == 1
+    assert eye.turn_successes == 1

@@ -504,6 +504,14 @@ class Operator:
                     self.world, "reach_attempts", 0)),
                 "reach_successes": int(getattr(
                     self.world, "reach_successes", 0)),
+                "move_attempts": int(getattr(
+                    self.world, "move_attempts", 0)),
+                "move_successes": int(getattr(
+                    self.world, "move_successes", 0)),
+                "turn_attempts": int(getattr(
+                    self.world, "turn_attempts", 0)),
+                "turn_successes": int(getattr(
+                    self.world, "turn_successes", 0)),
                 "forward": forward,
             }
             # The habitat has states the old test range never had.  These are

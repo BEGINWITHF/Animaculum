@@ -391,7 +391,9 @@ shapes and not words.
   every `reach` action as an attempt and only a reach that actually found a
   thing/button as a success; `Operator.status()` carries both, and the live
   evaluation reports `action_success_rate` (reach successes / attempts) in
-  the report and history trend without adding any memory field.
+  the report and history trend without adding any memory field; `move` and
+  `turn` strict success counts are also reported (`move_success_rate`,
+  `turn_success_rate`).
 - **End-to-end room stack** (`OPEN-78`) - one short room session now runs
   through HabitatEye, SensorySystem, MemoryPipeline, PureLearningSystem,
   Body, HostIngest, imitation/voice, ScriptedTeacher and evaluation; a

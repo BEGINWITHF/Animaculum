@@ -347,12 +347,22 @@ def summarize_live(payload):
         touched = world.get("touched") or []
         attempts = int(world.get("reach_attempts", 0) or 0)
         successes = int(world.get("reach_successes", 0) or 0)
+        move_attempts = int(world.get("move_attempts", 0) or 0)
+        move_successes = int(world.get("move_successes", 0) or 0)
+        turn_attempts = int(world.get("turn_attempts", 0) or 0)
+        turn_successes = int(world.get("turn_successes", 0) or 0)
         action = {
             "steps": int(world.get("steps", 0) or 0),
             "touched": len(touched),
             "reach_attempts": attempts,
             "reach_successes": successes,
             "action_success_rate": _ratio(successes, attempts),
+            "move_attempts": move_attempts,
+            "move_successes": move_successes,
+            "move_success_rate": _ratio(move_successes, move_attempts),
+            "turn_attempts": turn_attempts,
+            "turn_successes": turn_successes,
+            "turn_success_rate": _ratio(turn_successes, turn_attempts),
             "forward": forward,
             "mean_forward_error": (
                 round(sum(numeric) / len(numeric), 4) if numeric else None),
@@ -478,6 +488,13 @@ def format_live_report(metrics, target="live host"):
                action.get("reach_successes", 0),
                action.get("reach_attempts", 0),
                val(action["mean_forward_error"]), val(action["teacher"])),
+            "  move success %s (%d/%d)   turn success %s (%d/%d)"
+            % (val(action.get("move_success_rate")),
+               action.get("move_successes", 0),
+               action.get("move_attempts", 0),
+               val(action.get("turn_success_rate")),
+               action.get("turn_successes", 0),
+               action.get("turn_attempts", 0)),
             "  forward %s" % json.dumps(action["forward"], sort_keys=True),
         ]
     else:
@@ -512,6 +529,10 @@ HISTORY_FIELDS = (
         "mean_forward_error")),
     ("action.reach_success_rate", lambda m: (m.get("action") or {}).get(
         "action_success_rate")),
+    ("action.move_success_rate", lambda m: (m.get("action") or {}).get(
+        "move_success_rate")),
+    ("action.turn_success_rate", lambda m: (m.get("action") or {}).get(
+        "turn_success_rate")),
 )
 
 

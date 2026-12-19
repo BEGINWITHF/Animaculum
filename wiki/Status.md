@@ -346,6 +346,13 @@ shapes and not words.
   prediction progress and action/forward-model progress each keep their own
   latest bonus (`sensory_surprise` / `action_surprise`) and the body card
   shows both, instead of collapsing them into one curiosity number.
+- **Calibration audit** (`OPEN-70`) - `calibrate.py` scans every saved
+  `decisions.jsonl`, reports observed input distributions, adopts a
+  `FATIGUE_GATE` fit only when it hits the external vigilance target with a
+  non-degenerate bootstrap range, and lists constants that are not
+  identifiable from the bot's own log.  The current saved log is too
+  clustered/short, so the value is kept and the command is ready for a day
+  of real phone decisions.
 - **M6 evaluation report** (`OPEN-61`) - `evaluate.py` computes read-only
   memory selectivity, naming stability, held-in comprehension and imitation
   ratios from a host or world-run state directory.  With `--live` it reads

@@ -658,6 +658,10 @@ TAU_FATIGUE_REST_S = 10 * 60
 # ⚠️ The input was a synthetic video fed through the real pipeline (region
 #         proposal, habituation, curiosity), not a phone in a room.  Re-run
 #         fit_params.py on a day of phone decisions before trusting 0.052.
+# 2026-12-19 calibrate.py scan of the saved 4,480-decision log: 55.7% passed,
+#         salience clustered at 0.25, fatigue only reached 0.013, and the
+#         closest achievable drop was 35.5% vs the 19.3% target (not
+#         identifiable) - 0.052 is kept unchanged until a continuous real run.
 FATIGUE_GATE = 0.052
 
 # SOURCE: Eastwood et al. 2012 (Perspect Psychol Sci 7:482-495) for the state,

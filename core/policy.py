@@ -22,6 +22,53 @@ import numpy as np
 from core.forward import frame_feature
 
 
+# # ASSUMPTION (rendering): one pixel of foveal drift every five room steps
+# (0.5 s at the room's 0.1 s action clock) and a 1 px amplitude.  Human
+# fixational microsaccades are tiny and involuntary (Martinez-Conde, Macknik
+# & Hubel 2004, already the source for the foveal saccade); the exact pixel
+# size is a rendering choice, not a measured retinal angle.
+MICROSACCADE_AMPLITUDE_PX = 1.0
+MICROSACCADE_PERIOD_STEPS = 5
+_MICRO_DIRECTIONS = (
+    (0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0),
+)
+
+
+class FixationalEyeMovements:
+    """
+    Small involuntary offsets while the eye holds a fixation.
+
+    `advance()` is called after a movement that is not a saccade or head
+    turn; `reset()` after either of those, because the gaze moved to a new
+    fixation.  The offset is deterministic, so the same sequence of actions
+    gives the same frames.
+    """
+
+    def __init__(self, amplitude=MICROSACCADE_AMPLITUDE_PX,
+                 period=MICROSACCADE_PERIOD_STEPS):
+        self.amplitude = float(amplitude)
+        self.period = max(1, int(period))
+        self.reset()
+
+    def reset(self):
+        self._steps = 0
+        self._phase = 0
+        self.offset = (0.0, 0.0)
+
+    def advance(self):
+        self._steps += 1
+        if self._steps % self.period == 0:
+            self._phase += 1
+            dx, dy = _MICRO_DIRECTIONS[
+                self._phase % len(_MICRO_DIRECTIONS)]
+            self.offset = (dx * self.amplitude, dy * self.amplitude)
+        return self.offset
+
+    def center(self, x, y):
+        """The fixation point including the current microsaccade offset."""
+        return (float(x) + self.offset[0], float(y) + self.offset[1])
+
+
 class ActionChooser:
     """One competition per step, with a short memory of having just reached."""
 

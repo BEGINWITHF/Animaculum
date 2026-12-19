@@ -27,7 +27,7 @@ import time
 import numpy as np
 
 from core.forward import FEATURE_DIM, ForwardModel, frame_feature
-from core.policy import ActionChooser
+from core.policy import ActionChooser, FixationalEyeMovements
 
 
 class Thing:
@@ -328,6 +328,7 @@ class WorldEye:
         # Gaze offset from the screen centre, in pixels.  A saccade moves the
         # fovea within the view; turning moves the whole head (2026-11-02).
         self.gaze = [0.0, 0.0]
+        self.fixation = FixationalEyeMovements()
         self.frame = self.world.render(fovea_center=self._gaze_point())
         self.forward = ForwardModel(dim=FEATURE_DIM)
         self.chooser = ActionChooser(width=self.world.width)
@@ -338,8 +339,9 @@ class WorldEye:
         self.run_name = None      # set by the host from --world-data
 
     def _gaze_point(self):
-        return (self.world.width / 2.0 + self.gaze[0],
-                self.world.height / 2.0 + self.gaze[1])
+        return self.fixation.center(
+            self.world.width / 2.0 + self.gaze[0],
+            self.world.height / 2.0 + self.gaze[1])
 
     def saccade(self, dx, dy):
         """Move the fovea within the view, without turning the body."""
@@ -373,6 +375,10 @@ class WorldEye:
                     outcome["touched"] not in self.touched:
                 self.touched.append(outcome["touched"])
         self.chooser.used(action)
+        if action in ("turn", "saccade"):
+            self.fixation.reset()
+        else:
+            self.fixation.advance()
         self.frame = self.world.render(fovea_center=self._gaze_point())
         error = self.forward.observe(
             before, action, frame_feature(self.frame))

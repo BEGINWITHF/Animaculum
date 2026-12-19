@@ -39,7 +39,7 @@ import numpy as np
 
 from core import formants
 from core.forward import FEATURE_DIM, ForwardModel, frame_feature
-from core.policy import ActionChooser
+from core.policy import ActionChooser, FixationalEyeMovements
 
 SAMPLE_RATE = 16000
 TV_WORD = (700.0, 1200.0)          # the red ball on the television
@@ -834,6 +834,7 @@ class HabitatEye:
         self.available = True
         self.world = self.habitat
         self.gaze = [0.0, 0.0]
+        self.fixation = FixationalEyeMovements()
         self.frame = self.habitat.render(fovea_center=self._gaze_point())
         self.forward = ForwardModel(dim=FEATURE_DIM)
         self.chooser = ActionChooser(width=self.habitat.width)
@@ -844,8 +845,9 @@ class HabitatEye:
         self.rate = SAMPLE_RATE
 
     def _gaze_point(self):
-        return (self.habitat.width / 2.0 + self.gaze[0],
-                self.habitat.height / 2.0 + self.gaze[1])
+        return self.fixation.center(
+            self.habitat.width / 2.0 + self.gaze[0],
+            self.habitat.height / 2.0 + self.gaze[1])
 
     def saccade(self, dx, dy):
         limit_x = self.habitat.width * 0.25
@@ -879,6 +881,10 @@ class HabitatEye:
             self.habitat.reach()
         self.chooser.used(action)
         self.habitat.tick()
+        if action in ("turn", "saccade"):
+            self.fixation.reset()
+        else:
+            self.fixation.advance()
         self.frame = self.habitat.render(fovea_center=self._gaze_point())
         error = self.forward.observe(
             before, action, frame_feature(self.frame))

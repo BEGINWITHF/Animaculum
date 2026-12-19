@@ -263,6 +263,41 @@ def test_the_centre_of_gaze_is_sharp_and_the_edge_is_not():
     assert not np.array_equal(sharp, seen)
 
 
+def test_fixational_microsaccades_are_tiny_and_reset_after_saccade():
+    from core.policy import FixationalEyeMovements
+    eye = FixationalEyeMovements(amplitude=1.0, period=5)
+    base = eye.center(100.0, 100.0)
+
+    for _ in range(4):
+        eye.advance()
+    assert eye.center(100.0, 100.0) == base
+
+    eye.advance()
+    moved = eye.center(100.0, 100.0)
+    assert moved != base
+    assert abs(moved[0] - base[0]) <= 1.0
+    assert abs(moved[1] - base[1]) <= 1.0
+
+    eye.reset()
+    assert eye.center(100.0, 100.0) == base
+
+
+def test_a_move_leaves_tiny_fixational_offsets_and_a_saccade_resets_them():
+    from core.habitat import HabitatEye
+    eye = HabitatEye()
+    base = eye._gaze_point()
+    eye.chooser.choose = lambda *args, **kwargs: "move"
+    eye.chooser.used = lambda action: None
+    for _ in range(5):
+        eye.act({})
+    assert eye._gaze_point() != base
+
+    eye.chooser.choose = lambda *args, **kwargs: "saccade"
+    eye.chooser.saccade = (0.0, 0.0)
+    eye.act({})
+    assert eye._gaze_point() == base
+
+
 def test_the_world_eye_sees_and_acts():
     """The object main.py uses where a camera sits must close the loop."""
     from core.world import WorldEye

@@ -378,6 +378,12 @@ shapes and not words.
   `compose`, `best_pair`) still ignores it. A second hearing binds the form
   and clears the tentative entry; fast maps persist across restart and are
   dropped when their units are forgotten.
+- **End-to-end room stack** (`OPEN-78`) - one short room session now runs
+  through HabitatEye, SensorySystem, MemoryPipeline, PureLearningSystem,
+  Body, HostIngest, imitation/voice, ScriptedTeacher and evaluation; a
+  restart keeps the vocabulary even after a motor offset was saved, and
+  `/api/status` works in world mode with a teacher, so `evaluate.py --live`
+  and the operator panel stay up in world runs.
 - **M6 evaluation report** (`OPEN-61`, `OPEN-77`) - `evaluate.py` computes
   read-only memory selectivity, naming stability, held-in comprehension,
   held-out-form comprehension (the scene's own form still retrieves it after

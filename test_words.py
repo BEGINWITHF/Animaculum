@@ -1063,3 +1063,38 @@ def test_a_two_word_repeat_must_arrive_inside_the_window():
     late = 10.0 + P.SOCIAL_CONTINGENCY_WINDOW_S + 0.1
     assert words.acknowledge_hearing(None, now=late, units=[0, 1, 2]) is False
     assert words.social_confirmed == 0
+
+
+def test_motor_offsets_survive_a_restart_with_the_vocabulary():
+    """
+    2026-12-20: the end-to-end room stopped and restarted after imitation
+    corrected a motor offset; the saved motor row has three numbers
+    [unit, f1, f2] and load used to expect two, raising and wiping the
+    templates and forms.  A restart must keep both the motor and the words.
+    """
+    words = Words()
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.bind_phrase("cup", [0, 1])
+    words.bind_phrase("cup", [0, 1])
+    words.motor[0] = [12.0, -34.0]
+
+    other = Words()
+    other.load(words.state())
+
+    assert len(other.templates) == 2
+    assert other.phrase_for("cup", minimum=2) == [0, 1]
+    assert other.motor[0] == [12.0, -34.0]
+    assert other.scenes == words.scenes
+
+
+def test_a_corrupt_vocabulary_file_leaves_no_stale_scenes():
+    words = Words()
+    words.load({"format": 3, "templates": [[0.0] * 19],
+                "scenes": {"cup": 4}, "units": {"0": 4},
+                "seen": 9, "motor": [[0, "not-a-number", 0]]})
+
+    assert words.templates == []
+    assert not words.scenes
+    assert not words.units
+    assert words.seen == 0

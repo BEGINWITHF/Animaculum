@@ -1312,10 +1312,20 @@ class Words:
             self.units = collections.Counter(
                 {int(k): int(v) for k, v in state.get("units", {}).items()})
             size = len(self.templates)
-            self.motor = {
-                int(unit): [float(offset[0]), float(offset[1])]
-                for unit, offset in state.get("motor", [])
-                if 0 <= int(unit) < size and len(offset) == 2}
+            self.motor = {}
+            for row in state.get("motor", []):
+                if not isinstance(row, (list, tuple)):
+                    continue
+                if len(row) == 3:
+                    unit, f1, f2 = int(row[0]), float(row[1]), float(row[2])
+                elif len(row) == 2 and isinstance(row[1], (list, tuple)) \
+                        and len(row[1]) == 2:
+                    unit = int(row[0])
+                    f1, f2 = float(row[1][0]), float(row[1][1])
+                else:
+                    continue
+                if 0 <= unit < size:
+                    self.motor[unit] = [f1, f2]
             imitation = state.get("imitation") or {}
             self.imitation_attempts = int(imitation.get("attempts", 0))
             self.imitation_successes = int(imitation.get("successes", 0))
@@ -1350,6 +1360,8 @@ class Words:
             self.seen = int(state.get("seen", 0))
         except (TypeError, ValueError):
             self.templates, self.pairs = [], collections.Counter()
+            self.scenes, self.units = (collections.Counter(),
+                                       collections.Counter())
             self.phrases = collections.Counter()
             self.phrase_votes = collections.Counter()
             self.fast_maps = {}
@@ -1357,6 +1369,7 @@ class Words:
             self.spreads = []
             self.last_heard = {}
             self.motor = {}
+            self.seen = 0
             self.imitation_attempts = 0
             self.imitation_successes = 0
             self.feedback_count = 0

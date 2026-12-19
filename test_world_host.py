@@ -72,3 +72,30 @@ def test_sense_once_keeps_the_camera_path_alive(tmp_path):
     host.sense_once(camera, no_mic)
 
     assert len(host.senses.seeing.things_seen) > before
+
+
+def test_operator_status_works_with_a_world_teacher(tmp_path):
+    """
+    2026-12-20: `/api/status` returned 500 ('method' object is not iterable)
+    whenever the world had a teacher, because the teacher read-out reused
+    the local name `stats` that held the pipeline's stats dict.  The live
+    evaluation and the operator panel both broke in world mode.
+    """
+    import main as host
+    from core.habitat import HabitatEye
+    from core.pure_learning import PureLearningSystem
+    from core.teacher import ScriptedTeacher
+
+    host.senses = SensorySystem(str(tmp_path / "senses"))
+    host.pipeline = MemoryPipeline(
+        data_dir=str(tmp_path / "memory"), policy={"min_salience": 0.0})
+    host.brain = PureLearningSystem(data_dir=str(tmp_path / "pure"))
+    op = host.Operator(host.senses, host.pipeline, host.brain)
+    op.world = HabitatEye()
+    op.teacher = ScriptedTeacher()
+
+    payload = op.status()
+
+    assert payload["world"]["teacher"]["backend"] == "scripted"
+    assert payload["world"]["steps"] == 0
+    assert payload["schema_version"] == 3

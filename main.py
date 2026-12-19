@@ -516,9 +516,10 @@ class Operator:
                 world["caregiver"] = bool(room.get("caregiver"))
             teacher = getattr(self, "teacher", None)
             if teacher is not None:
-                stats = getattr(teacher, "stats", None)
-                world["teacher"] = (stats() if callable(stats)
-                                    else {"backend": type(teacher).__name__})
+                teacher_stats = getattr(teacher, "stats", None)
+                world["teacher"] = (
+                    teacher_stats() if callable(teacher_stats)
+                    else {"backend": type(teacher).__name__})
 
         payload = dict(stats)
         payload.update({

@@ -114,12 +114,20 @@ def fatigue_after(seconds, gap, work):
     return body.fatigue(seconds)
 
 
-def acceptance(saliences, fatigue, boredom, k, base):
-    """Share of observations that clear the gate at this fatigue."""
-    gate = max(0.21, min(0.95, base + k * fatigue - P.BOREDOM_GATE * boredom))
+def _acceptance_sorted(saliences, fatigue, boredom, k, base):
+    """Share of an ascending salience list that clears the gate."""
+    import bisect
+
     if not saliences:
         return 0.0
-    return sum(1 for s in saliences if s >= gate) / float(len(saliences))
+    gate = max(0.21, min(0.95, base + k * fatigue - P.BOREDOM_GATE * boredom))
+    index = bisect.bisect_left(saliences, gate)
+    return (len(saliences) - index) / float(len(saliences))
+
+
+def acceptance(saliences, fatigue, boredom, k, base):
+    """Share of observations that clear the gate at this fatigue."""
+    return _acceptance_sorted(sorted(saliences), fatigue, boredom, k, base)
 
 
 def implied_gate(saliences, gap, work, base=0.25, boredom=0.0,
@@ -130,12 +138,13 @@ def implied_gate(saliences, gap, work, base=0.25, boredom=0.0,
     Binary search on k in [0, 1]: acceptance is monotonically non-increasing
     in k, so the ratio falls monotonically and one crossing exists at most.
     """
+    ordered = sorted(float(value) for value in saliences)
     fresh = fatigue_after(0.0, gap, work)
     tired = fatigue_after(WINDOW_S, gap, work)
 
     def ratio(k):
-        start = acceptance(saliences, fresh, boredom, k, base)
-        end = acceptance(saliences, tired, boredom, k, base)
+        start = _acceptance_sorted(ordered, fresh, boredom, k, base)
+        end = _acceptance_sorted(ordered, tired, boredom, k, base)
         if start <= 0:
             return 1.0
         return end / start

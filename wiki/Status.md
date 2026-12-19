@@ -352,13 +352,14 @@ shapes and not words.
   first/last/delta across days.  A three-day virtual soak test covers
   nightly sleep, episode promotion and history persistence; real 24h
   multi-device hardware runs remain an external check.
-- **Calibration audit** (`OPEN-70`) - `calibrate.py` scans every saved
-  `decisions.jsonl`, reports observed input distributions, adopts a
-  `FATIGUE_GATE` fit only when it hits the external vigilance target with a
-  non-degenerate bootstrap range, and lists constants that are not
-  identifiable from the bot's own log.  The current saved log is too
-  clustered/short, so the value is kept and the command is ready for a day
-  of real phone decisions.
+- **Calibration audit** (`OPEN-70`, `OPEN-72`) - `calibrate.py` scans every
+  saved `decisions.jsonl` (including rotated files), reports observed input
+  distributions, adopts a `FATIGUE_GATE` fit only when it hits the external
+  vigilance target with a non-degenerate bootstrap range, and lists constants
+  that are not identifiable from the bot's own log.  Using a read-only copy of
+  real Server logs, the latest 27,638-decision distribution fitted
+  `FATIGUE_GATE = 0.2003` (90% bootstrap 0.2000..0.2065), adopted; an older
+  lower-work log gave 0.0537 and is recorded alongside it.
 - **M6 evaluation report** (`OPEN-61`) - `evaluate.py` computes read-only
   memory selectivity, naming stability, held-in comprehension and imitation
   ratios from a host or world-run state directory.  With `--live` it reads

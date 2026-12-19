@@ -99,3 +99,14 @@ def test_the_cli_prints_json(tmp_path, capsys):
     parsed = json.loads(capsys.readouterr().out)
     assert parsed["logs"][0]["status"] == "not_identifiable_mismatch"
     assert "not_identifiable" in parsed
+
+
+def test_discover_logs_includes_rotated_files(tmp_path):
+    logs = tmp_path / "run" / "memory"
+    logs.mkdir(parents=True)
+    (logs / "decisions.jsonl").write_text("", encoding="utf-8")
+    (logs / "decisions.jsonl.1").write_text("", encoding="utf-8")
+    (logs / "other.jsonl").write_text("", encoding="utf-8")
+    assert [os.path.basename(path)
+            for path in calibrate.discover_logs(str(tmp_path))] == [
+                "decisions.jsonl", "decisions.jsonl.1"]

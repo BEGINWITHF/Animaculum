@@ -661,8 +661,15 @@ TAU_FATIGUE_REST_S = 10 * 60
 # 2026-12-19 calibrate.py scan of the saved 4,480-decision log: 55.7% passed,
 #         salience clustered at 0.25, fatigue only reached 0.013, and the
 #         closest achievable drop was 35.5% vs the 19.3% target (not
-#         identifiable) - 0.052 is kept unchanged until a continuous real run.
-FATIGUE_GATE = 0.052
+#         identifiable) - 0.052 was kept until the real-server scan below.
+# 2026-12-20: read-only copy of the running Server host's real decision logs
+#         (accounts kept untouched): latest `decisions.jsonl` (27,638 decisions,
+#         251 obs/min, work 4.5, salience median 0.557) fits 0.2003 with 90%
+#         bootstrap 0.2000..0.2065 and reaches the 19.3% vigilance target.
+#         Adopted 0.2003.  The older rotated log (71,820 decisions, work 2.5)
+#         gave 0.0537; input workload changes the identified slope, so this is
+#         the fit for the latest real feed rather than a universal constant.
+FATIGUE_GATE = 0.2003
 
 # SOURCE: Eastwood et al. 2012 (Perspect Psychol Sci 7:482-495) for the state,
 #         Bench & Lench 2013 (Behav Sci 3:459-472) for its output being the

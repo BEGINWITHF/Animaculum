@@ -55,11 +55,12 @@ NEEDS_LIVE_DATA = (
 
 
 def discover_logs(root="data"):
-    """All decisions.jsonl files under `root`, sorted by path."""
+    """All decisions.jsonl files (including rotated .1/.2) under `root`."""
     found = []
     for directory, _dirs, files in os.walk(str(root)):
-        if "decisions.jsonl" in files:
-            found.append(os.path.join(directory, "decisions.jsonl"))
+        for name in files:
+            if name == "decisions.jsonl" or name.startswith("decisions.jsonl."):
+                found.append(os.path.join(directory, name))
     return sorted(found)
 
 

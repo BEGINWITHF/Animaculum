@@ -73,6 +73,8 @@ running for real, long enough for the data to mean anything.
   `Voice.name`/`speak_pair` attach the previous formants to later `say`
   commands; the first syllable has no transition. It carries place across
   the gap and across a word boundary; it is coarticulation, not new syntax.
+  The panel script (`glideResonate`, `makeVowelPcm`, `textSpark`) was also
+  executed in a real Chromium tab with no console errors.
 - **Hearing its own word forms** (`OPEN-41`) - the other direction of the
   vocabulary: a sequence of syllables is cut by energy, matched to learned
   units without learning anything new, and mapped back to the scene whose form

@@ -156,6 +156,67 @@ def test_the_cv_voice_makes_an_audible_word():
     assert float(np.abs(samples).max()) > 0.1
 
 
+def test_a_multiword_model_reply_is_shortened_to_one_word():
+    def post(endpoint, payload, timeout):
+        return _Response('{"action":"say","target":"tv","text":"red ball please"}')
+
+    teacher = DeepSeekTeacher(api_key="test-key", post=post)
+    action = teacher.act({"time": 0.0,
+                          "bot": {"looking_at": "tv", "vocalizing": False},
+                          "tv": {"on": True}, "phone": {"on": False}})
+
+    assert action["action"] == "say"
+    assert action["text"] == "red"
+    assert teacher.failures == 0
+
+
+def test_speech_at_an_unattended_or_off_screen_target_is_refused():
+    def post(endpoint, payload, timeout):
+        return _Response('{"action":"say","target":"tv","text":"ball"}')
+
+    teacher = DeepSeekTeacher(api_key="test-key", post=post)
+    observation = {"time": 0.0,
+                   "bot": {"looking_at": "tv", "vocalizing": False},
+                   "tv": {"on": False}, "phone": {"on": True}}
+    action = teacher.act(observation)
+
+    assert action.get("target") != "tv" or action.get("action") == "wait"
+    assert action["action"] in {"wait", "look", "say", "repeat"}
+    assert teacher.failures == 1
+    assert "guard" in teacher.last_error
+
+
+def test_repeating_without_a_vocalisation_is_refused():
+    def post(endpoint, payload, timeout):
+        return _Response('{"action":"repeat","target":"tv","text":"ball"}')
+
+    teacher = DeepSeekTeacher(api_key="test-key", post=post)
+    observation = {"time": 0.0,
+                   "bot": {"looking_at": "tv", "vocalizing": False},
+                   "tv": {"on": True}, "phone": {"on": False}}
+    action = teacher.act(observation)
+
+    assert action["action"] != "repeat"
+    assert teacher.failures == 1
+    assert "guard" in teacher.last_error
+
+
+def test_pointing_at_an_unattended_off_screen_target_is_refused():
+    from core.teacher import enforce_teaching_action
+
+    bad, reason = enforce_teaching_action(
+        {"action": "point", "target": "phone"},
+        {"bot": {"looking_at": "phone"},
+         "tv": {"on": True}, "phone": {"on": False}})
+    assert bad["target"] == "phone" and reason is not None
+
+    ok, reason = enforce_teaching_action(
+        {"action": "look", "target": "phone"},
+        {"bot": {"looking_at": "tv"},
+         "tv": {"on": True}, "phone": {"on": False}})
+    assert ok["action"] == "look" and reason is None
+
+
 def test_the_teacher_s_gaze_is_visible_in_the_frame():
     habitat = Habitat()
     habitat.agent.update({"x": 3.0, "y": 4.0, "heading": -1.1})

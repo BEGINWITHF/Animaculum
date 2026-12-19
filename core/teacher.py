@@ -137,6 +137,45 @@ def _parse_action(content):
     return clean
 
 
+def enforce_teaching_action(action, observation):
+    """
+    Apply the teaching rules the model was prompted with, not only parse them.
+
+    The model may only say or repeat a word for a screen that is on and that
+    the learner is looking at, may only repeat when the learner vocalised,
+    may only point at an on screen, and its text is reduced to one
+    whitespace-separated word (a non-segmented language cannot be split
+    here).  Returns `(action, rejection_reason)`; `reason` is None when the
+    action is accepted.  A rejected action falls back to the scripted
+    caregiver rather than entering the room.
+    """
+    action = dict(action or {})
+    name = action.get("action")
+    target = action.get("target")
+    observation = observation or {}
+    bot = observation.get("bot") or {}
+    screens = observation
+    if name in ("say", "repeat"):
+        if target not in ("tv", "phone"):
+            return action, "speech needs a screen target"
+        if not (screens.get(target) or {}).get("on"):
+            return action, "target screen is off"
+        if bot.get("looking_at") != target:
+            return action, "learner is not looking at the target"
+        if name == "repeat" and not bot.get("vocalizing"):
+            return action, "learner did not vocalise"
+        text = action.get("text")
+        if text:
+            words = str(text).split()
+            if len(words) > 1:
+                action["text"] = words[0]
+    elif name == "point":
+        if target not in ("tv", "phone") or not (
+                (screens.get(target) or {}).get("on")):
+            return action, "point target is not an on screen"
+    return action, None
+
+
 class DeepSeekTeacher:
     """
     The same teacher interface, decided by a DeepSeek chat model.
@@ -192,6 +231,9 @@ class DeepSeekTeacher:
             data = response.json()
             content = data["choices"][0]["message"]["content"]
             action = _parse_action(content)
+            action, rejection = enforce_teaching_action(action, observation)
+            if rejection is not None:
+                raise ValueError("guard: %s" % rejection)
             self.last_error = None
             return action
         except Exception as exc:          # noqa: BLE001 - a teacher must not stop the room

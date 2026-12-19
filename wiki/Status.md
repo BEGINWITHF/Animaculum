@@ -333,6 +333,11 @@ shapes and not words.
 - **World runs** (`OPEN-55`) - `python main.py --world-list` lists the
   timestamped runs, and `--world-resume NAME` continues one. A run is a
   directory, not a memory.
+- **Teacher action guard** (`OPEN-69`) - the DeepSeek teacher's proposed
+  action is checked against the room observation before it can enter: speech
+  needs an on screen the learner is looking at, a repeat needs a vocalisation,
+  pointing needs an on screen, and multi-word text is cut to one word; a
+  rejected action falls back to the scripted caregiver.
 - **Social confirmation** (`OPEN-65`) - when the caregiver repeats the form
   the learner just named and the ear recognises the same scene within 3 s,
   that counts as one more use of the form and lifts valence slightly; the

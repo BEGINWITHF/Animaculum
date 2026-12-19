@@ -371,6 +371,10 @@ class Words:
         # from the caregiver; ephemeral, never persisted.
         self._expected_understanding = None
         self.social_confirmed = 0
+        # Contingent mismatch: the caregiver answered a produced form with a
+        # different known form inside the same window.  Counted as corrective
+        # evidence, never stored in memory (M5, 2026-12-20).
+        self.social_mismatches = 0
 
     def _unit_for(self, vector):
         """
@@ -1124,6 +1128,42 @@ class Words:
         self.social_confirmed += 1
         return True
 
+    def acknowledge_correction(self, scene=None, now=None, units=None):
+        """
+        A different known form answered the form we just said, in time.
+
+        This is the corrective counterpart of `acknowledge_hearing`: the
+        pending utterance is consumed, one use of the produced form is
+        removed (so a repeated correction can undo a habit), the corrective
+        count rises, and True is returned.  The same scene is not a
+        correction, an expired window is not one, and a two-word pending
+        phrase is left to exact/noisy repetition so a different word does
+        not silently undo both forms.
+        """
+        pending = getattr(self, "_expected_understanding", None)
+        if not isinstance(pending, dict):
+            return False
+        now = time.time() if now is None else float(now)
+        if now - float(pending.get("at", now)) > P.SOCIAL_CONTINGENCY_WINDOW_S:
+            self._expected_understanding = None
+            return False
+        if pending.get("first") and pending.get("second"):
+            return False
+        if not scene or str(scene) == pending.get("scene"):
+            return False
+        if self.phrase_for(str(scene), minimum=1) is None:
+            return False
+        self._expected_understanding = None
+        key = (pending.get("scene"),
+               tuple(int(unit) for unit in (pending.get("units") or [])))
+        count = int(self.phrases.get(key, 0))
+        if count <= 1:
+            self.phrases.pop(key, None)
+        else:
+            self.phrases[key] = count - 1
+        self.social_mismatches += 1
+        return True
+
     def learn_phrase(self, scene, units, needed=2, now=None):
         """
         Cross-situational word learning from hearing, not from saying.
@@ -1292,6 +1332,7 @@ class Words:
                           "successes": self.imitation_successes},
             "feedback": int(self.feedback_count),
             "social_confirmed": int(self.social_confirmed),
+            "social_mismatches": int(self.social_mismatches),
             "seen": self.seen,
         }
 
@@ -1357,6 +1398,7 @@ class Words:
             self.imitation_successes = int(imitation.get("successes", 0))
             self.feedback_count = int(state.get("feedback", 0))
             self.social_confirmed = int(state.get("social_confirmed", 0))
+            self.social_mismatches = int(state.get("social_mismatches", 0))
             # Phrases were added on 2026-11-02.  A format-2 count came from
             # the per-cycle bug, so it is not a number of utterances and is
             # dropped rather than migrated.  In any format, a form that
@@ -1400,6 +1442,7 @@ class Words:
             self.imitation_successes = 0
             self.feedback_count = 0
             self.social_confirmed = 0
+            self.social_mismatches = 0
 
     def stats(self):
         """
@@ -1427,6 +1470,7 @@ class Words:
                           "successes": self.imitation_successes,
                           "last": self.last_imitation},
             "social_confirmed": self.social_confirmed,
+            "social_mismatches": self.social_mismatches,
             "best": self.guess(max(self.scenes, key=self.scenes.get))
             if self.scenes else [],
             "scenes": scenes,

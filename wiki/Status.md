@@ -353,7 +353,10 @@ shapes and not words.
   channel or reward button. A two-word phrase left open by `speak_pair()`
   is confirmed when the whole recognised unit sequence is repeated, with
   one syllable of noise tolerated once the phrase has at least three units;
-  each half then counts one more use of its own form.
+  each half then counts one more use of its own form.  A different known
+  form answering a single produced form inside the same window is
+  corrective feedback instead: one use of the produced form is removed and
+  valence drops slightly.
 - **Separate surprise channels on the panel** (`OPEN-62`) - sensory
   prediction progress and action/forward-model progress each keep their own
   latest bonus (`sensory_surprise` / `action_surprise`) and the body card

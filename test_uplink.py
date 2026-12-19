@@ -476,6 +476,43 @@ def test_the_sound_answer_says_why_the_gate_refused_it(tmp_path):
 
 
 @needs_numpy
+def test_a_different_contingent_word_acts_as_correction(tmp_path):
+    """M5: a different known form answering our name undoes one use."""
+    import time
+
+    from core.body import Body
+    from core.memory_pipeline import MemoryPipeline
+    from core.sensory import SensorySystem
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    body = Body(now=time.time())
+    body.heard = lambda *args, **kwargs: None
+    pipeline.body = body
+    senses = SensorySystem(str(tmp_path / "senses"))
+    words = senses.words
+    words.scenes["0"] = 1
+    words.scenes["1"] = 1
+    words.bind_phrase("0", [0], count=2)
+    words.bind_phrase("1", [1], count=1)
+    words.expect_understanding("0", [0], now=time.time())
+    words.recognize = lambda samples, rate: [(1, 1.0)]
+    words.observe = lambda samples, rate, scene: [1]
+    before = body.valence()
+
+    ingest = HostIngest(senses, pipeline)
+    raw_pcm = pcm(0.5)
+    answer = ingest("sound", raw_pcm, {"device": "mic", "sample_rate": 16000})
+
+    assert answer["recorded"] is True
+    assert words.social_mismatches == 1
+    assert words.phrases[("0", (0,))] == 1
+    from core import parameters as P
+    assert body.valence() == pytest.approx(
+        before - P.SOCIAL_VALENCE_GAIN, abs=0.01)
+
+
+@needs_numpy
 def test_a_repeated_pair_from_the_room_confirms_both_forms(tmp_path):
     """M5: the caregiver repeating a two-word phrase confirms both forms."""
     import time

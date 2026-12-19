@@ -1125,3 +1125,34 @@ def test_a_noisy_two_word_repeat_tolerates_one_syllable_edit():
     words.expect_pair_understanding("red", "cup", [6, 7], 1, now=16.0)
     assert words.acknowledge_hearing(None, now=17.0, units=[6, 8]) is False
     assert words.acknowledge_hearing(None, now=18.0, units=[6, 7]) is True
+
+
+def test_a_different_contingent_form_is_corrective_feedback():
+    words = Words()
+    words.bind_phrase("cup", [0], count=2)
+    words.bind_phrase("table", [1], count=1)
+    words.expect_understanding("cup", [0], now=10.0)
+
+    # Same scene is not a correction and leaves the pending form open.
+    assert words.acknowledge_correction("cup", now=11.0) is False
+    # A different known form inside the window consumes the pending form
+    # and removes one use of the produced form.
+    assert words.acknowledge_correction("table", now=11.5) is True
+    assert words.phrases[("cup", (0,))] == 1
+    assert words.social_mismatches == 1
+    assert words.acknowledge_correction("table", now=11.6) is False
+
+    # Unknown scenes and expired windows do not correct.
+    words.expect_understanding("cup", [0], now=20.0)
+    assert words.acknowledge_correction("unknown", now=21.0) is False
+    assert words.acknowledge_correction(
+        "table", now=20.0 + P.SOCIAL_CONTINGENCY_WINDOW_S + 0.1) is False
+    assert words.social_mismatches == 1
+
+
+def test_corrective_signals_survive_a_restart():
+    words = Words()
+    words.social_mismatches = 3
+    restored = Words()
+    restored.load(words.state())
+    assert restored.social_mismatches == 3

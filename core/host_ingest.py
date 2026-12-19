@@ -393,6 +393,17 @@ class HostIngest:
                     confirmed = False
                 if confirmed and body is not None:
                     body.social_signal(positive=True, now=time.time())
+                elif not confirmed and body is not None:
+                    # A different known form inside the same short window is
+                    # corrective social feedback: undo one use and lower
+                    # valence slightly (M5, 2026-12-20).
+                    try:
+                        corrected = words.acknowledge_correction(
+                            heard_scene, time.time(), units=heard_units)
+                    except Exception:       # noqa: BLE001 - feedback is optional
+                        corrected = False
+                    if corrected:
+                        body.social_signal(positive=False, now=time.time())
         if self.learn is not None:
             self.learn(entry, self.senses.hearing.last_induction,
                        surprise=self.pipeline.last_error)

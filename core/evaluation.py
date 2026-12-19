@@ -209,6 +209,8 @@ def summarize(states, now=None):
             "imitation_success_rate": _ratio(successes, attempts),
             "social_confirmations": int(
                 words_state.get("social_confirmed", 0) or 0),
+            "corrective_signals": int(
+                words_state.get("social_mismatches", 0) or 0),
             "self_heard": int(words_state.get("feedback", 0) or 0),
             "order_links": sum(int(row[2]) for row in order
                                if isinstance(row, (list, tuple))
@@ -268,7 +270,8 @@ def format_report(metrics, data_root="data"):
         % (w["imitation_successes"], w["imitation_attempts"],
            val(w["imitation_success_rate"]), w["self_heard"],
            w["order_links"]),
-        "  social confirmations %d" % w["social_confirmations"],
+        "  social confirmations %d   corrective signals %d"
+        % (w["social_confirmations"], w["corrective_signals"]),
         "WORLD",
         "  present %s%s"
         % (m["world"]["present"],
@@ -401,6 +404,7 @@ def summarize_live(payload):
             "naming_stability": _ratio(settled, named),
             "self_heard": words.get("feedback"),
             "social_confirmations": words.get("social_confirmed"),
+            "corrective_signals": words.get("social_mismatches"),
             "imitation_attempts": attempts,
             "imitation_successes": successes,
             "imitation_success_rate": _ratio(successes, attempts),
@@ -442,9 +446,10 @@ def format_live_report(metrics, target="live host"):
         % (val(w["units"]), val(w["associations"]), w["named_scenes"],
            w["settled_scenes"], val(w["naming_stability"])),
         "  imitation %s/%s (%s)   self-heard %s   social confirmations %s"
+        "   corrections %s"
         % (val(w["imitation_successes"]), val(w["imitation_attempts"]),
            val(w["imitation_success_rate"]), val(w["self_heard"]),
-           val(w["social_confirmations"])),
+           val(w["social_confirmations"]), val(w.get("corrective_signals"))),
     ]
     pred = m["prediction"]
     lines += [

@@ -643,3 +643,12 @@ def test_the_panel_has_an_evaluation_history_card(panel):
     for needle in ("historyCard", "histTable", "textSpark",
                    "hist.note", "tip.card.hist"):
         assert needle in page
+
+
+def test_the_world_card_shows_strict_action_successes(panel):
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    assert "reach_successes" in page and "reach_attempts" in page
+    assert "move_successes" in page and "move_attempts" in page
+    assert "turn_successes" in page and "turn_attempts" in page

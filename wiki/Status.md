@@ -404,7 +404,7 @@ shapes and not words.
   `turn` strict success counts are also reported (`move_success_rate`,
   `turn_success_rate`), and `joint_attention_episodes` counts contiguous
   stretches where learner and teacher attend the same on screen (shown in
-  the world card).
+  the world card along with reach/move/turn success/try counts).
 - **End-to-end room stack** (`OPEN-78`) - one short room session now runs
   through HabitatEye, SensorySystem, MemoryPipeline, PureLearningSystem,
   Body, HostIngest, imitation/voice, ScriptedTeacher and evaluation; a

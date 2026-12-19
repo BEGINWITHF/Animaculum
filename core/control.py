@@ -1537,6 +1537,12 @@ function fill(j) {
     if (world.teacher) {
       room.push(t("world.teacher") + " " + (world.teacher.backend || "?"));
     }
+    const strict = [
+      ["reach", world.reach_successes, world.reach_attempts],
+      ["move", world.move_successes, world.move_attempts],
+      ["turn", world.turn_successes, world.turn_attempts],
+    ].filter(row => (row[2] ?? 0) > 0).map(row =>
+      row[0] + " " + (row[1] ?? 0) + "/" + row[2]).join(" · ");
     $("worldNote").textContent =
       (world.run || "world") + " · " + hum(world.age_s ?? 0) + " · " +
       (world.steps ?? 0) + " " + t("world.steps") + " · " +
@@ -1544,6 +1550,7 @@ function fill(j) {
       t("world.touched") + " " + ((world.touched || []).length) +
       " · " + t("world.joints") + " " +
       (world.joint_attention_episodes ?? 0) +
+      (strict ? " · " + strict : "") +
       (fwd ? " · " + fwd : "");
     refreshWorld();
   }

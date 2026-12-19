@@ -864,6 +864,7 @@ const I18N = {
     "world": "世界", "world.steps": "步", "world.touched": "够到",
     "world.tv": "电视", "world.phone": "手机", "world.caregiver": "照护者",
     "world.on": "开", "world.off": "关", "world.teacher": "教师",
+    "world.joints": "共同注意",
     "world.hint": "世界模式的实时操作者视图。只是看：从不写进记忆，也不会被当成感官读回。",
     "tip.card.world": "这是 --world 模式的实时画面，给操作者确认它在做什么；它不是记忆，也不是感官输入。",
     "voice.loop.start": "开始语音闭环", "voice.loop.stop": "停止语音闭环",
@@ -997,6 +998,7 @@ const I18N = {
     "world": "world", "world.steps": "steps", "world.touched": "touched",
     "world.tv": "TV", "world.phone": "phone", "world.caregiver": "caregiver",
     "world.on": "on", "world.off": "off", "world.teacher": "teacher",
+    "world.joints": "joint attention",
     "world.hint": "Live operator view of the world mode. Looking only: never written to memory, never read back as a sense.",
     "tip.card.world": "The live --world view, so the operator can see what it is doing; it is not a memory and not a sensory input.",
     "voice.loop.start": "Start voice loop", "voice.loop.stop": "Stop voice loop",
@@ -1488,6 +1490,8 @@ function fill(j) {
       (world.steps ?? 0) + " " + t("world.steps") + " · " +
       (room.length ? room.join(" · ") + " · " : "") +
       t("world.touched") + " " + ((world.touched || []).length) +
+      " · " + t("world.joints") + " " +
+      (world.joint_attention_episodes ?? 0) +
       (fwd ? " · " + fwd : "");
     refreshWorld();
   }

@@ -617,3 +617,12 @@ def test_the_operator_count_survives_a_restart(tmp_path):
 
     reloaded = MemoryPipeline(data_dir=data, policy={"min_salience": 0.0})
     assert reloaded.operator_wakes == 1
+
+
+def test_the_world_card_shows_joint_attention_episodes(panel):
+    base, _ = panel
+    _, body = request(base + "/")
+    page = body.decode("utf-8")
+    assert "joint_attention_episodes" in page
+    assert "world.joints" in page
+    assert "共同注意" in page

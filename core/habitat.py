@@ -645,9 +645,14 @@ class Habitat:
         if math.hypot(end[0] - start[0], end[1] - start[1]) < 4:
             return
         import cv2
+        # # ASSUMPTION (rendering): the arm and hand are sized as a
+        # pre-attentive colour/luminance cue, not a new channel.  The hand
+        # is the endpoint `ActionChooser.target` sees, so the learner's
+        # eye turns or saccades toward what the teacher points at using
+        # only the frame (OPEN-58, OPEN-60).
         skin = (198, 158, 126)
-        cv2.line(frame, start, end, skin, 4, cv2.LINE_AA)
-        cv2.circle(frame, end, 5, skin, -1, cv2.LINE_AA)
+        cv2.line(frame, start, end, skin, 9, cv2.LINE_AA)
+        cv2.circle(frame, end, 12, skin, -1, cv2.LINE_AA)
 
     def _button_image(self, button):
         size = 40

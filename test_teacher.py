@@ -182,3 +182,48 @@ def test_the_teacher_s_pointing_arm_is_visible_in_the_frame():
 
     habitat.teacher_action({"action": "point", "target": "phone"})
     assert not np.array_equal(pointed, habitat.render())
+
+
+def test_the_learner_s_gaze_follows_the_pointing_hand():
+    """The point is only pixels; the eye still turns toward it (OPEN-60)."""
+    from core.habitat import HabitatEye
+
+    def ready():
+        eye = HabitatEye()
+        eye.habitat.agent.update({"x": 3.0, "y": 4.0, "heading": -1.1})
+        eye.frame = eye.habitat.render(fovea_center=eye._gaze_point())
+        return eye
+
+    plain = ready()
+    pointed = ready()
+    pointed.habitat.teacher_action({"action": "point", "target": "phone"})
+    pointed.frame = pointed.habitat.render(
+        fovea_center=pointed._gaze_point())
+    plain_before = plain.habitat.agent["heading"]
+    pointed_before = pointed.habitat.agent["heading"]
+
+    plain_action = plain.act({})
+    action = pointed.act({})
+
+    assert plain_action == "turn"
+    assert plain.habitat.agent["heading"] < plain_before
+    if action == "saccade":
+        assert pointed.gaze[0] > 0.0
+    else:
+        assert action == "turn"
+        assert pointed.habitat.agent["heading"] > pointed_before
+
+
+def test_pointing_left_turns_toward_the_television():
+    from core.habitat import HabitatEye
+
+    eye = HabitatEye()
+    eye.habitat.agent.update({"x": 3.0, "y": 4.0, "heading": -1.1})
+    eye.habitat.teacher_action({"action": "point", "target": "tv"})
+    eye.frame = eye.habitat.render(fovea_center=eye._gaze_point())
+    before = eye.habitat.agent["heading"]
+
+    action = eye.act({})
+
+    assert action == "turn"
+    assert eye.habitat.agent["heading"] < before

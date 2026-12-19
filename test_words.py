@@ -1156,3 +1156,27 @@ def test_corrective_signals_survive_a_restart():
     restored = Words()
     restored.load(words.state())
     assert restored.social_mismatches == 3
+
+
+def test_a_settled_form_is_not_learned_as_a_second_word():
+    words = Words()
+    words.learn_phrase("cup", [0, 1], now=100.0)
+    words.learn_phrase("cup", [0, 1], now=101.0)
+    assert words.form_owner([0, 1]) == "cup"
+
+    assert words.learn_phrase("table", [0, 1], now=102.0) is False
+    assert words.learn_phrase("table", [0, 1], now=103.0) is False
+    assert words.phrase_for("table", minimum=1) is None
+    assert not [key for key in words.phrase_votes if key[0] == "table"]
+    assert not [key for key in words.fast_maps if key[0] == "table"]
+
+
+def test_a_settling_form_clears_another_scenes_tentative_claim():
+    words = Words()
+    assert words.learn_phrase("table", [0, 1], now=100.0) is False
+    assert words.fast_map_for("table", now=101.0) == [0, 1]
+    assert words.learn_phrase("cup", [0, 1], now=102.0) is False
+    assert words.learn_phrase("cup", [0, 1], now=103.0) is True
+    assert words.form_owner([0, 1]) == "cup"
+    assert words.fast_map_for("table", now=104.0) is None
+    assert not [key for key in words.phrase_votes if key[0] == "table"]

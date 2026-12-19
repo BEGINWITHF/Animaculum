@@ -102,9 +102,11 @@ running for real, long enough for the data to mean anything.
   assumptions until the bot's own decisions can fit them. Active gaze is
   deliberately deferred: infant gaze is action-coupled (`Franchak et al.
   2011`), so it belongs with the effector work, not before it.
-- **Learning a form by hearing it** (`OPEN-43`) - a sequence heard twice with
-  the same scene becomes that scene's form (`Smith & Yu 2008`; `Yu & Smith
-  2007`), and a scene that already has a name is not renamed. The host joins
+- **Learning a form by hearing it** (`OPEN-43`, `OPEN-90`) - a sequence heard
+  twice with the same scene becomes that scene's form (`Smith & Yu 2008`;
+  `Yu & Smith 2007`), and a scene that already has a name is not renamed; a
+  sequence already settled as another scene's form is not learned again for
+  a new scene, and the winner clears competing candidates. The host joins
   syllables across half-second chunks before offering a candidate, so a word
   is not cut in half by the transport.
 - **Event segmentation** by a 30-second window plus a content shock

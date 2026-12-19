@@ -995,6 +995,14 @@ class Words:
         scored.sort(reverse=True)
         return scored[:top]
 
+    def form_owner(self, units, minimum=1):
+        """The scene already bound to this exact unit sequence, if any."""
+        wanted = [int(unit) for unit in units]
+        for scene in sorted({name for (name, _units) in self.phrases}):
+            if self.phrase_for(scene, minimum=minimum) == wanted:
+                return scene
+        return None
+
     def phrase_for(self, scene, minimum=2):
         """
         The word form this scene has settled on, or None.
@@ -1182,6 +1190,11 @@ class Words:
             return False
         if self.phrase_for(scene, minimum=1) is not None:
             return False
+        # Mutual exclusivity across the vocabulary too: a sequence already
+        # settled as another scene's form is not a fresh candidate for this
+        # scene (Markman & Wachtel 1988; OPEN-43).
+        if self.form_owner(units) is not None:
+            return False
 
         now = time.time() if now is None else float(now)
         key = (scene, tuple(int(unit) for unit in units))
@@ -1200,9 +1213,18 @@ class Words:
                 self.fast_maps.pop(oldest, None)
             return False
         self.bind_phrase(scene, units)
+        unit_tuple = tuple(int(unit) for unit in units)
         for other in [row for row in self.phrase_votes if row[0] == scene]:
             self.phrase_votes.pop(other, None)
         for other in [row for row in self.fast_maps if row[0] == scene]:
+            self.fast_maps.pop(other, None)
+        # A settling form also clears other scenes' tentative claims to the
+        # same sequence; they lost the competition for that sound.
+        for other in [row for row in self.phrase_votes
+                      if row[1] == unit_tuple and row[0] != scene]:
+            self.phrase_votes.pop(other, None)
+        for other in [row for row in self.fast_maps
+                      if row[1] == unit_tuple and row[0] != scene]:
             self.fast_maps.pop(other, None)
         return True
 

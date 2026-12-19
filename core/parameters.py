@@ -873,6 +873,16 @@ ORDER_PRIOR_GAIN = 0.25
 # # ASSUMPTION: five minutes for the tentative window; the paper contrasts
 #         one-trial disambiguation with slow retention, not a stopwatch.
 FAST_MAP_WINDOW_S = 300.0
+# M4 construction slots (2026-12-20): a scene heard in the same slot with a
+# second distinct filler is a productive frame, not just a fixed pair.  When
+# such a frame exists, its open slot can place a new filler before/after the
+# anchor; raw first/second token counts alone let one lexicalised phrase
+# drown out a productive slot (Tomasello 2003, usage-based constructions;
+# Goldberg 2006, constructions at work).
+# # ASSUMPTION: two distinct fillers is the minimum to call a slot open, and
+#         0.3 is the pull of one productive frame on the 0..1 order score.
+CONSTRUCTION_MIN_FILLERS = 2
+CONSTRUCTION_SLOT_GAIN = 0.3
 
 # # ASSUMPTION: when it becomes worth saying anything at all.
 VOICE_FATIGUE_AT = 0.45

@@ -386,6 +386,12 @@ shapes and not words.
   room time and audio is decoded with optional ffmpeg. Only the rendered
   screen and mixed room audio reach the learner; paths and container metadata
   stay in the environment.
+- **Productive construction slots** (`OPEN-75`) - when a scene has been
+  heard in one slot with at least `CONSTRUCTION_MIN_FILLERS` distinct
+  fillers, `Words.construction_frames()` treats that side as an open slot;
+  `order_score()` lets the productive frame place a new filler even when a
+  lexicalised fixed phrase makes the raw first/second counts lean the other
+  way. With no productive frame it keeps the item-based positional fallback.
 - **Two heard forms** (`OPEN-56`) - a sequence is tried at every split point
   and the two halves are resolved separately (`red` + `cup`). Candidate pairs
   are ranked by acoustic meaning plus a small usage-order bonus

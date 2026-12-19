@@ -1015,3 +1015,25 @@ def test_fast_maps_survive_a_restart_and_keep_a_timestamp():
     assert other.comprehend([0, 1], candidates=["cup"], now=110.0) == [
         (1.0, "cup")]
     assert other.fast_map_for("cup", now=100.0 + P.FAST_MAP_WINDOW_S + 1) is None
+
+
+def test_a_productive_frame_opens_a_slot_for_a_new_filler():
+    """
+    Tomasello 2003: a scene heard in one slot with a second distinct filler
+    becomes a productive frame, so a new scene can fill the open slot even
+    when raw first/second counts lean the other way.
+    """
+    words = Words()
+    for filler in ("red", "blue", "big", "small", "hot", "cold"):
+        words.learn_order(filler, "cup")
+    for _ in range(10):
+        words.learn_order("cup", "plate")
+
+    frames = words.construction_frames()
+    assert any(frame["anchor"] == "cup" and frame["position"] == "second"
+               for frame in frames)
+    assert not any(frame["anchor"] == "cup" and frame["position"] == "first"
+                   for frame in frames)
+    assert words._position_bias("cup") > 0      # raw counts lean cup first
+    assert words.order_score("green", "cup") > 0.7
+    assert words.order_score("cup", "green") < 0.3

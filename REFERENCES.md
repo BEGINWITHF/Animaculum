@@ -68,6 +68,8 @@ DOI even without the file.
 | Xu & Tenenbaum (2007), *Word learning as Bayesian inference*, Psychological Review 114:245-272 | [10.1037/0033-295X.114.2.245](https://doi.org/10.1037/0033-295X.114.2.245) | referential ambiguity (`M3`) |
 | Kuhl (2004), *Early language acquisition: cracking the speech code*, Nature Reviews Neuroscience 5:831-843 | [10.1038/nrn1533](https://doi.org/10.1038/nrn1533) | social gating and perceptual narrowing (`M3`, `M5`) |
 | Gleitman (1990), *The structural sources of verb meanings*, Language Acquisition 1:3-55 | [10.1207/s15327817la0101_2](https://doi.org/10.1207/s15327817la0101_2) | syntax as a source of meaning (`M4`) |
+| Tomasello (2003), *Constructing a Language: A Usage-Based Theory of Language Acquisition*, Harvard University Press | no DOI (book) | item-based constructions become productive slots (`M4`, `OPEN-75`) |
+| Goldberg (2006), *Constructions at Work: The Nature of Generalization in Language*, Oxford University Press | no DOI (book) | a slot shared by several fillers generalises to new ones (`M4`, `OPEN-75`) |
 | Wilson (2002), *Six views of embodied cognition*, Psychonomic Bulletin & Review 9:625-636 | [10.3758/BF03196322](https://doi.org/10.3758/BF03196322) | online vs offline embodiment (`IO` boundary) |
 | Barsalou (2008), *Grounded cognition*, Annual Review of Psychology 59:617-645 | [10.1146/annurev.psych.59.103006.093639](https://doi.org/10.1146/annurev.psych.59.103006.093639) | grounded representations (`M3`) |
 | Saffran, Aslin & Newport (1996), *Statistical learning by 8-month-old infants*, Science 274:1926-1928 | [10.1126/science.274.5294.1926](https://doi.org/10.1126/science.274.5294.1926) | sequences are segmented from distributional regularities (`M3a`, `M4`) |

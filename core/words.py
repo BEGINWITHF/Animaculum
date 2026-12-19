@@ -852,22 +852,67 @@ class Words:
             return
         self.order[(first, second)] += int(count)
 
+    def _slot_fillers(self, anchor, fixed_position):
+        """Scenes heard in the other slot while `anchor` filled this one."""
+        if fixed_position == "first":
+            return {second for (first, second), count in self.order.items()
+                    if first == anchor and count > 0}
+        return {first for (first, second), count in self.order.items()
+                if second == anchor and count > 0}
+
+    def _frame_strength(self, anchor, fixed_position):
+        fillers = self._slot_fillers(anchor, fixed_position)
+        if len(fillers) < int(P.CONSTRUCTION_MIN_FILLERS):
+            return 0.0
+        return min(1.0, (len(fillers) - 1) / 2.0)
+
+    def construction_frames(self):
+        """Productive anchor frames: anchor fixed in a slot, open fillers."""
+        anchors = {scene for pair in self.order for scene in pair}
+        frames = []
+        for anchor in sorted(anchors):
+            for position in ("first", "second"):
+                strength = self._frame_strength(anchor, position)
+                if strength > 0:
+                    frames.append({
+                        "anchor": anchor,
+                        "position": position,
+                        "fillers": sorted(
+                            self._slot_fillers(anchor, position)),
+                        "strength": round(float(strength), 3),
+                    })
+        return frames
+
     def order_score(self, first, second):
         """
         How much this direction is preferred, 0..1; 0.5 when unknown.
 
         Direct usage comes first: the order that keeps being heard wins.
-        If this particular pair has never been heard, the two scenes' own
-        positional habits stand in (`ORDER_PRIOR_GAIN`): a scene that has
-        mostly come first pulls its direction up, one that has mostly come
-        second pulls it down.  This is item-based generalisation, not a
-        grammatical rule (Tomasello 2003).
+        If this particular pair has never been heard, a productive frame
+        with the anchor in one slot predicts where the other scene goes
+        (`CONSTRUCTION_MIN_FILLERS`, `CONSTRUCTION_SLOT_GAIN`): an anchor
+        heard in the same position with several fillers opens that slot for
+        a new one (Tomasello 2003; Goldberg 2006).  When no frame is
+        productive, the two scenes' own positional habits stand in
+        (`ORDER_PRIOR_GAIN`): a scene that has mostly come first pulls its
+        direction up, one that has mostly come second pulls it down.  This
+        is item-based generalisation, not a grammatical rule.
         """
         forward = self.order[(first, second)]
         backward = self.order[(second, first)]
         total = forward + backward
         if total > 0:
             return forward / float(total)
+        frame_forward = max(
+            self._frame_strength(second, "second"),
+            self._frame_strength(first, "first"))
+        frame_backward = max(
+            self._frame_strength(first, "second"),
+            self._frame_strength(second, "first"))
+        if frame_forward > 0 or frame_backward > 0:
+            score = 0.5 + float(P.CONSTRUCTION_SLOT_GAIN) * (
+                frame_forward - frame_backward)
+            return max(0.0, min(1.0, score))
         return 0.5 + float(P.ORDER_PRIOR_GAIN) * (
             self._position_bias(first) - self._position_bias(second)) / 2.0
 

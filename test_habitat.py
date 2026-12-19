@@ -254,3 +254,25 @@ def test_the_eye_can_see_hear_and_act():
     assert audio.size == SAMPLE_RATE // 2
     assert action in {"turn", "move", "reach", "saccade"}
     assert eye.steps == 1
+
+
+def test_a_short_run_saves_the_memory_pipeline(tmp_path, monkeypatch, capsys):
+    """M6 reads persisted counters; a run that saves only the senses loses them."""
+    import glob
+    import json
+
+    import run_habitat
+
+    data = str(tmp_path / "hab")
+    monkeypatch.setattr(sys, "argv", [
+        "run_habitat.py", "--steps", "2", "--fresh", "--data", data,
+        "--quiet"])
+    run_habitat.main()
+    capsys.readouterr()
+
+    runs = glob.glob(os.path.join(data, "run-*"))
+    assert len(runs) == 1
+    with open(os.path.join(runs[0], "memory", "pipeline_state.json"),
+              encoding="utf-8") as handle:
+        state = json.load(handle)
+    assert state["total_recorded"] + state["total_dropped"] >= 2

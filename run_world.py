@@ -80,6 +80,10 @@ def main():
                  if eye.forward.mean_error(action) is not None else None)
         for action in sorted(actions)})
     print("curiosity %.3f" % body.curiosity())
+    # The world driver keeps its own memory ledger too; save it like the
+    # senses so a finished run is inspectable (M6, 2026-12-19).
+    pipeline.save()
+    senses._save_state(force=True)
     if args.frame:
         import cv2
         cv2.imwrite(args.frame, eye.see())

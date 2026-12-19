@@ -839,3 +839,23 @@ def test_stats_count_hearing_my_own_voice():
     words.observe(vowel(520, 1560), RATE, "cup", now=1.0)
 
     assert words.stats()["feedback"] == 1
+
+
+def test_self_hearing_count_survives_a_restart():
+    """The panel's self-feedback reading must not reset to zero on reload."""
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.expect_self(500, 1500, now=0.0)
+    words.observe(vowel(520, 1560), RATE, "cup", now=1.0)
+    assert words.feedback_count == 1
+
+    restored = Words()
+    restored.load(words.state())
+
+    assert restored.stats()["feedback"] == 1
+    # A file written before the field existed loads as zero, not an error.
+    legacy = words.state()
+    legacy.pop("feedback")
+    old = Words()
+    old.load(legacy)
+    assert old.feedback_count == 0

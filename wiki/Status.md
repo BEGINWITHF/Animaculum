@@ -330,6 +330,11 @@ shapes and not words.
 - **World runs** (`OPEN-55`) - `python main.py --world-list` lists the
   timestamped runs, and `--world-resume NAME` continues one. A run is a
   directory, not a memory.
+- **M6 evaluation report** (`OPEN-61`) - `evaluate.py` computes read-only
+  memory selectivity, naming stability, held-in comprehension and imitation
+  ratios from a host or world-run state directory; live-only action metrics
+  are explicitly left to the panel.  The short habitat and world drivers now
+  save the memory ledger, and self-hearing counts survive a restart.
 - **Local video on the room's screens** (`OPEN-59`) - `run_habitat.py` and
   `main.py --world` accept `--tv-video` / `--phone-video`; frames are read at
   room time and audio is decoded with optional ffmpeg. Only the rendered

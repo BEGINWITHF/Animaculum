@@ -1064,6 +1064,7 @@ class Words:
                       for unit, offset in self.motor.items()],
             "imitation": {"attempts": self.imitation_attempts,
                           "successes": self.imitation_successes},
+            "feedback": int(self.feedback_count),
             "seen": self.seen,
         }
 
@@ -1116,6 +1117,7 @@ class Words:
             imitation = state.get("imitation") or {}
             self.imitation_attempts = int(imitation.get("attempts", 0))
             self.imitation_successes = int(imitation.get("successes", 0))
+            self.feedback_count = int(state.get("feedback", 0))
             # Phrases were added on 2026-11-02.  A format-2 count came from
             # the per-cycle bug, so it is not a number of utterances and is
             # dropped rather than migrated.  In any format, a form that
@@ -1148,6 +1150,7 @@ class Words:
             self.motor = {}
             self.imitation_attempts = 0
             self.imitation_successes = 0
+            self.feedback_count = 0
 
     def stats(self):
         """

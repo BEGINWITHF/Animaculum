@@ -134,6 +134,9 @@ def main():
     statefile.save(world_path, eye.state())
     for feed, _target in media_feeds:
         feed.close()
+    # A short run still has to persist the memory ledger, not only the
+    # senses; the evaluator reads these counters (M6, 2026-12-19).
+    pipeline.save()
     statefile.save(os.path.join(data, "body_state.json"), body.state())
     senses._save_state(force=True)
     print("\n%s" % eye.state())

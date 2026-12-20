@@ -92,21 +92,24 @@ class ScriptedTeacher:
 
 def _prompt(observation):
     return (
-        "You are the caregiver in a small room. A learner is in front of you. "
-        "You can see what it looks at and hear whether it is vocalising.\n"
-        "The room has a television (word 'ball') and a phone (word 'outside'). "
-        "Each can be on or off. Teach like a person, not a label printer:\n"
-        "- wait until the learner looks at the object;\n"
-        "- one short word per turn;\n"
-        "- if it vocalises while looking at an object, repeat that word;\n"
-        "- `joint_attention` is the target both of you are looking at, or "
-        "null; use it when the learner vocalises;\n"
-        "- do not flood it with words.\n"
-        "Return only one JSON object, no prose, in one of these forms:\n"
-        '{"action":"wait"}'
-        '{"action":"look","target":"bot|tv|phone"}'
-        '{"action":"point","target":"tv|phone"}'
-        '{"action":"say","target":"tv|phone","text":"ball"}'
+        "You are the caregiver in a small room with a learner. "
+        "The room has a television (word 'ball') and a phone (word 'outside'); "
+        "each can be on or off. Teach like a person, not a label printer.\n"
+        "Rules, in priority order:\n"
+        "1. If bot.vocalizing is true and bot.looking_at is tv or phone, "
+        "output repeat with target bot.looking_at and that target's word.\n"
+        "2. Otherwise, if bot.looking_at is tv or phone AND that screen's "
+        ".on is true, you MUST output say with target bot.looking_at and "
+        "that target's word.\n"
+        "3. Otherwise output wait.\n"
+        "One short word per turn; do not flood it with words. "
+        "`joint_attention` names the target both of you are looking at, "
+        "or null.\n"
+        "Return only one JSON object, no prose, from these forms:\n"
+        '{"action":"wait"}\n'
+        '{"action":"look","target":"bot|tv|phone"}\n'
+        '{"action":"point","target":"tv|phone"}\n'
+        '{"action":"say","target":"tv|phone","text":"ball"}\n'
         '{"action":"repeat","target":"tv|phone","text":"ball"}\n'
         "Observation:\n" + json.dumps(observation, ensure_ascii=False)
     )
@@ -213,6 +216,8 @@ class DeepSeekTeacher:
     to the scripted teacher, so the room keeps running.
     """
 
+    backoff_on_guard = True
+
     def __init__(self, api_key=None, model=DEFAULT_MODEL,
                  endpoint=DEFAULT_ENDPOINT, timeout=20.0, post=None,
                  fallback=None, temperature=0.3):
@@ -282,8 +287,13 @@ class DeepSeekTeacher:
             from core import parameters as P
             self.failures += 1
             self.last_error = "%s: %s" % (type(exc).__name__, exc)
-            self._retry_after = now_value + float(
-                P.TEACHER_FAILURE_BACKOFF_S)
+            guard_miss = (str(exc).startswith("guard:")
+                          and not getattr(self, "backoff_on_guard", True))
+            if not guard_miss:
+                self._retry_after = now_value + float(
+                    P.TEACHER_FAILURE_BACKOFF_S)
+            else:
+                self._retry_after = None
             return self.fallback.act(observation, now)
 
     def stats(self):
@@ -302,6 +312,8 @@ class LocalTeacher(DeepSeekTeacher):
     room's two-second turn rhythm.  No API key is required.
     """
 
+    backoff_on_guard = False
+
     def __init__(self, model=DEFAULT_LOCAL_MODEL,
                  endpoint=DEFAULT_LOCAL_ENDPOINT, timeout=60.0, post=None,
                  fallback=None, temperature=0.3, think=False,
@@ -316,12 +328,30 @@ class LocalTeacher(DeepSeekTeacher):
         self.think = bool(think)
         self.max_tokens = max(16, int(max_tokens))
 
+    class _Response:
+        def __init__(self, status_code, body):
+            self.status_code = int(status_code)
+            self._body = body
+
+        def json(self):
+            return json.loads(self._body.decode("utf-8"))
+
     def _request(self, payload):
         if self._post is not None:
             return self._post(self.endpoint, payload, self.timeout)
-        import requests
-        return requests.post(self.endpoint, json=payload,
-                             timeout=self.timeout)
+        import urllib.error
+        import urllib.request
+        data = json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(
+            self.endpoint, data=data,
+            headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request,
+                                        timeout=self.timeout) as response:
+                return self._Response(
+                    getattr(response, "status", 200), response.read())
+        except urllib.error.HTTPError as exc:
+            return self._Response(exc.code, exc.read())
 
     def _payload(self, observation):
         return {

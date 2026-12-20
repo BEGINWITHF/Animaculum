@@ -360,8 +360,11 @@ shapes and not words.
   text is refused instead of slipping a sentence through, a rejected action
   falls back to the scripted caregiver, and a failure (network/parse/guard)
   pauses further network retries for 30 s. The default teacher is now a
-  local Ollama Bonsai 27B model (`LocalTeacher`, JSON/thinking off);
-  DeepSeek remains selectable for older configs.
+  local Ollama Bonsai 27B model (`LocalTeacher`, JSON/thinking off) served on
+  the RTX 5080 desktop at `100.116.52.73:11435`; in a 600-step virtual room
+  run it made 102 calls (1 failed), said `ball`, repeated after the learner's
+  vocalisation, the learner produced a settled word form and
+  `social_confirmed` fired once. DeepSeek remains selectable for old configs.
 - **Social confirmation** (`OPEN-65`, `OPEN-76`) - when the caregiver
   repeats the form the learner just named and the ear recognises the same
   scene within 3 s, that counts as one more use of the form and lifts

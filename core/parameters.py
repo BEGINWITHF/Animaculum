@@ -988,6 +988,11 @@ TEACHER_FAILURE_BACKOFF_S = 30.0
 # slipping a whole sentence into one "word" turn.
 # # ASSUMPTION (engineering): four code points covers ordinary short words.
 TEACHER_MAX_NO_SPACE_CHARS = 4
+# The teacher has a turn every ~3 s (TeacherLoop period), while a learner
+# utterance should stay audible as "just vocalised" long enough for the next
+# turn to answer contingently.  # ASSUMPTION: 3.5 s = one turn period plus a
+# small window; not a measured duration.
+TEACHER_VOCAL_RECENT_S = 3.5
 
 # Evaluation history is an operator trend file, not a memory (DATA-5).  A
 # ten-minute snapshot is ~2 kB, so 2,000 rows is roughly two weeks; the file

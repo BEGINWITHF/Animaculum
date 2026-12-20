@@ -488,3 +488,50 @@ def test_build_teacher_defaults_to_the_local_bonsai_model(tmp_path):
     assert teacher.model == "bonsai-27b"
     assert teacher.endpoint == "http://100.116.52.73:11435/api/chat"
     assert teacher.timeout == 45.0
+
+
+def test_local_teacher_guard_miss_does_not_pause_the_next_turn():
+    from core.teacher import LocalTeacher
+    calls = []
+
+    class LocalResponse:
+        status_code = 200
+
+        def __init__(self, content):
+            self._content = content
+
+        def json(self):
+            return {"message": {"role": "assistant",
+                                "content": self._content}}
+
+    def post(endpoint, payload, timeout):
+        calls.append(payload)
+        # First reply names tv while the tv is off (guard rejects it).
+        if len(calls) == 1:
+            return LocalResponse('{"action":"say","target":"tv","text":"ball"}')
+        return LocalResponse('{"action":"wait"}')
+
+    teacher = LocalTeacher(post=post)
+    observation = {"time": 0.0,
+                   "bot": {"looking_at": "tv", "vocalizing": False},
+                   "tv": {"on": False}, "phone": {"on": False}}
+    first = teacher.act(observation)
+    assert teacher.failures == 1
+    assert first["action"] in {"wait", "look", "say", "repeat"}
+
+    second = teacher.act({**observation, "time": 1.0})
+    assert len(calls) == 2
+    assert teacher.cooldown_skips == 0
+    assert second == {"action": "wait"}
+
+
+def test_a_recent_vocalisation_is_still_visible_on_the_next_teacher_turn():
+    from core import parameters as P
+
+    habitat = Habitat()
+    habitat.agent.update({"x": 3.0, "y": 2.0, "heading": -1.5708})
+    habitat._bot_voice_at = habitat.time
+    habitat.time += 3.0
+    assert habitat.teacher_observation()["bot"]["vocalizing"] is True
+    habitat.time += P.TEACHER_VOCAL_RECENT_S
+    assert habitat.teacher_observation()["bot"]["vocalizing"] is False

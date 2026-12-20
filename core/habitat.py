@@ -366,7 +366,9 @@ class Habitat:
         return {
             "time": round(float(self.time), 3),
             "bot": {"looking_at": looked,
-                    "vocalizing": (self.time - self._bot_voice_at) < 1.5},
+                    "vocalizing": (
+                        self.time - self._bot_voice_at) < float(
+                            P.TEACHER_VOCAL_RECENT_S)},
             "tv": {"on": bool(self.tv_on), "word": "ball"},
             "phone": {"on": bool(self.phone_on), "word": "outside"},
             "teacher": {"x": round(self.caregiver["x"], 2),

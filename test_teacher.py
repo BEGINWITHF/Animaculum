@@ -5,6 +5,7 @@ The teacher may use a language model, but the learner still only receives
 pixels and PCM.  These tests keep that interface honest.
 """
 
+import json
 import os
 import sys
 
@@ -437,3 +438,53 @@ def test_an_unsegmented_long_text_is_refused_and_short_one_passes():
         {"action": "say", "target": "tv", "text": "red ball"}, observation)
     assert reason is None
     assert spaced_action["text"] == "red"
+
+
+def test_local_teacher_uses_ollama_chat_json():
+    from core.teacher import LocalTeacher
+    calls = []
+
+    class LocalResponse:
+        status_code = 200
+
+        def json(self):
+            return {"message": {"role": "assistant",
+                                "content": '{"action":"say",'
+                                           '"target":"tv","text":"ball"}'}}
+
+    def post(endpoint, payload, timeout):
+        calls.append((endpoint, payload, timeout))
+        return LocalResponse()
+
+    teacher = LocalTeacher(post=post)
+    action = teacher.act({"time": 0.0,
+                          "bot": {"looking_at": "tv", "vocalizing": False},
+                          "tv": {"on": True}, "phone": {"on": False}})
+
+    assert action == {"action": "say", "target": "tv", "text": "ball"}
+    assert teacher.calls == 1
+    assert teacher.failures == 0
+    endpoint, payload, _timeout = calls[0]
+    assert endpoint.endswith("/api/chat")
+    assert payload["model"] == "bonsai-27b"
+    assert payload["stream"] is False
+    assert payload["format"] == "json"
+    assert payload["think"] is False
+    assert teacher.stats()["backend"] == "local"
+
+
+def test_build_teacher_defaults_to_the_local_bonsai_model(tmp_path):
+    from core.teacher import LocalTeacher, build_teacher
+    path = tmp_path / "teacher.json"
+    path.write_text(json.dumps({
+        "provider": "local", "model": "bonsai-27b",
+        "endpoint": "http://100.116.52.73:11435",
+        "timeout_s": 45, "think": False,
+    }), encoding="utf-8")
+
+    teacher = build_teacher(str(path))
+
+    assert isinstance(teacher, LocalTeacher)
+    assert teacher.model == "bonsai-27b"
+    assert teacher.endpoint == "http://100.116.52.73:11435/api/chat"
+    assert teacher.timeout == 45.0

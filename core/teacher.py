@@ -6,14 +6,17 @@ behaviour, and it acts through the same kind of body the learner has: a
 gaze, a point, and a voice.  Nothing it knows travels as text into the
 learner; the learner only gets pixels and PCM.
 
-Two backends:
+Backends:
 
 * `ScriptedTeacher` - a small contingent state machine.  It is the baseline
   and the fallback, and it works without a network.
-* `DeepSeekTeacher` - the same interface, but the decision comes from a
-  DeepSeek chat completion.  The model chooses *what to do next*; a small
-  wrapper enforces the teaching rules (one word, wait for attention, do not
-  flood), because a raw model has no sense of a two-second turn.
+* `LocalTeacher` - the decision comes from a local Ollama chat model
+  (default: Bonsai 27B on the desktop host).  The model chooses *what to do
+  next*; the same small wrapper enforces the teaching rules (one word, wait
+  for attention, do not flood), because a raw model has no sense of a
+  two-second turn.
+* `DeepSeekTeacher` - retained for compatibility with older configs; the
+  local model is the default provider in `configs/teacher.example.json`.
 
 The teacher's observation is deliberately a structured view of the shared
 world.  It is not a channel into the learner; the learner never sees this
@@ -26,6 +29,8 @@ import time
 
 DEFAULT_ENDPOINT = "https://api.deepseek.com/chat/completions"
 DEFAULT_MODEL = "deepseek-chat"
+DEFAULT_LOCAL_ENDPOINT = "http://100.116.52.73:11435"
+DEFAULT_LOCAL_MODEL = "bonsai-27b"
 
 ALLOWED_ACTIONS = {"wait", "look", "point", "say", "repeat"}
 ALLOWED_TARGETS = {"tv", "phone", "bot", "caregiver"}
@@ -234,16 +239,8 @@ class DeepSeekTeacher:
                      "Content-Type": "application/json"},
             json=payload, timeout=self.timeout)
 
-    def act(self, observation, now=None):
-        if not self.api_key:
-            self.last_error = "no DeepSeek API key"
-            return self.fallback.act(observation, now)
-        now_value = float((observation or {}).get("time", time.time())
-                          if now is None else now)
-        if self._retry_after is not None and now_value < self._retry_after:
-            self.cooldown_skips += 1
-            return self.fallback.act(observation, now)
-        payload = {
+    def _payload(self, observation):
+        return {
             "model": self.model,
             "temperature": self.temperature,
             "response_format": {"type": "json_object"},
@@ -253,13 +250,27 @@ class DeepSeekTeacher:
                 {"role": "user", "content": _prompt(observation)},
             ],
         }
+
+    def _content(self, data):
+        return data["choices"][0]["message"]["content"]
+
+    def act(self, observation, now=None):
+        if not self.api_key:
+            self.last_error = "no DeepSeek API key"
+            return self.fallback.act(observation, now)
+        now_value = float((observation or {}).get("time", time.time())
+                          if now is None else now)
+        if self._retry_after is not None and now_value < self._retry_after:
+            self.cooldown_skips += 1
+            return self.fallback.act(observation, now)
+        payload = self._payload(observation)
         try:
             self.calls += 1
             response = self._request(payload)
             if getattr(response, "status_code", 200) >= 400:
                 raise RuntimeError("HTTP %s" % response.status_code)
             data = response.json()
-            content = data["choices"][0]["message"]["content"]
+            content = self._content(data)
             action = _parse_action(content)
             action, rejection = enforce_teaching_action(action, observation)
             if rejection is not None:
@@ -277,6 +288,68 @@ class DeepSeekTeacher:
 
     def stats(self):
         return {"backend": "deepseek", "model": self.model,
+                "calls": self.calls, "failures": self.failures,
+                "cooldown_skips": self.cooldown_skips,
+                "last_error": self.last_error}
+
+
+class LocalTeacher(DeepSeekTeacher):
+    """
+    Teacher backed by a local Ollama chat model (Bonsai on the desktop).
+
+    Speaks Ollama's native `/api/chat` JSON protocol, with thinking disabled
+    by default so one short turn returns a JSON action quickly and keeps the
+    room's two-second turn rhythm.  No API key is required.
+    """
+
+    def __init__(self, model=DEFAULT_LOCAL_MODEL,
+                 endpoint=DEFAULT_LOCAL_ENDPOINT, timeout=60.0, post=None,
+                 fallback=None, temperature=0.3, think=False,
+                 max_tokens=128):
+        endpoint = str(endpoint or DEFAULT_LOCAL_ENDPOINT).rstrip("/")
+        if not endpoint.endswith("/api/chat"):
+            endpoint = endpoint + "/api/chat"
+        super().__init__(
+            api_key="local", model=model or DEFAULT_LOCAL_MODEL,
+            endpoint=endpoint, timeout=timeout, post=post, fallback=fallback,
+            temperature=temperature)
+        self.think = bool(think)
+        self.max_tokens = max(16, int(max_tokens))
+
+    def _request(self, payload):
+        if self._post is not None:
+            return self._post(self.endpoint, payload, self.timeout)
+        import requests
+        return requests.post(self.endpoint, json=payload,
+                             timeout=self.timeout)
+
+    def _payload(self, observation):
+        return {
+            "model": self.model,
+            "stream": False,
+            "format": "json",
+            "think": self.think,
+            "options": {
+                "temperature": self.temperature,
+                "num_predict": self.max_tokens,
+            },
+            "messages": [
+                {"role": "system",
+                 "content": "You are a careful caregiver. Return JSON only."},
+                {"role": "user", "content": _prompt(observation)},
+            ],
+        }
+
+    def _content(self, data):
+        message = data.get("message") or {}
+        content = message.get("content")
+        if content is None:
+            content = data.get("response") or ""
+        return content
+
+    def stats(self):
+        return {"backend": "local", "model": self.model,
+                "endpoint": self.endpoint,
                 "calls": self.calls, "failures": self.failures,
                 "cooldown_skips": self.cooldown_skips,
                 "last_error": self.last_error}
@@ -309,6 +382,15 @@ def build_teacher(config_path="configs/teacher.json"):
     """
     config = _load_config(config_path)
     provider = str(config.get("provider") or "scripted").lower()
+    if provider in ("local", "local-ollama", "ollama", "bonsai"):
+        return LocalTeacher(
+            model=config.get("model") or DEFAULT_LOCAL_MODEL,
+            endpoint=config.get("endpoint") or DEFAULT_LOCAL_ENDPOINT,
+            timeout=config.get("timeout_s", 60.0),
+            temperature=config.get("temperature", 0.3),
+            think=config.get("think", False),
+            max_tokens=config.get("max_tokens", 128),
+        )
     if provider in ("deepseek", "deepseek-chat"):
         env_name = config.get("api_key_env") or "DEEPSEEK_API_KEY"
         api_key = os.environ.get(env_name, "")

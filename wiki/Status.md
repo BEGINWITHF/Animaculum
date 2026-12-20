@@ -352,14 +352,16 @@ shapes and not words.
   the timestamped runs, and `--world-resume NAME` continues one.
   `--world-prune [KEEP]` keeps the newest runs and removes only old `run-*`
   directories. A run is a directory, not a memory.
-- **Teacher action guard** (`OPEN-69`, `OPEN-87`, `OPEN-94`) - the DeepSeek
+- **Teacher action guard** (`OPEN-69`, `OPEN-87`, `OPEN-94`, `OPEN-98`) - the
   teacher's proposed action is checked against the room observation before
   it can enter: speech needs an on screen the learner is looking at, a
   repeat needs a vocalisation, pointing needs an on screen, and multi-word
   text is cut to one word; a long unsegmented (CJK/kana/Hangul/Thai/...)
   text is refused instead of slipping a sentence through, a rejected action
   falls back to the scripted caregiver, and a failure (network/parse/guard)
-  pauses further network retries for 30 s.
+  pauses further network retries for 30 s. The default teacher is now a
+  local Ollama Bonsai 27B model (`LocalTeacher`, JSON/thinking off);
+  DeepSeek remains selectable for older configs.
 - **Social confirmation** (`OPEN-65`, `OPEN-76`) - when the caregiver
   repeats the form the learner just named and the ear recognises the same
   scene within 3 s, that counts as one more use of the form and lifts

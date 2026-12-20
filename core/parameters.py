@@ -977,7 +977,7 @@ PAIR_REPEAT_MAX_EDITS = 1
 # # ASSUMPTION: no paper measures how long a caregiver holds a point before
 # the learner has followed it; 6 s is a placeholder.
 TEACHER_POINT_HOLD_S = 6.0
-# After a DeepSeek teacher failure (network/parse/guard) the next turn should
+# After a model teacher failure (network/parse/guard) the next turn should
 # not hammer the endpoint again immediately; fall back to the scripted
 # caregiver for this long before retrying the network (OPEN-69).
 # # ASSUMPTION (engineering): 30 s backoff, not a measured teacher trait.

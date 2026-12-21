@@ -358,7 +358,368 @@ def add_caregiver(mats):
     nose = sphere("Caregiver_Nose", (0, 0, 0), 0.023, mats["skin"],
                   scale=(0.8, 1.0, 1.15), segments=20, rings=12)
     local_place(nose, 0.0, 0.150, 1.615)
+    for side, lx in (("L", -0.128), ("R", 0.128)):
+        ear = sphere("Caregiver_Ear_" + side, (0, 0, 0), 0.035,
+                     mats["skin"], scale=(0.55, 0.85, 1.0), segments=20,
+                     rings=12)
+        local_place(ear, lx, 0.0, 1.635)
+        brow = sphere("Caregiver_Brow_" + side, (0, 0, 0), 0.030,
+                      mats["hair"], scale=(1.15, 0.28, 0.22), segments=16,
+                      rings=8)
+        local_place(brow, lx * 0.42, 0.141, 1.705)
+    mouth = sphere("Caregiver_Mouth", (0, 0, 0), 0.030, mats["mouth"],
+                   scale=(1.1, 0.35, 0.30), segments=20, rings=10)
+    local_place(mouth, 0.0, 0.139, 1.565)
+    collar = cylinder("Caregiver_Collar", (0, 0, 0), 0.082, 0.035,
+                      mats["collar"], vertices=28, bevel=0.012)
+    local_place(collar, 0.0, 0.0, 1.485)
 
+
+
+def segment(name, p1, p2, radius, mat, vertices=16):
+    """A cylinder between two world points."""
+    a, b = Vector(p1), Vector(p2)
+    direction = b - a
+    length = direction.length
+    if length <= 1e-6:
+        return None
+    mid = (a + b) / 2.0
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=vertices, radius=float(radius), depth=length, location=mid)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.rotation_mode = "QUATERNION"
+    obj.rotation_quaternion = direction.to_track_quat("Z", "Y")
+    obj.data.materials.append(mat)
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    return obj
+
+
+def add_picture(name, center, width, height, target_xy, style, mats):
+    """Framed abstract/botanical print built in its own wall-aligned root."""
+    w, h = float(width), float(height)
+    rz = face_rotation_z((center[0], center[1]), target_xy)
+    root = bpy.data.objects.new(name + "_Root", None)
+    bpy.context.collection.objects.link(root)
+    root.empty_display_size = 0.1
+    root.location = center
+    root.rotation_euler = (0.0, 0.0, rz)
+
+    def part_cube(part_name, loc, dims, mat, rot=(0.0, 0.0, 0.0), bevel=0.0):
+        obj = cube(name + "_" + part_name, (0.0, 0.0, 0.0), dims, mat,
+                   bevel=bevel)
+        obj.parent = root
+        obj.location = loc
+        obj.rotation_euler = rot
+        return obj
+
+    def part_cyl(part_name, loc, radius, depth, mat, rot=(0.0, 0.0, 0.0)):
+        obj = cylinder(name + "_" + part_name, (0.0, 0.0, 0.0), radius,
+                       depth, mat, vertices=32)
+        obj.parent = root
+        obj.location = loc
+        obj.rotation_euler = rot
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
+        return obj
+
+    def part_leaf(part_name, loc, scale, mat, rot_y=0.0):
+        obj = sphere(name + "_" + part_name, (0.0, 0.0, 0.0), 1.0,
+                     mat, scale=scale)
+        obj.parent = root
+        obj.location = loc
+        obj.rotation_euler = (0.0, rot_y, 0.0)
+        return obj
+
+    border = 0.048
+    # backing board, then frame bars slightly proud in front
+    part_cube("Canvas", (0.0, 0.004, 0.0), (w - 0.02, 0.016, h - 0.02),
+              mats["art_cream"], bevel=0.004)
+    bar = 0.038
+    for tag, loc, dims in (
+            ("FrameTop", (0.0, 0.018, h / 2 - bar / 2),
+             (w, 0.035, bar)),
+            ("FrameBottom", (0.0, 0.018, -h / 2 + bar / 2),
+             (w, 0.035, bar)),
+            ("FrameLeft", (-w / 2 + bar / 2, 0.018, 0.0),
+             (bar, 0.035, h - 2 * bar)),
+            ("FrameRight", (w / 2 - bar / 2, 0.018, 0.0),
+             (bar, 0.035, h - 2 * bar))):
+        part_cube(tag, loc, dims, mats["frame_wood"], bevel=0.006)
+    # inner lip
+    lip = 0.012
+    for tag, loc, dims in (
+            ("LipTop", (0.0, 0.021, h / 2 - border),
+             (w - 2 * border, 0.012, lip)),
+            ("LipBottom", (0.0, 0.021, -h / 2 + border),
+             (w - 2 * border, 0.012, lip)),
+            ("LipLeft", (-w / 2 + border, 0.021, 0.0),
+             (lip, 0.012, h - 2 * border)),
+            ("LipRight", (w / 2 - border, 0.021, 0.0),
+             (lip, 0.012, h - 2 * border))):
+        part_cube(tag, loc, dims, mats["art_cream"], bevel=0.002)
+
+    iw, ih = w - 2 * border - 0.02, h - 2 * border - 0.02
+    face_y = 0.014
+    if style == "botanical":
+        part_cyl("Vase", (0.02, face_y, -ih * 0.33), 0.075, 0.012,
+                 mats["art_rust"], rot=(math.radians(90), 0, 0))
+        part_cyl("VaseRim", (0.02, face_y + 0.002, -ih * 0.33 + 0.09),
+                 0.042, 0.010, mats["art_ochre"],
+                 rot=(math.radians(90), 0, 0))
+        stem_x = [(-0.03, 0.01, 0.02)]
+        part_cube("Stem", (0.01, face_y + 0.001, 0.04),
+                  (0.016, 0.008, ih * 0.58), mats["plant_dark"],
+                  rot=(0, math.radians(-8), 0))
+        part_cube("Stem2", (0.06, face_y + 0.002, 0.02),
+                  (0.014, 0.008, ih * 0.45), mats["plant_dark"],
+                  rot=(0, math.radians(22), 0))
+        part_leaf("Leaf1", (-0.08, face_y + 0.004, ih * 0.20),
+                  (0.105, 0.012, 0.155), mats["plant_green"],
+                  rot_y=math.radians(34))
+        part_leaf("Leaf2", (0.10, face_y + 0.004, ih * 0.13),
+                  (0.115, 0.012, 0.165), mats["plant_green"],
+                  rot_y=math.radians(-38))
+        part_leaf("Leaf3", (-0.02, face_y + 0.004, ih * 0.31),
+                  (0.085, 0.012, 0.145), mats["plant_dark"],
+                  rot_y=math.radians(-10))
+        part_leaf("Leaf4", (0.18, face_y + 0.003, ih * 0.03),
+                  (0.08, 0.012, 0.12), mats["plant_green"],
+                  rot_y=math.radians(-58))
+        part_cyl("Sun", (-0.18, face_y + 0.002, ih * 0.25), 0.06, 0.008,
+                 mats["art_ochre"], rot=(math.radians(90), 0, 0))
+    elif style == "landscape":
+        part_cyl("Sun", (iw * 0.22, face_y + 0.001, ih * 0.20), 0.085, 0.008,
+                 mats["art_ochre"], rot=(math.radians(90), 0, 0))
+        part_leaf("HillBack", (iw * 0.08, face_y + 0.003, -ih * 0.18),
+                  (iw * 0.46, 0.010, ih * 0.30), mats["art_teal"])
+        part_leaf("HillMid", (-iw * 0.20, face_y + 0.004, -ih * 0.27),
+                  (iw * 0.42, 0.010, ih * 0.25), mats["art_navy"])
+        part_leaf("HillFront", (iw * 0.22, face_y + 0.005, -ih * 0.36),
+                  (iw * 0.34, 0.010, ih * 0.20), mats["art_rust"])
+    else:  # geometry
+        part_cyl("DiscNavy", (-iw * 0.14, face_y + 0.002, ih * 0.12),
+                 0.145, 0.008, mats["art_navy"],
+                 rot=(math.radians(90), 0, 0))
+        part_cyl("DiscRust", (iw * 0.10, face_y + 0.004, -ih * 0.10),
+                 0.13, 0.008, mats["art_rust"],
+                 rot=(math.radians(90), 0, 0))
+        part_cyl("DiscOchre", (iw * 0.21, face_y + 0.006, ih * 0.23),
+                 0.065, 0.008, mats["art_ochre"],
+                 rot=(math.radians(90), 0, 0))
+        part_cube("Rule", (-iw * 0.04, face_y + 0.006, -ih * 0.25),
+                  (iw * 0.55, 0.008, 0.016), mats["art_teal"],
+                  rot=(0, math.radians(18), 0))
+    return root
+
+
+def add_floor_plant(mats, x, y):
+    pot = cylinder("FloorPlant_Pot", (x, y, 0.17), 0.185, 0.32,
+                   mats["terracotta"], vertices=32, bevel=0.025)
+    cylinder("FloorPlant_Rim", (x, y, 0.335), 0.20, 0.035,
+             mats["terracotta"], vertices=32, bevel=0.012)
+    cylinder("FloorPlant_Soil", (x, y, 0.345), 0.165, 0.012,
+             mats["soil"], vertices=32)
+    # several stems and broad leaves reaching into the room
+    leaves = [
+        ("A", (x - 0.05, y + 0.02, 1.20), (-0.16, 0.04, 0.11),
+         (0.12, -0.25)),
+        ("B", (x + 0.22, y + 0.06, 1.05), (0.17, 0.05, 0.115),
+         (0.14, 0.55)),
+        ("C", (x + 0.06, y - 0.20, 1.30), (-0.11, -0.04, 0.11),
+         (-0.22, -0.35)),
+        ("D", (x - 0.24, y - 0.02, 0.86), (0.15, 0.05, 0.105),
+         (0.10, -0.75)),
+        ("E", (x + 0.18, y - 0.18, 1.46), (0.11, 0.04, 0.10),
+         (-0.10, 0.70)),
+        ("F", (x + 0.02, y + 0.18, 0.70), (0.13, 0.05, 0.105),
+         (0.12, 0.15)),
+    ]
+    for tag, tip, scale, (tilt_x, tilt_z) in leaves:
+        base = (x, y, 0.34)
+        segment("FloorPlant_Stem_" + tag, base, tip, 0.016,
+                mats["plant_dark"])
+        leaf = sphere("FloorPlant_Leaf_" + tag, tip, 1.0,
+                      mats["plant_green"] if tag in "ACE" else mats["plant_dark"],
+                      scale=scale)
+        leaf.rotation_euler = (tilt_x, tilt_z, math.radians(25))
+        for poly in leaf.data.polygons:
+            poly.use_smooth = True
+
+
+def add_stem_pot(name, center, mat_pot, mat_leaf, mats, height=0.24):
+    x, y, z = center
+    cylinder(name + "_Pot", (x, y, z + 0.05), 0.07, 0.10, mat_pot,
+             vertices=24, bevel=0.012)
+    cylinder(name + "_Soil", (x, y, z + 0.102), 0.058, 0.008,
+             mats["soil"], vertices=24)
+    for i, (dx, dz, tilt) in enumerate(((-0.06, 0.14, -35), (0.055, 0.16, 35),
+                                         (0.0, 0.19, 0))):
+        tip = (x + dx, y + 0.01 * (i - 1), z + 0.10 + dz)
+        segment("%s_Stem%d" % (name, i), (x, y, z + 0.10), tip, 0.008,
+                mats["plant_dark"], vertices=10)
+        leaf = sphere("%s_Leaf%d" % (name, i), tip, 1.0, mat_leaf,
+                      scale=(0.038, 0.014, 0.075), segments=20, rings=12)
+        leaf.rotation_euler = (0, math.radians(tilt), math.radians(20))
+        for poly in leaf.data.polygons:
+            poly.use_smooth = True
+
+
+def add_book(name, loc, dims, mat_cover, mat_pages, mats, rz=0.0):
+    x, y, z = loc
+    w, d, h = dims
+    cube(name + "_Cover", (x, y, z), (w, d, h), mat_cover, bevel=0.008,
+         rotation=(0, 0, rz))
+    # light page block visible along the fore-edge, inset slightly
+    pages = cube(name + "_Pages", (x + 0.004 * math.sin(rz),
+                                  y - 0.004 * math.cos(rz), z),
+                 (w * 0.9, d * 0.92, h * 0.72), mat_pages,
+                 rotation=(0, 0, rz))
+    return pages
+
+
+def add_decor(mats):
+    W, D, H = 6.0, 5.2, 2.8
+    # --- wooden floor boards: seams along Y and staggered end joints ---
+    for x in (0.6, 1.2, 1.8, 2.4, 3.0, 3.6, 4.2, 4.8, 5.4):
+        cube("FloorSeam_%0.1f" % x, (x, D / 2, 0.002),
+             (0.012, D - 0.02, 0.004), mats["floor_line"])
+    for j, y in enumerate((0.72, 2.08, 3.44, 4.80)):
+        for k, x in enumerate((0.9, 2.1, 3.3, 4.5, 5.7)):
+            if (j + k) % 2 == 0:
+                cube("FloorJoint_%d_%d" % (j, k), (x, y, 0.002),
+                     (0.6, 0.012, 0.004), mats["floor_line"])
+    # --- lower wall panelling / board-and-batten + chair rail ---
+    cube("Wainscot_TV", (W / 2, 0.012, 0.475),
+         (W, 0.024, 0.73), mats["wainscot"])
+    cube("Wainscot_Back", (W / 2, D - 0.012, 0.475),
+         (W, 0.024, 0.73), mats["wainscot"])
+    cube("Wainscot_Left", (0.012, D / 2, 0.475),
+         (0.024, D, 0.73), mats["wainscot"])
+    cube("Wainscot_Right", (W - 0.012, D / 2, 0.475),
+         (0.024, D, 0.73), mats["wainscot"])
+    # vertical battens
+    for x in (0.45, 1.15, 1.85, 2.55, 3.25, 3.95, 4.65, 5.35, 5.95):
+        for tag, yy in (("TV", 0.028), ("Back", D - 0.028)):
+            cube("Batten_%s_%0.2f" % (tag, x), (x, yy, 0.475),
+                 (0.052, 0.022, 0.70), mats["wainscot_trim"])
+    for y in (0.5, 1.3, 2.1, 2.9, 3.7, 4.5):
+        for tag, xx in (("Left", 0.028), ("Right", W - 0.028)):
+            cube("Batten_%s_%0.1f" % (tag, y), (xx, y, 0.475),
+                 (0.022, 0.052, 0.70), mats["wainscot_trim"])
+    # chair rail atop the panelling
+    cube("ChairRail_TV", (W / 2, 0.028, 0.855),
+         (W, 0.045, 0.045), mats["wood_top"], bevel=0.01)
+    cube("ChairRail_Back", (W / 2, D - 0.028, 0.855),
+         (W, 0.045, 0.045), mats["wood_top"], bevel=0.01)
+    cube("ChairRail_Left", (0.028, D / 2, 0.855),
+         (0.045, D, 0.045), mats["wood_top"], bevel=0.01)
+    cube("ChairRail_Right", (W - 0.028, D / 2, 0.855),
+         (0.045, D, 0.045), mats["wood_top"], bevel=0.01)
+    # crown moulding at the ceiling line
+    for tag, loc, dims in (
+            ("Crown_TV", (W / 2, 0.035, 2.745), (W, 0.07, 0.07)),
+            ("Crown_Back", (W / 2, D - 0.035, 2.745), (W, 0.07, 0.07)),
+            ("Crown_Left", (0.035, D / 2, 2.745), (0.07, D, 0.07)),
+            ("Crown_Right", (W - 0.035, D / 2, 2.745), (0.07, D, 0.07))):
+        cube(tag, loc, dims, mats["molding"], bevel=0.018)
+    # --- layered rug with border and a few subtle diamonds ---
+    cube("Rug_Border", (3.0, 2.55, 0.008), (2.68, 1.84, 0.016),
+         mats["rug_border"], bevel=0.02)
+    cube("Rug_Field", (3.0, 2.55, 0.012), (2.42, 1.58, 0.012),
+         mats["rug"], bevel=0.012)
+    for j, y in enumerate((2.55,)):
+        for i, x in enumerate((2.25, 3.0, 3.75)):
+            cube("Rug_Diamond_%d" % i, (x, y, 0.019),
+                 (0.22, 0.22, 0.006), mats["rug_accent"],
+                 bevel=0.008, rotation=(0, 0, math.radians(45)))
+    for i, x in enumerate((1.92, 4.08)):
+        cube("Rug_SideMark_%d" % i, (x, 2.55, 0.019),
+             (0.12, 0.12, 0.006), mats["rug_accent"],
+             bevel=0.006, rotation=(0, 0, math.radians(45)))
+    # --- framed art (no text/letters anywhere) ---
+    add_picture("Art_Botanical", (1.08, 0.026, 1.66), 0.62, 0.80,
+                (1.08, 3.0), "botanical", mats)
+    add_picture("Art_Geometry", (5.06, 0.026, 1.66), 0.56, 0.72,
+                (5.06, 3.0), "geometry", mats)
+    add_picture("Art_Landscape", (0.026, 3.55, 1.65), 1.05, 0.74,
+                (3.0, 3.55), "landscape", mats)
+    add_picture("Art_Print", (5.974, 3.42, 1.82), 0.80, 0.58,
+                (3.0, 3.42), "botanical", mats)
+    add_picture("Art_Back", (4.55, D - 0.026, 1.65), 0.72, 0.58,
+                (4.55, 3.0), "geometry", mats)
+    # --- closed wooden door on the back wall (behind the default agent) ---
+    cube("Door_Frame_Top", (1.25, D - 0.035, 2.13),
+         (1.08, 0.07, 0.09), mats["door_trim"], bevel=0.012)
+    cube("Door_Frame_L", (0.74, D - 0.035, 1.06),
+         (0.08, 0.07, 2.12), mats["door_trim"], bevel=0.012)
+    cube("Door_Frame_R", (1.76, D - 0.035, 1.06),
+         (0.08, 0.07, 2.12), mats["door_trim"], bevel=0.012)
+    cube("Door_Slab", (1.25, D - 0.022, 1.045),
+         (0.94, 0.045, 2.06), mats["door_wood"], bevel=0.012)
+    for tag, zc, hh in (("PanelTop", 1.55, 0.78),
+                        ("PanelBottom", 0.55, 0.68)):
+        cube("Door_" + tag, (1.25, D - 0.048, zc),
+             (0.70, 0.016, hh), mats["wood_door"], bevel=0.018)
+    knob = cylinder("Door_Knob", (1.62, D - 0.075, 1.02), 0.035, 0.06,
+                    mats["brass"], vertices=24, rotation=(math.radians(90), 0, 0))
+    cylinder("Door_KnobPlate", (1.62, D - 0.05, 1.02), 0.055, 0.012,
+             mats["brass"], vertices=24, rotation=(math.radians(90), 0, 0))
+    # --- console styling: small potted plant and books at the two ends ---
+    add_stem_pot("ConsolePlant", (1.80, 0.64, 0.835),
+                 mats["ceramic"], mats["plant_green"], mats, height=0.20)
+    add_book("ConsoleBookA", (4.10, 0.64, 0.862), (0.28, 0.20, 0.045),
+             mats["book_rust"], mats["pages"], mats, rz=math.radians(6))
+    add_book("ConsoleBookB", (4.10, 0.64, 0.912), (0.25, 0.185, 0.040),
+             mats["book_teal"], mats["pages"], mats, rz=math.radians(-6))
+    # --- phone table lower shelf details ---
+    add_book("PhoneBookA", (5.02, 1.98, 0.288), (0.20, 0.15, 0.035),
+             mats["book_ochre"], mats["pages"], mats, rz=math.radians(18))
+    add_stem_pot("PhonePlant", (5.27, 2.04, 0.275),
+                 mats["ceramic"], mats["plant_green"], mats, height=0.16)
+    # --- right-wall picture shelf with books and a ceramic vase ---
+    cube("WallShelf", (W - 0.14, 3.42, 1.36), (0.24, 1.08, 0.045),
+         mats["wood_top"], bevel=0.018)
+    for j, y in enumerate((2.98, 3.86)):
+        cube("ShelfBracket_%d" % j, (W - 0.08, y, 1.27),
+             (0.05, 0.045, 0.17), mats["trim"], bevel=0.008)
+    for j, (yy, hh, mm, rz) in enumerate((
+            (3.06, 0.25, "book_rust", -4),
+            (3.20, 0.22, "book_teal", 3),
+            (3.33, 0.27, "book_navy", -2),
+            (3.47, 0.21, "book_ochre", 5))):
+        add_book("ShelfBook%d" % j, (W - 0.15, yy, 1.385 + hh / 2),
+                 (0.15, 0.055, hh), mats[mm], mats["pages"], mats,
+                 rz=math.radians(rz))
+    # small vase on the shelf
+    cylinder("ShelfVase", (W - 0.16, 3.78, 1.50), 0.065, 0.22,
+             mats["ceramic"], vertices=28, bevel=0.03, smooth=True)
+    cylinder("ShelfVaseNeck", (W - 0.16, 3.78, 1.63), 0.032, 0.07,
+             mats["ceramic"], vertices=24, bevel=0.008)
+    # --- tall floor plant by the left wall (balances the phone side) ---
+    add_floor_plant(mats, 0.56, 2.58)
+    # --- wooden floor lamp with a warm glowing shade ---
+    lx, ly = 0.56, 3.62
+    cylinder("Lamp_Base", (lx, ly, 0.025), 0.17, 0.05, mats["trim"],
+             vertices=32, bevel=0.015)
+    cylinder("Lamp_Pole", (lx, ly, 0.78), 0.022, 1.50, mats["brass"],
+             vertices=20)
+    cylinder("Lamp_Shade", (lx, ly, 1.60), 0.18, 0.28,
+             mats["lamp_shade"], vertices=36, bevel=0.015)
+    cylinder("Lamp_ShadeTop", (lx, ly, 1.745), 0.13, 0.015, mats["trim"],
+             vertices=28)
+    cylinder("Lamp_ShadeBottom", (lx, ly, 1.455), 0.192, 0.018,
+             mats["trim"], vertices=36)
+
+    # warm practical light from the floor lamp
+    shade_light = bpy.data.lights.new("Lamp_Glow", "POINT")
+    shade_light.energy = 28.0
+    shade_light.color = (1.0, 0.78, 0.52)
+    shade_light.shadow_soft_size = 0.16
+    lamp_obj = bpy.data.objects.new("Lamp_Glow", shade_light)
+    bpy.context.collection.objects.link(lamp_obj)
+    lamp_obj.location = (lx, ly, 1.40)
 
 def add_lights_and_camera():
     scene = bpy.context.scene
@@ -440,8 +801,35 @@ def add_lights_and_camera():
     over.rotation_euler = (target - over.location).to_track_quat(
         "-Z", "Y").to_euler()
 
+    # reverse three-quarter view: door, left-wall art, plant, lamp, shelf
+    rdata = bpy.data.cameras.new("Camera_Reverse")
+    rdata.sensor_fit = "HORIZONTAL"
+    rdata.angle = math.radians(74.0)
+    rdata.clip_start = 0.05
+    rdata.clip_end = 50.0
+    reverse = bpy.data.objects.new("Camera_Reverse", rdata)
+    bpy.context.collection.objects.link(reverse)
+    reverse.location = (5.05, 0.85, 2.42)
+    rtarget = Vector((2.35, 3.75, 1.00))
+    reverse.rotation_euler = (rtarget - reverse.location).to_track_quat(
+        "-Z", "Y").to_euler()
+
+    # right-wall three-quarter view: shelf, books, right-wall print, door,
+    # phone table and caregiver
+    wdata = bpy.data.cameras.new("Camera_Right")
+    wdata.sensor_fit = "HORIZONTAL"
+    wdata.angle = math.radians(78.0)
+    wdata.clip_start = 0.05
+    wdata.clip_end = 50.0
+    right = bpy.data.objects.new("Camera_Right", wdata)
+    bpy.context.collection.objects.link(right)
+    right.location = (1.25, 0.70, 2.35)
+    wtarget = Vector((3.55, 3.75, 1.02))
+    right.rotation_euler = (wtarget - right.location).to_track_quat(
+        "-Z", "Y").to_euler()
+
     scene.camera = cam
-    return cam, over
+    return cam, over, reverse, right
 
 
 def setup_render():
@@ -462,13 +850,15 @@ def setup_render():
     scene.render.film_transparent = False
 
 
-def render_previews(preview_dir, cam_agent, cam_over):
+def render_previews(preview_dir, cam_agent, cam_over, cam_reverse, cam_right):
     scene = bpy.context.scene
     setup_render()
     os.makedirs(preview_dir, exist_ok=True)
     for cam, name, res in (
             (cam_agent, "agent_view.png", (800, 600)),
-            (cam_over, "overview.png", (900, 650))):
+            (cam_over, "overview.png", (900, 650)),
+            (cam_reverse, "reverse_view.png", (900, 650)),
+            (cam_right, "right_wall.png", (900, 650))):
         scene.camera = cam
         scene.render.resolution_x, scene.render.resolution_y = res
         scene.render.filepath = os.path.join(preview_dir, name)
@@ -519,6 +909,35 @@ def main():
         "trouser": make_material("Caregiver_Trousers", (40, 40, 46), 0.82),
         "hair": make_material("Caregiver_Hair", (58, 46, 38), 0.78),
         "eye_white": make_material("Eye_White", (235, 235, 235), 0.4),
+        "mouth": make_material("Mouth", (132, 82, 78), 0.65),
+        "collar": make_material("Collar", (205, 202, 192), 0.75),
+        "floor_line": make_material("Floor_Seam", (40, 33, 27), 0.65),
+        "wainscot": make_material("Wainscot", (72, 58, 46), 0.62),
+        "wainscot_trim": make_material("Wainscot_Trim", (88, 70, 54), 0.52),
+        "molding": make_material("Crown_Molding", (160, 152, 138), 0.55),
+        "rug_border": make_material("Rug_Border", (46, 54, 68), 0.95),
+        "rug_accent": make_material("Rug_Accent", (86, 94, 110), 0.95),
+        "frame_wood": make_material("Frame_Wood", (54, 39, 28), 0.45),
+        "art_cream": make_material("Art_Cream", (200, 184, 155), 0.85),
+        "art_teal": make_material("Art_Teal", (72, 112, 110), 0.8),
+        "art_rust": make_material("Art_Rust", (156, 84, 62), 0.8),
+        "art_navy": make_material("Art_Navy", (50, 66, 94), 0.8),
+        "art_ochre": make_material("Art_Ochre", (196, 154, 82), 0.8),
+        "plant_green": make_material("Plant_Green", (64, 118, 68), 0.62),
+        "plant_dark": make_material("Plant_Dark", (40, 78, 48), 0.68),
+        "terracotta": make_material("Terracotta", (150, 92, 62), 0.7),
+        "ceramic": make_material("Ceramic", (188, 184, 172), 0.28),
+        "soil": make_material("Soil", (42, 32, 25), 0.95),
+        "book_rust": make_material("Book_Rust", (122, 62, 52), 0.72),
+        "book_teal": make_material("Book_Teal", (58, 96, 98), 0.72),
+        "book_navy": make_material("Book_Navy", (46, 58, 86), 0.72),
+        "book_ochre": make_material("Book_Ochre", (164, 124, 62), 0.72),
+        "pages": make_material("Book_Pages", (206, 196, 174), 0.85),
+        "door_wood": make_material("Door_Wood", (64, 48, 36), 0.52),
+        "door_trim": make_material("Door_Trim", (138, 128, 112), 0.55),
+        "lamp_shade": make_material("Lamp_Shade", (255, 228, 186), 0.75,
+                                    emission_rgb=(255, 205, 145),
+                                    emission_strength=1.5),
     }
     mats["tv_screen"] = screen_material(
         "TV_Screen", os.path.join(HERE, "textures", "tv_screen.png"), 1.0)
@@ -531,7 +950,8 @@ def main():
     add_console(mats)
     add_phone(mats)
     add_caregiver(mats)
-    cam_agent, cam_over = add_lights_and_camera()
+    add_decor(mats)
+    cam_agent, cam_over, cam_reverse, cam_right = add_lights_and_camera()
     setup_render()
 
     os.makedirs(os.path.dirname(out_blend), exist_ok=True)
@@ -546,7 +966,7 @@ def main():
         print("exported", out_glb)
     except Exception as exc:            # noqa: BLE001
         print("glb export failed:", exc)
-    render_previews(preview_dir, cam_agent, cam_over)
+    render_previews(preview_dir, cam_agent, cam_over, cam_reverse, cam_right)
 
 
 if __name__ == "__main__":

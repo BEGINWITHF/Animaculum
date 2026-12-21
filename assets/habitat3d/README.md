@@ -44,10 +44,16 @@ No text, letters or labels appear in the scene or on either screen; the TV
 shows only the red ball and the phone only the outdoor tree, sky and grass,
 inherited from `Habitat._tv_image` / `_phone_image`.
 
-New for the 3D pass (not in the 2D renderer): warm ceiling panel and point
-light, a muted rug, a wooden media console with two doors and brass knobs,
-a side table/dock for the phone, a low-poly stylized caregiver with eyes,
-nose and hair, and a dark baseboard around the room.
+New for the 3D pass (not in the 2D renderer): warm ceiling panel, point
+light and floor lamp, board-and-batten wainscoting with chair rail, crown
+moulding, wood-plank floor seams, a layered patterned rug, framed abstract
+and botanical prints (no lettering), a closed panelled door, console plants,
+books and book page blocks, a right-wall picture shelf with books and a
+ceramic vase, a tall potted plant, a side table with shelf for the phone,
+and a low-poly caregiver with ears, brows, mouth, collar and hair.
+
+Preview renders are written to a `Diary/evidence-room3d-2026-12-21/` folder:
+`agent_view.png`, `overview.png`, `reverse_view.png`, `right_wall.png`.
 
 The scene is not wired into the bot yet; it is a modelling/export baseline.
 Next steps: import the GLB into a renderer, animate the TV ball and phone

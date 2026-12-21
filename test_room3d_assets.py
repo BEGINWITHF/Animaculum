@@ -41,8 +41,14 @@ def test_room3d_glb_has_the_required_objects_and_embedded_screens():
     names = {node.get("name") for node in data.get("nodes", [])}
     for required in ("TV_Screen", "Phone_Screen", "Button_TV",
                      "Button_Phone", "Floor", "Ceiling", "Wall_TV",
-                     "Rug", "PhoneTable_Top", "Caregiver_Head"):
+                     "Rug", "PhoneTable_Top", "Caregiver_Head",
+                     "Bot_Spider_Root", "Bot_Cephalothorax", "Bot_Abdomen",
+                     "Bot_Camera_Lens_L", "Bot_FootPad_F_L"):
         assert required in names, required
+    assert sum(1 for name in names
+               if str(name).startswith("Bot_FootPad_")) == 8
+    assert sum(1 for name in names
+               if str(name).startswith("Bot_Hip_")) == 8
     assert len(data.get("meshes", [])) >= 50
     assert len(data.get("images", [])) >= 2
     # No text objects or text-looking mesh names anywhere.

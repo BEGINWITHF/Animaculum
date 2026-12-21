@@ -52,8 +52,19 @@ books and book page blocks, a right-wall picture shelf with books and a
 ceramic vase, a tall potted plant, a side table with shelf for the phone,
 and a low-poly caregiver with ears, brows, mouth, collar and hair.
 
+The learner itself (`Bot_Spider_Root` at the default agent pose 3.0, 4.05,
+facing -Y) is an eight-legged biomimetic spider: two-part body (sensor
+cephalothorax + pedicel + segmented abdomen), 8 sprawled legs with bronze
+joints, hydraulic-style femur struts and soft rubber foot pads, stereo
+cameras with amber iris rings, auxiliary sensors, microphones, a circular
+speaker grille and a top status ring.  The humanoid remains the caregiver
+NPC.  See `Diary/articles/2026-12-21-bot-spider-body.md` for the research
+basis (Landkammer 2016; Yang 2019; Nie 2024; Pfeifer 2007; Duffy 2003;
+Mobed 2024; Crowell 2019).
+
 Preview renders are written to a `Diary/evidence-room3d-2026-12-21/` folder:
-`agent_view.png`, `overview.png`, `reverse_view.png`, `right_wall.png`.
+`bot_spider.png`, `overview.png`, `agent_view.png`, `reverse_view.png`,
+`right_wall.png`.
 
 The scene is not wired into the bot yet; it is a modelling/export baseline.
 Next steps: import the GLB into a renderer, animate the TV ball and phone

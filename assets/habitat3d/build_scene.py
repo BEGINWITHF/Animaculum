@@ -721,6 +721,206 @@ def add_decor(mats):
     bpy.context.collection.objects.link(lamp_obj)
     lamp_obj.location = (lx, ly, 1.40)
 
+
+def add_spider_bot(mats):
+    """Eight-legged biomimetic learner body at Habitat's default agent pose.
+
+    Local frame: +Y is forward, +X right, origin on the floor under the body.
+    The root sits at Habitat's default agent (3.0, 4.05) and faces -Y (TV).
+    Body: cephalothorax (sensors) + pedicel + segmented abdomen;
+    8 sprawled legs, 4 per side, each with coxa / femur / tibia / tarsus,
+    bronze joints, a small hydraulic-style strut on the femur and a soft
+    rubber tarsus pad.  No humanoid face, arms or lettering.
+    """
+    root = bpy.data.objects.new("Bot_Spider_Root", None)
+    bpy.context.collection.objects.link(root)
+    root.empty_display_size = 0.15
+    root.location = (3.0, 4.05, 0.0)
+    root.rotation_euler = (0.0, 0.0, math.pi)
+
+    def lcube(name, loc, dims, mat, bevel=0.0, rot=(0.0, 0.0, 0.0)):
+        obj = cube(name, (0.0, 0.0, 0.0), dims, mat, bevel=bevel)
+        obj.parent = root
+        obj.location = loc
+        obj.rotation_euler = rot
+        return obj
+
+    def lsphere(name, loc, radius, mat, scale=(1.0, 1.0, 1.0), segments=24,
+                rings=12):
+        obj = sphere(name, (0.0, 0.0, 0.0), radius, mat, scale=scale,
+                     segments=segments, rings=rings)
+        obj.parent = root
+        obj.location = loc
+        return obj
+
+    def lcyl(name, loc, radius, depth, mat, rot=(0.0, 0.0, 0.0),
+             vertices=24, bevel=0.0, smooth=True):
+        obj = cylinder(name, (0.0, 0.0, 0.0), radius, depth, mat,
+                       vertices=vertices, bevel=bevel, smooth=smooth)
+        obj.parent = root
+        obj.location = loc
+        obj.rotation_euler = rot
+        return obj
+
+    def ltorus(name, loc, major, minor, mat, rot=(0.0, 0.0, 0.0),
+               scale=(1.0, 1.0, 1.0)):
+        bpy.ops.mesh.primitive_torus_add(
+            major_radius=float(major), minor_radius=float(minor),
+            major_segments=32, minor_segments=8, location=(0.0, 0.0, 0.0))
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.data.materials.append(mat)
+        obj.parent = root
+        obj.location = loc
+        obj.rotation_euler = rot
+        obj.scale = scale
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
+        return obj
+
+    def lsegment(name, p1, p2, r1, r2, mat, vertices=16):
+        a, b = Vector(p1), Vector(p2)
+        d = b - a
+        length = d.length
+        if length <= 1e-6:
+            return None
+        bpy.ops.mesh.primitive_cone_add(
+            vertices=int(vertices), radius1=float(r1), radius2=float(r2),
+            depth=float(length), location=(0.0, 0.0, 0.0))
+        obj = bpy.context.active_object
+        obj.name = name
+        obj.data.materials.append(mat)
+        obj.parent = root
+        obj.location = (a + b) / 2.0
+        obj.rotation_mode = "QUATERNION"
+        obj.rotation_quaternion = d.to_track_quat("Z", "Y")
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
+        return obj
+
+    # --- cephalothorax (sensor body) ---------------------------------
+    lsphere("Bot_Cephalothorax", (0.0, 0.10, 0.345), 1.0, mats["bot_shell"],
+            scale=(0.175, 0.165, 0.085), segments=32, rings=16)
+    lsphere("Bot_Carapace", (0.0, 0.095, 0.385), 1.0, mats["bot_panel"],
+            scale=(0.152, 0.142, 0.068), segments=32, rings=16)
+    # slightly raised front sensor brow
+    lcube("Bot_SensorBrow", (0.0, 0.205, 0.365), (0.235, 0.070, 0.105),
+          mats["bot_shell"], bevel=0.028)
+    # front stereo cameras: bronze housings, dark glass, amber iris rings
+    for side, sx in (("L", -1.0), ("R", 1.0)):
+        lcyl("Bot_Camera_Housing_" + side, (sx * 0.060, 0.235, 0.372),
+             0.040, 0.042, mats["bot_metal"],
+             rot=(math.radians(90), 0.0, 0.0), vertices=28, bevel=0.006)
+        lcyl("Bot_Camera_Lens_" + side, (sx * 0.060, 0.260, 0.372),
+             0.030, 0.014, mats["bot_lens"],
+             rot=(math.radians(90), 0.0, 0.0), vertices=28)
+        ltorus("Bot_Camera_Iris_" + side, (sx * 0.060, 0.268, 0.372),
+               0.029, 0.005, mats["bot_glow"],
+               rot=(math.radians(90), 0.0, 0.0))
+        # small secondary wide/IR sensors outboard and above
+        lcyl("Bot_AuxSensor_" + side, (sx * 0.125, 0.215, 0.368),
+             0.017, 0.028, mats["bot_joint"],
+             rot=(math.radians(90), 0.0, 0.0), vertices=20)
+        lcyl("Bot_AuxLens_" + side, (sx * 0.125, 0.233, 0.368),
+             0.011, 0.010, mats["bot_lens"],
+             rot=(math.radians(90), 0.0, 0.0), vertices=20)
+        lcyl("Bot_Mic_" + side, (sx * 0.105, 0.245, 0.325),
+             0.008, 0.020, mats["bot_cable"],
+             rot=(math.radians(90), 0.0, 0.0), vertices=16)
+    # underside front speaker / vent: concentric ring detail, no mouth shape
+    lcyl("Bot_Speaker", (0.0, 0.235, 0.303), 0.036, 0.022,
+         mats["bot_speaker"], rot=(math.radians(90), 0.0, 0.0), vertices=28)
+    ltorus("Bot_Speaker_Trim", (0.0, 0.248, 0.303), 0.036, 0.005,
+           mats["bot_metal"], rot=(math.radians(90), 0.0, 0.0))
+    # subtle amber status ring on the top centre of the carapace
+    ltorus("Bot_StatusRing", (0.0, 0.130, 0.450), 0.030, 0.005,
+           mats["bot_glow"], scale=(1.0, 1.0, 1.0))
+    lsphere("Bot_TopDome", (0.0, 0.130, 0.452), 0.018, mats["bot_metal"],
+            scale=(1.0, 1.0, 0.55), segments=20, rings=10)
+    # panel seams on the carapace (dark trim strips)
+    for sx in (-1.0, 1.0):
+        lcube("Bot_Carapace_Seam_%d" % int(sx),
+              (sx * 0.095, 0.095, 0.432), (0.012, 0.18, 0.012),
+              mats["bot_joint"], bevel=0.004)
+    # --- pedicel and abdomen -----------------------------------------
+    lcyl("Bot_Pedicel", (0.0, -0.012, 0.345), 0.060, 0.060,
+         mats["bot_joint"], rot=(math.radians(90), 0.0, 0.0), vertices=24)
+    lsphere("Bot_Abdomen", (0.0, -0.235, 0.352), 1.0, mats["bot_shell"],
+            scale=(0.190, 0.245, 0.105), segments=32, rings=16)
+    lsphere("Bot_AbdomenTop", (0.0, -0.225, 0.405), 1.0, mats["bot_panel"],
+            scale=(0.162, 0.210, 0.070), segments=32, rings=16)
+    lsphere("Bot_AbdomenBelly", (0.0, -0.235, 0.300), 1.0,
+            mats["bot_shell"], scale=(0.158, 0.205, 0.050), segments=28,
+            rings=12)
+    # three bronze segmentation bands wrapping the abdomen
+    for i, (yy, rr) in enumerate(((-0.115, 0.176), (-0.235, 0.197),
+                                   (-0.355, 0.166))):
+        ltorus("Bot_AbdomenBand_%d" % i, (0.0, yy, 0.355), rr, 0.0065,
+               mats["bot_metal"], rot=(math.radians(90), 0.0, 0.0),
+               scale=(1.0, 0.56, 1.0))
+    # small rear vent cap with three tiny dark slots
+    lcyl("Bot_RearCap", (0.0, -0.475, 0.352), 0.055, 0.028,
+         mats["bot_joint"], rot=(math.radians(90), 0.0, 0.0), vertices=24)
+    for k, sx in enumerate((-0.025, 0.0, 0.025)):
+        lcube("Bot_RearSlot_%d" % k, (sx, -0.492, 0.352),
+              (0.010, 0.012, 0.045), mats["bot_cable"], bevel=0.003)
+
+    # --- eight legs, four pairs, sprawled low ------------------------
+    # azimuth measured from forward (+Y) toward +X (right side)
+    leg_plan = [
+        ("F", 38.0, -0.030, 0.135, 0.170),   # front pair
+        ("M1", 70.0, -0.020, 0.155, 0.095),  # second pair
+        ("M2", 108.0, -0.020, 0.155, 0.015), # third pair
+        ("R", 142.0, -0.030, 0.130, -0.050), # rear pair
+    ]
+    for tag, az_deg, zoff, ax, ay in leg_plan:
+        az = math.radians(az_deg)
+        for side_name, side in (("L", -1.0), ("R", 1.0)):
+            label = "%s_%s" % (tag, side_name)
+            attach = Vector((side * ax, ay, 0.340 + zoff))
+            direction = Vector((side * math.sin(az) * 1.0,
+                                math.cos(az), 0.0))
+            # slight per-leg splay target so the pose does not look stamped
+            reach = 0.470 + (0.010 if tag in ("M1", "M2") else 0.0)
+            p1 = attach + direction * 0.050 + Vector((0, 0, -0.005))
+            p2 = attach + direction * 0.250 + Vector((0, 0, 0.125))
+            p3 = attach + direction * 0.390 + Vector((0, 0, -0.210))
+            p4 = attach + direction * reach + Vector((0, 0, -0.305))
+            p4.z = 0.028
+
+            lsphere("Bot_Hip_" + label, (attach.x, attach.y, attach.z), 0.036,
+                    mats["bot_joint"], segments=20, rings=10)
+            lsegment("Bot_Coxa_" + label, attach, p1, 0.032, 0.029,
+                     mats["bot_joint"])
+            lsegment("Bot_Femur_" + label, p1, p2, 0.031, 0.023,
+                     mats["bot_shell"])
+            # small parallel hydraulic/pneumatic strut along the femur
+            s1 = p1 + Vector((0, 0, 0.030))
+            s2 = p2 + Vector((0, 0, 0.022))
+            lsegment("Bot_Strut_" + label, s1, s2, 0.009, 0.007,
+                     mats["bot_metal"], vertices=10)
+            lsegment("Bot_StrutRod_" + label, s1.lerp(s2, 0.55), s2,
+                     0.005, 0.005, mats["bot_joint"], vertices=8)
+            lsphere("Bot_Trochanter_" + label, tuple(p1), 0.026,
+                    mats["bot_metal"], segments=16, rings=8)
+            lsphere("Bot_Knee_" + label, tuple(p2), 0.034,
+                    mats["bot_metal"], segments=20, rings=10)
+            ltorus("Bot_KneeRing_" + label, tuple(p2), 0.030, 0.006,
+                   mats["bot_joint"],
+                   rot=(math.radians(90), 0.0, 0.0))
+            lsegment("Bot_Tibia_" + label, p2, p3, 0.022, 0.012,
+                     mats["bot_shell"])
+            lsphere("Bot_Ankle_" + label, tuple(p3), 0.019,
+                    mats["bot_metal"], segments=16, rings=8)
+            lsegment("Bot_Tarsus_" + label, p3, p4, 0.012, 0.008,
+                     mats["bot_joint"])
+            # soft compliant rubber foot pad on the floor
+            pad = lsphere("Bot_FootPad_" + label,
+                          (p4.x, p4.y, 0.014), 1.0, mats["bot_pad"],
+                          scale=(0.036, 0.042, 0.015), segments=20, rings=10)
+            pad.rotation_euler = (0.0, 0.0, side * az)
+    return root
+
 def add_lights_and_camera():
     scene = bpy.context.scene
     scene.world = bpy.data.worlds.new("World")
@@ -791,13 +991,13 @@ def add_lights_and_camera():
     # higher three-quarter overview for inspection and preview
     odata = bpy.data.cameras.new("Camera_Overview")
     odata.sensor_fit = "HORIZONTAL"
-    odata.angle = math.radians(72.0)
+    odata.angle = math.radians(82.0)
     odata.clip_start = 0.05
     odata.clip_end = 50.0
     over = bpy.data.objects.new("Camera_Overview", odata)
     bpy.context.collection.objects.link(over)
-    over.location = (1.05, 4.95, 2.55)
-    target = Vector((3.05, 1.25, 1.08))
+    over.location = (0.72, 5.03, 2.74)
+    target = Vector((3.05, 2.40, 0.72))
     over.rotation_euler = (target - over.location).to_track_quat(
         "-Z", "Y").to_euler()
 
@@ -828,8 +1028,21 @@ def add_lights_and_camera():
     right.rotation_euler = (wtarget - right.location).to_track_quat(
         "-Z", "Y").to_euler()
 
+    # close portrait of the spider-like learner body
+    bdata = bpy.data.cameras.new("Camera_Bot")
+    bdata.sensor_fit = "HORIZONTAL"
+    bdata.angle = math.radians(48.0)
+    bdata.clip_start = 0.03
+    bdata.clip_end = 50.0
+    botcam = bpy.data.objects.new("Camera_Bot", bdata)
+    bpy.context.collection.objects.link(botcam)
+    botcam.location = (3.85, 2.70, 0.98)
+    btarget = Vector((3.0, 4.05, 0.30))
+    botcam.rotation_euler = (btarget - botcam.location).to_track_quat(
+        "-Z", "Y").to_euler()
+
     scene.camera = cam
-    return cam, over, reverse, right
+    return cam, over, reverse, right, botcam
 
 
 def setup_render():
@@ -850,7 +1063,8 @@ def setup_render():
     scene.render.film_transparent = False
 
 
-def render_previews(preview_dir, cam_agent, cam_over, cam_reverse, cam_right):
+def render_previews(preview_dir, cam_agent, cam_over, cam_reverse, cam_right,
+                    cam_bot):
     scene = bpy.context.scene
     setup_render()
     os.makedirs(preview_dir, exist_ok=True)
@@ -858,7 +1072,8 @@ def render_previews(preview_dir, cam_agent, cam_over, cam_reverse, cam_right):
             (cam_agent, "agent_view.png", (800, 600)),
             (cam_over, "overview.png", (900, 650)),
             (cam_reverse, "reverse_view.png", (900, 650)),
-            (cam_right, "right_wall.png", (900, 650))):
+            (cam_right, "right_wall.png", (900, 650)),
+            (cam_bot, "bot_spider.png", (900, 650))):
         scene.camera = cam
         scene.render.resolution_x, scene.render.resolution_y = res
         scene.render.filepath = os.path.join(preview_dir, name)
@@ -938,6 +1153,23 @@ def main():
         "lamp_shade": make_material("Lamp_Shade", (255, 228, 186), 0.75,
                                     emission_rgb=(255, 205, 145),
                                     emission_strength=1.5),
+        "bot_shell": make_material("Bot_Shell", (42, 44, 48), 0.42,
+                                   metallic=0.35),
+        "bot_panel": make_material("Bot_Panel", (66, 60, 54), 0.55,
+                                   metallic=0.25),
+        "bot_metal": make_material("Bot_Bronze_Joint", (150, 124, 82), 0.32,
+                                   metallic=0.85),
+        "bot_joint": make_material("Bot_Joint_Steel", (80, 84, 90), 0.28,
+                                   metallic=0.8),
+        "bot_lens": make_material("Bot_Lens_Glass", (10, 24, 42), 0.08,
+                                  metallic=0.6),
+        "bot_glow": make_material("Bot_Amber_Glow", (255, 178, 82), 0.35,
+                                  emission_rgb=(255, 178, 82),
+                                  emission_strength=1.9),
+        "bot_pad": make_material("Bot_Rubber_Pad", (204, 194, 174), 0.82),
+        "bot_cable": make_material("Bot_Black_Rubber", (20, 20, 22), 0.85),
+        "bot_speaker": make_material("Bot_Speaker_Mesh", (24, 24, 26), 0.6,
+                                     metallic=0.3),
     }
     mats["tv_screen"] = screen_material(
         "TV_Screen", os.path.join(HERE, "textures", "tv_screen.png"), 1.0)
@@ -951,7 +1183,9 @@ def main():
     add_phone(mats)
     add_caregiver(mats)
     add_decor(mats)
-    cam_agent, cam_over, cam_reverse, cam_right = add_lights_and_camera()
+    add_spider_bot(mats)
+    cam_agent, cam_over, cam_reverse, cam_right, cam_bot = \
+        add_lights_and_camera()
     setup_render()
 
     os.makedirs(os.path.dirname(out_blend), exist_ok=True)
@@ -966,7 +1200,8 @@ def main():
         print("exported", out_glb)
     except Exception as exc:            # noqa: BLE001
         print("glb export failed:", exc)
-    render_previews(preview_dir, cam_agent, cam_over, cam_reverse, cam_right)
+    render_previews(preview_dir, cam_agent, cam_over, cam_reverse, cam_right,
+                    cam_bot)
 
 
 if __name__ == "__main__":

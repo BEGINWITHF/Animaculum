@@ -55,6 +55,11 @@ def group(name, parent=None):
     if name in groups:
         return groups[name]
     g = doc.addObject("App::DocumentObjectGroup", name)
+    try:
+        if g.ViewObject is not None:
+            g.ViewObject.Visibility = True
+    except Exception:
+        pass
     groups[name] = g
     if parent is not None:
         groups[parent].addObject(g)
@@ -71,6 +76,7 @@ def add_shape(name, shape, mat, grp):
             obj.ViewObject.ShapeColor = COLORS[mat]
             obj.ViewObject.LineColor = (0.05, 0.05, 0.06)
             obj.ViewObject.DisplayMode = "Flat Lines"
+            obj.ViewObject.Visibility = True
     except Exception:
         pass
     return obj
@@ -307,5 +313,18 @@ def build():
     print("WROTE", FCSTD, STEP)
 
 
+def _ensure_gui_visibility():
+    """GUI save only: make every group/part visible and persist GuiDocument."""
+    if not getattr(App, "GuiUp", False):
+        return
+    doc = App.ActiveDocument
+    for obj in doc.Objects:
+        vo = getattr(obj, "ViewObject", None)
+        if vo is not None:
+            vo.Visibility = True
+    doc.save()
+
+
 if __name__ == "__main__":
     build()
+    _ensure_gui_visibility()

@@ -68,6 +68,12 @@ def test_freecad_model_and_engineering_drawing_exist():
     fcstd = os.path.join(fc_dir, "habitat3d_spider.FCStd")
     step = os.path.join(fc_dir, "habitat3d_spider.step")
     assert os.path.getsize(fcstd) > 50000
+    import zipfile
+    with zipfile.ZipFile(fcstd) as archive:
+        gui = archive.read("GuiDocument.xml").decode("utf-8", "replace")
+    # Headless FreeCAD saves every object with Visibility=False and opens blank
+    # in the GUI; the shipped file must contain GUI view data.
+    assert 'ViewProviderData Count="246"' in gui
     assert os.path.getsize(step) > 200000
     with open(step, "rb") as handle:
         head = handle.read(4000)

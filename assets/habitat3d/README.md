@@ -102,3 +102,18 @@ Draw the engineering sheet again:
 ```sh
 python assets/habitat3d/make_engineering_drawing.py
 ```
+
+
+### Important: visible FCStd requires GUI view data
+
+`freecadcmd` runs headless and does **not** create `GuiDocument.xml`; the
+saved parts then open with `Visibility=False` in the GUI (blank view).  The
+committed `habitat3d_spider.FCStd` was therefore saved via the FreeCAD GUI
+(all 246 view providers visible + fitted axonometric camera).  To rebuild a
+GUI-visible file, run the build under the GUI (not FreeCADCmd):
+
+```sh
+freecad assets/habitat3d/build_freecad_model.py
+```
+
+and press `View > Fit all` if needed.

@@ -61,3 +61,21 @@ def test_room3d_screen_textures_have_referent_dimensions():
         640, 360)
     assert _png_size(os.path.join(ASSETS, "textures",
                                   "phone_screen.png")) == (360, 640)
+
+
+def test_freecad_model_and_engineering_drawing_exist():
+    fc_dir = os.path.join(ASSETS, "freecad")
+    fcstd = os.path.join(fc_dir, "habitat3d_spider.FCStd")
+    step = os.path.join(fc_dir, "habitat3d_spider.step")
+    assert os.path.getsize(fcstd) > 50000
+    assert os.path.getsize(step) > 200000
+    with open(step, "rb") as handle:
+        head = handle.read(4000)
+    assert head.startswith(b"ISO-10303-21;")
+    assert b"MANIFOLD_SOLID_BREP" in head or b"ADVANCED_BREP_SHAPE" in head
+    drawing_png = os.path.join(ASSETS, "drawings", "engineering_drawing.png")
+    drawing_pdf = os.path.join(ASSETS, "drawings", "engineering_drawing.pdf")
+    assert _png_size(drawing_png) == (2400, 1700)
+    assert os.path.getsize(drawing_pdf) > 50000
+    assert os.path.getsize(os.path.join(ASSETS,
+                                         "build_freecad_model.py")) > 1000

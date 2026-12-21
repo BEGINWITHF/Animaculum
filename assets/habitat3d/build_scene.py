@@ -723,14 +723,18 @@ def add_decor(mats):
 
 
 def add_spider_bot(mats):
-    """Eight-legged biomimetic learner body at Habitat's default agent pose.
+    """Engineering-style eight-legged biomimetic learner (rev A concept).
 
-    Local frame: +Y is forward, +X right, origin on the floor under the body.
-    The root sits at Habitat's default agent (3.0, 4.05) and faces -Y (TV).
-    Body: cephalothorax (sensors) + pedicel + segmented abdomen;
-    8 sprawled legs, 4 per side, each with coxa / femur / tibia / tarsus,
-    bronze joints, a small hydraulic-style strut on the femur and a soft
-    rubber tarsus pad.  No humanoid face, arms or lettering.
+    Local frame: +Y forward, +X right, origin on floor. Root sits at Habitat's
+    default agent pose (3.0, 4.05), facing -Y (TV). Chassis: two machined
+    modules on a base plate with visible fasteners, bolted brackets and hex
+    bolts, aluminium plates, anodised hubs, parallel actuators on the femurs,
+    pantograph-like links, passive ankles and TPU foot pads. 8 identical legs
+    (4 pairs, azimuth 38/70/108/142 deg from forward), 2 active DOF per leg
+    (hip yaw + shoulder pitch) plus passive knee/ankle compliance.
+    Dimension basis (mm): body 520 L x 340 W, hip axis z=300, shoulder z=300,
+    knee z=435, ankle z=130, foot pad z=0, leg span ~1230; values also mirrored
+    in make_engineering_drawing.py.
     """
     root = bpy.data.objects.new("Bot_Spider_Root", None)
     bpy.context.collection.objects.link(root)
@@ -745,47 +749,44 @@ def add_spider_bot(mats):
         obj.rotation_euler = rot
         return obj
 
-    def lsphere(name, loc, radius, mat, scale=(1.0, 1.0, 1.0), segments=24,
-                rings=12):
-        obj = sphere(name, (0.0, 0.0, 0.0), radius, mat, scale=scale,
-                     segments=segments, rings=rings)
-        obj.parent = root
-        obj.location = loc
-        return obj
-
     def lcyl(name, loc, radius, depth, mat, rot=(0.0, 0.0, 0.0),
-             vertices=24, bevel=0.0, smooth=True):
+             vertices=24, bevel=0.0):
         obj = cylinder(name, (0.0, 0.0, 0.0), radius, depth, mat,
-                       vertices=vertices, bevel=bevel, smooth=smooth)
+                       vertices=vertices, bevel=bevel, smooth=True)
         obj.parent = root
         obj.location = loc
         obj.rotation_euler = rot
         return obj
 
-    def ltorus(name, loc, major, minor, mat, rot=(0.0, 0.0, 0.0),
-               scale=(1.0, 1.0, 1.0)):
+    def lsphere(name, loc, radius, mat, scale=(1.0, 1.0, 1.0)):
+        obj = sphere(name, (0.0, 0.0, 0.0), radius, mat, scale=scale,
+                     segments=20, rings=10)
+        obj.parent = root
+        obj.location = loc
+        return obj
+
+    def ltorus(name, loc, major, minor, mat, rot=(0.0, 0.0, 0.0)):
         bpy.ops.mesh.primitive_torus_add(
             major_radius=float(major), minor_radius=float(minor),
-            major_segments=32, minor_segments=8, location=(0.0, 0.0, 0.0))
+            major_segments=28, minor_segments=6, location=(0.0, 0.0, 0.0))
         obj = bpy.context.active_object
         obj.name = name
         obj.data.materials.append(mat)
         obj.parent = root
         obj.location = loc
         obj.rotation_euler = rot
-        obj.scale = scale
         for poly in obj.data.polygons:
             poly.use_smooth = True
         return obj
 
-    def lsegment(name, p1, p2, r1, r2, mat, vertices=16):
+    def lrod(name, p1, p2, radius, mat, vertices=16):
         a, b = Vector(p1), Vector(p2)
         d = b - a
         length = d.length
         if length <= 1e-6:
             return None
-        bpy.ops.mesh.primitive_cone_add(
-            vertices=int(vertices), radius1=float(r1), radius2=float(r2),
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=int(vertices), radius=float(radius),
             depth=float(length), location=(0.0, 0.0, 0.0))
         obj = bpy.context.active_object
         obj.name = name
@@ -798,128 +799,208 @@ def add_spider_bot(mats):
             poly.use_smooth = True
         return obj
 
-    # --- cephalothorax (sensor body) ---------------------------------
-    lsphere("Bot_Cephalothorax", (0.0, 0.10, 0.345), 1.0, mats["bot_shell"],
-            scale=(0.175, 0.165, 0.085), segments=32, rings=16)
-    lsphere("Bot_Carapace", (0.0, 0.095, 0.385), 1.0, mats["bot_panel"],
-            scale=(0.152, 0.142, 0.068), segments=32, rings=16)
-    # slightly raised front sensor brow
-    lcube("Bot_SensorBrow", (0.0, 0.205, 0.365), (0.235, 0.070, 0.105),
-          mats["bot_shell"], bevel=0.028)
-    # front stereo cameras: bronze housings, dark glass, amber iris rings
-    for side, sx in (("L", -1.0), ("R", 1.0)):
-        lcyl("Bot_Camera_Housing_" + side, (sx * 0.060, 0.235, 0.372),
-             0.040, 0.042, mats["bot_metal"],
-             rot=(math.radians(90), 0.0, 0.0), vertices=28, bevel=0.006)
-        lcyl("Bot_Camera_Lens_" + side, (sx * 0.060, 0.260, 0.372),
-             0.030, 0.014, mats["bot_lens"],
-             rot=(math.radians(90), 0.0, 0.0), vertices=28)
-        ltorus("Bot_Camera_Iris_" + side, (sx * 0.060, 0.268, 0.372),
-               0.029, 0.005, mats["bot_glow"],
-               rot=(math.radians(90), 0.0, 0.0))
-        # small secondary wide/IR sensors outboard and above
-        lcyl("Bot_AuxSensor_" + side, (sx * 0.125, 0.215, 0.368),
-             0.017, 0.028, mats["bot_joint"],
-             rot=(math.radians(90), 0.0, 0.0), vertices=20)
-        lcyl("Bot_AuxLens_" + side, (sx * 0.125, 0.233, 0.368),
-             0.011, 0.010, mats["bot_lens"],
-             rot=(math.radians(90), 0.0, 0.0), vertices=20)
-        lcyl("Bot_Mic_" + side, (sx * 0.105, 0.245, 0.325),
-             0.008, 0.020, mats["bot_cable"],
-             rot=(math.radians(90), 0.0, 0.0), vertices=16)
-    # underside front speaker / vent: concentric ring detail, no mouth shape
-    lcyl("Bot_Speaker", (0.0, 0.235, 0.303), 0.036, 0.022,
-         mats["bot_speaker"], rot=(math.radians(90), 0.0, 0.0), vertices=28)
-    ltorus("Bot_Speaker_Trim", (0.0, 0.248, 0.303), 0.036, 0.005,
-           mats["bot_metal"], rot=(math.radians(90), 0.0, 0.0))
-    # subtle amber status ring on the top centre of the carapace
-    ltorus("Bot_StatusRing", (0.0, 0.130, 0.450), 0.030, 0.005,
-           mats["bot_glow"], scale=(1.0, 1.0, 1.0))
-    lsphere("Bot_TopDome", (0.0, 0.130, 0.452), 0.018, mats["bot_metal"],
-            scale=(1.0, 1.0, 0.55), segments=20, rings=10)
-    # panel seams on the carapace (dark trim strips)
-    for sx in (-1.0, 1.0):
-        lcube("Bot_Carapace_Seam_%d" % int(sx),
-              (sx * 0.095, 0.095, 0.432), (0.012, 0.18, 0.012),
-              mats["bot_joint"], bevel=0.004)
-    # --- pedicel and abdomen -----------------------------------------
-    lcyl("Bot_Pedicel", (0.0, -0.012, 0.345), 0.060, 0.060,
-         mats["bot_joint"], rot=(math.radians(90), 0.0, 0.0), vertices=24)
-    lsphere("Bot_Abdomen", (0.0, -0.235, 0.352), 1.0, mats["bot_shell"],
-            scale=(0.190, 0.245, 0.105), segments=32, rings=16)
-    lsphere("Bot_AbdomenTop", (0.0, -0.225, 0.405), 1.0, mats["bot_panel"],
-            scale=(0.162, 0.210, 0.070), segments=32, rings=16)
-    lsphere("Bot_AbdomenBelly", (0.0, -0.235, 0.300), 1.0,
-            mats["bot_shell"], scale=(0.158, 0.205, 0.050), segments=28,
-            rings=12)
-    # three bronze segmentation bands wrapping the abdomen
-    for i, (yy, rr) in enumerate(((-0.115, 0.176), (-0.235, 0.197),
-                                   (-0.355, 0.166))):
-        ltorus("Bot_AbdomenBand_%d" % i, (0.0, yy, 0.355), rr, 0.0065,
-               mats["bot_metal"], rot=(math.radians(90), 0.0, 0.0),
-               scale=(1.0, 0.56, 1.0))
-    # small rear vent cap with three tiny dark slots
-    lcyl("Bot_RearCap", (0.0, -0.475, 0.352), 0.055, 0.028,
-         mats["bot_joint"], rot=(math.radians(90), 0.0, 0.0), vertices=24)
-    for k, sx in enumerate((-0.025, 0.0, 0.025)):
-        lcube("Bot_RearSlot_%d" % k, (sx, -0.492, 0.352),
-              (0.010, 0.012, 0.045), mats["bot_cable"], bevel=0.003)
+    def lbeam(name, p1, p2, width, height, mat, bevel=0.004):
+        a, b = Vector(p1), Vector(p2)
+        d = b - a
+        length = d.length
+        if length <= 1e-6:
+            return None
+        obj = cube(name, (0.0, 0.0, 0.0), (float(width), float(height),
+                                           float(length)), mat, bevel=bevel)
+        obj.parent = root
+        obj.location = (a + b) / 2.0
+        obj.rotation_mode = "QUATERNION"
+        obj.rotation_quaternion = d.to_track_quat("Z", "Y")
+        return obj
 
-    # --- eight legs, four pairs, sprawled low ------------------------
-    # azimuth measured from forward (+Y) toward +X (right side)
+    def lpin(name, center, axis, radius, depth, mat, vertices=24):
+        axis = Vector(axis).normalized()
+        c = Vector(center)
+        return lrod(name, c - axis * float(depth) / 2.0,
+                    c + axis * float(depth) / 2.0, radius, mat,
+                    vertices=vertices)
+
+    def bolt(name, loc, size=0.008, depth=0.008, axis="Z", mat=None):
+        mat = mat or mats["eng_steel"]
+        c = Vector(loc)
+        if axis == "Z":
+            return lcyl(name, tuple(c), size, depth, mat, vertices=6)
+        if axis == "Y":
+            return lcyl(name, tuple(c), size, depth, mat,
+                        rot=(math.radians(90), 0.0, 0.0), vertices=6)
+        return lcyl(name, tuple(c), size, depth, mat,
+                    rot=(0.0, math.radians(90), 0.0), vertices=6)
+
+    # --- lower aluminium base plate, standoffs and two body modules ------
+    lcube("Bot_Chassis_Base", (0.0, -0.020, 0.235),
+          (0.340, 0.500, 0.018), mats["eng_alu"], bevel=0.022)
+    for j, x in enumerate((-0.130, 0.130)):
+        for k, y in enumerate((0.080, -0.140)):
+            lcyl("Bot_Standoff_%d_%d" % (j, k), (x, y, 0.266),
+                 0.011, 0.045, mats["eng_steel"], vertices=12)
+    # front sensor module = cephalothorax
+    lcube("Bot_Cephalothorax", (0.0, 0.130, 0.305),
+          (0.280, 0.180, 0.105), mats["eng_armor"], bevel=0.012)
+    lcube("Bot_Front_Cover", (0.0, 0.128, 0.365),
+          (0.252, 0.152, 0.018), mats["eng_alu"], bevel=0.010)
+    for j, x in enumerate((-0.095, 0.095)):
+        for k, y in enumerate((0.072, 0.186)):
+            bolt("Bot_FrontBolt_%d_%d" % (j, k), (x, y, 0.377))
+    # rear battery / compute module = abdomen
+    lcube("Bot_Abdomen", (0.0, -0.170, 0.315),
+          (0.270, 0.260, 0.135), mats["eng_armor"], bevel=0.016)
+    lcube("Bot_Battery_Hatch", (0.0, -0.170, 0.389),
+          (0.225, 0.205, 0.016), mats["eng_alu"], bevel=0.010)
+    for j, x in enumerate((-0.088, 0.088)):
+        for k, y in enumerate((0.088, -0.088)):
+            yy = -0.170 + y
+            bolt("Bot_RearBolt_%d_%d" % (j, k), (x, yy, 0.401), size=0.009)
+    for k in range(4):
+        lcube("Bot_HatchSlot_%d" % k, (-0.015, -0.225 - k * 0.022, 0.398),
+              (0.085, 0.010, 0.004), mats["eng_dark"], bevel=0.002)
+    # high-current connector on rear face (orange accent)
+    lcube("Bot_RearConnector", (0.075, -0.304, 0.322),
+          (0.036, 0.014, 0.020), mats["eng_orange"], bevel=0.004)
+    # central waist spine and yaw bearing between the two modules
+    lcube("Bot_Spine", (0.0, 0.003, 0.310), (0.155, 0.060, 0.090),
+          mats["eng_alu"], bevel=0.010)
+    lcyl("Bot_Waist_Bearing", (0.0, 0.003, 0.285), 0.052, 0.030,
+         mats["eng_steel"], vertices=28, bevel=0.004)
+    bolt("Bot_Waist_Bolt", (0.0, 0.003, 0.371), size=0.012, depth=0.008,
+         mat=mats["eng_brass"])
+    # side chassis rails
+    for side_name, sx in (("L", -1.0), ("R", 1.0)):
+        lcube("Bot_SideRail_" + side_name, (sx * 0.157, -0.025, 0.350),
+              (0.018, 0.390, 0.026), mats["eng_alu"], bevel=0.006)
+        for k, yy in enumerate((0.120, 0.020, -0.080, -0.180)):
+            bolt("Bot_RailBolt_%s_%d" % (side_name, k),
+                 (sx * 0.166, yy, 0.350), size=0.007, depth=0.012,
+                 axis="X")
+
+    # --- front sensor pack: no human-like face, all mechanical ------------
+    lcube("Bot_Sensor_Face", (0.0, 0.226, 0.326),
+          (0.250, 0.022, 0.088), mats["eng_alu"], bevel=0.012)
+    for side_name, sx in (("L", -1.0), ("R", 1.0)):
+        # main stereo camera barrel, focus ring, glass and brass retainer
+        lcyl("Bot_Camera_Housing_" + side_name, (sx * 0.062, 0.248, 0.347),
+             0.038, 0.042, mats["eng_dark"],
+             rot=(math.radians(90), 0.0, 0.0), vertices=28, bevel=0.005)
+        lcyl("Bot_Camera_Barrel_" + side_name, (sx * 0.062, 0.274, 0.347),
+             0.030, 0.014, mats["eng_alu"],
+             rot=(math.radians(90), 0.0, 0.0), vertices=28, bevel=0.003)
+        lcyl("Bot_Camera_Lens_" + side_name, (sx * 0.062, 0.283, 0.347),
+             0.023, 0.008, mats["eng_glass"],
+             rot=(math.radians(90), 0.0, 0.0), vertices=28)
+        ltorus("Bot_Camera_Iris_" + side_name, (sx * 0.062, 0.286, 0.347),
+               0.024, 0.003, mats["eng_brass"],
+               rot=(math.radians(90), 0.0, 0.0))
+        # two auxiliary time-of-flight sensors outboard
+        lcyl("Bot_AuxSensor_" + side_name, (sx * 0.108, 0.242, 0.333),
+             0.016, 0.026, mats["eng_steel"],
+             rot=(math.radians(90), 0.0, 0.0), vertices=20)
+        lcyl("Bot_AuxLens_" + side_name, (sx * 0.108, 0.259, 0.333),
+             0.010, 0.008, mats["eng_glass"],
+             rot=(math.radians(90), 0.0, 0.0), vertices=20)
+        # microphone ports
+        lcyl("Bot_Mic_" + side_name, (sx * 0.088, 0.241, 0.295),
+             0.006, 0.012, mats["eng_dark"],
+             rot=(math.radians(90), 0.0, 0.0), vertices=14)
+        bolt("Bot_FaceBolt_" + side_name, (sx * 0.115, 0.238, 0.362),
+             size=0.006, depth=0.006, axis="Y", mat=mats["eng_brass"])
+    # circular speaker grille: concentric metal rings, no smiling mouth
+    lcyl("Bot_Speaker", (0.0, 0.240, 0.296), 0.040, 0.014,
+         mats["eng_rubber"], rot=(math.radians(90), 0.0, 0.0), vertices=28)
+    for k, rr in enumerate((0.032, 0.022, 0.012)):
+        ltorus("Bot_SpeakerRing_%d" % k, (0.0, 0.249, 0.296), rr, 0.0025,
+               mats["eng_steel"], rot=(math.radians(90), 0.0, 0.0))
+    # small amber status LED bar and green power LED on top front edge
+    lcube("Bot_StatusLED", (0.0, 0.212, 0.370), (0.036, 0.008, 0.006),
+          mats["eng_led"], bevel=0.002)
+    lcyl("Bot_PowerLED", (0.098, 0.212, 0.370), 0.004, 0.005,
+         mats["eng_green"], vertices=12)
+    # two forward-facing indicator microphones / access fasteners
+    bolt("Bot_FrontCenterBolt", (0.0, 0.238, 0.370), size=0.006,
+         depth=0.008, axis="Y")
+
+    # --- eight identical legs, four pairs ---------------------------------
     leg_plan = [
-        ("F", 38.0, -0.030, 0.135, 0.170),   # front pair
-        ("M1", 70.0, -0.020, 0.155, 0.095),  # second pair
-        ("M2", 108.0, -0.020, 0.155, 0.015), # third pair
-        ("R", 142.0, -0.030, 0.130, -0.050), # rear pair
+        ("F", 38.0, 0.170, 0.155),
+        ("M1", 70.0, 0.060, 0.155),
+        ("M2", 108.0, -0.050, 0.155),
+        ("R", 142.0, -0.160, 0.155),
     ]
-    for tag, az_deg, zoff, ax, ay in leg_plan:
+    for tag, az_deg, ay, ax in leg_plan:
         az = math.radians(az_deg)
         for side_name, side in (("L", -1.0), ("R", 1.0)):
             label = "%s_%s" % (tag, side_name)
-            attach = Vector((side * ax, ay, 0.340 + zoff))
-            direction = Vector((side * math.sin(az) * 1.0,
-                                math.cos(az), 0.0))
-            # slight per-leg splay target so the pose does not look stamped
-            reach = 0.470 + (0.010 if tag in ("M1", "M2") else 0.0)
-            p1 = attach + direction * 0.050 + Vector((0, 0, -0.005))
-            p2 = attach + direction * 0.250 + Vector((0, 0, 0.125))
-            p3 = attach + direction * 0.390 + Vector((0, 0, -0.210))
-            p4 = attach + direction * reach + Vector((0, 0, -0.305))
-            p4.z = 0.028
-
-            lsphere("Bot_Hip_" + label, (attach.x, attach.y, attach.z), 0.036,
-                    mats["bot_joint"], segments=20, rings=10)
-            lsegment("Bot_Coxa_" + label, attach, p1, 0.032, 0.029,
-                     mats["bot_joint"])
-            lsegment("Bot_Femur_" + label, p1, p2, 0.031, 0.023,
-                     mats["bot_shell"])
-            # small parallel hydraulic/pneumatic strut along the femur
-            s1 = p1 + Vector((0, 0, 0.030))
-            s2 = p2 + Vector((0, 0, 0.022))
-            lsegment("Bot_Strut_" + label, s1, s2, 0.009, 0.007,
-                     mats["bot_metal"], vertices=10)
-            lsegment("Bot_StrutRod_" + label, s1.lerp(s2, 0.55), s2,
-                     0.005, 0.005, mats["bot_joint"], vertices=8)
-            lsphere("Bot_Trochanter_" + label, tuple(p1), 0.026,
-                    mats["bot_metal"], segments=16, rings=8)
-            lsphere("Bot_Knee_" + label, tuple(p2), 0.034,
-                    mats["bot_metal"], segments=20, rings=10)
-            ltorus("Bot_KneeRing_" + label, tuple(p2), 0.030, 0.006,
-                   mats["bot_joint"],
-                   rot=(math.radians(90), 0.0, 0.0))
-            lsegment("Bot_Tibia_" + label, p2, p3, 0.022, 0.012,
-                     mats["bot_shell"])
-            lsphere("Bot_Ankle_" + label, tuple(p3), 0.019,
-                    mats["bot_metal"], segments=16, rings=8)
-            lsegment("Bot_Tarsus_" + label, p3, p4, 0.012, 0.008,
-                     mats["bot_joint"])
-            # soft compliant rubber foot pad on the floor
-            pad = lsphere("Bot_FootPad_" + label,
-                          (p4.x, p4.y, 0.014), 1.0, mats["bot_pad"],
-                          scale=(0.036, 0.042, 0.015), segments=20, rings=10)
-            pad.rotation_euler = (0.0, 0.0, side * az)
+            direction = Vector((side * math.sin(az), math.cos(az), 0.0))
+            perp = Vector((-direction.y, direction.x, 0.0))
+            # bolted hip bracket under the side rail
+            lcube("Bot_HipBracket_" + label, (side * 0.166, ay, 0.300),
+                  (0.062, 0.074, 0.052), mats["eng_alu"], bevel=0.008)
+            bolt("Bot_BracketBoltA_" + label, (side * 0.190, ay - 0.022, 0.330))
+            bolt("Bot_BracketBoltB_" + label, (side * 0.190, ay + 0.022, 0.330))
+            p0 = Vector((side * 0.178, ay, 0.300))
+            p1 = p0 + direction * 0.060
+            p2 = p1 + direction * 0.175 + Vector((0.0, 0.0, 0.135))
+            p3 = p2 + direction * 0.135 + Vector((0.0, 0.0, -0.305))
+            p4 = p3 + direction * 0.095 + Vector((0.0, 0.0, -0.110))
+            p4.z = 0.020
+            # hip yaw joint (vertical axis)
+            lcyl("Bot_Hip_" + label, tuple(p0), 0.040, 0.070,
+                 mats["eng_steel"], vertices=24, bevel=0.005)
+            lcyl("Bot_HipCap_" + label, (p0.x, p0.y, 0.342), 0.026, 0.014,
+                 mats["eng_brass"], vertices=20)
+            # coxa link + shoulder pitch pin
+            lbeam("Bot_Coxa_" + label,
+                  Vector((p0.x, p0.y, 0.302)), Vector((p1.x, p1.y, 0.302)),
+                  0.048, 0.036, mats["eng_alu"], bevel=0.006)
+            lpin("Bot_Shoulder_" + label, tuple(p1), tuple(perp), 0.034,
+                 0.086, mats["eng_steel"])
+            lrod("Bot_ShoulderCap_" + label,
+                 p1 + perp * 0.043, p1 + perp * 0.058, 0.020,
+                 mats["eng_brass"], vertices=20)
+            # femur box beam with a parallel linear actuator above it
+            lbeam("Bot_Femur_" + label, tuple(p1), tuple(p2),
+                  0.036, 0.046, mats["eng_armor"], bevel=0.005)
+            lbeam("Bot_FemurWeb_" + label,
+                  p1.lerp(p2, 0.24), p1.lerp(p2, 0.74),
+                  0.038, 0.022, mats["eng_dark"], bevel=0.002)
+            s1 = p1 + Vector((0.0, 0.0, 0.058))
+            s2 = p1.lerp(p2, 0.83) + Vector((0.0, 0.0, 0.046))
+            sm = s1.lerp(s2, 0.55)
+            lrod("Bot_ActuatorBarrel_" + label, s1, sm, 0.016,
+                 mats["eng_dark"], vertices=18)
+            lrod("Bot_ActuatorRod_" + label, sm, s2, 0.0075,
+                 mats["eng_steel"], vertices=14)
+            lcyl("Bot_ActuatorCap_" + label, (s1.x, s1.y, s1.z), 0.020,
+                 0.012, mats["eng_brass"], vertices=18)
+            lcyl("Bot_ActuatorEnd_" + label, (s2.x, s2.y, s2.z), 0.014,
+                 0.012, mats["eng_steel"], vertices=16)
+            # knee pin with outer brass cap, tibia box beam
+            lpin("Bot_Knee_" + label, tuple(p2), tuple(perp), 0.032,
+                 0.090, mats["eng_steel"])
+            lrod("Bot_KneeCap_" + label,
+                 p2 + perp * 0.045, p2 + perp * 0.062, 0.022,
+                 mats["eng_brass"], vertices=20)
+            lbeam("Bot_Tibia_" + label, tuple(p2), tuple(p3),
+                  0.026, 0.032, mats["eng_alu"], bevel=0.004)
+            # tibia secondary link / passive flexion strut
+            t1 = p2.lerp(p3, 0.12) + Vector((0.0, 0.0, -0.032))
+            t2 = p2.lerp(p3, 0.62) + Vector((0.0, 0.0, -0.032))
+            lrod("Bot_TibiaLink_" + label, t1, t2, 0.007,
+                 mats["eng_brass"], vertices=12)
+            # ankle pin, tarsus link and TPU foot pad
+            lpin("Bot_Ankle_" + label, tuple(p3), tuple(perp), 0.024,
+                 0.064, mats["eng_brass"])
+            lbeam("Bot_Tarsus_" + label, tuple(p3), tuple(p4),
+                  0.018, 0.024, mats["eng_dark"], bevel=0.003)
+            lcyl("Bot_FootPad_" + label, (p4.x, p4.y, 0.012), 0.032, 0.016,
+                 mats["eng_rubber"], vertices=28, bevel=0.004)
+            bolt("Bot_FootBolt_" + label, (p4.x, p4.y, 0.021),
+                 size=0.007, depth=0.006, mat=mats["eng_brass"])
     return root
+
 
 def add_lights_and_camera():
     scene = bpy.context.scene
@@ -1170,6 +1251,27 @@ def main():
         "bot_cable": make_material("Bot_Black_Rubber", (20, 20, 22), 0.85),
         "bot_speaker": make_material("Bot_Speaker_Mesh", (24, 24, 26), 0.6,
                                      metallic=0.3),
+        # engineering revision materials
+        "eng_armor": make_material("Eng_Armor", (40, 43, 47), 0.48,
+                                   metallic=0.5),
+        "eng_alu": make_material("Eng_Aluminium", (112, 117, 122), 0.32,
+                                 metallic=0.78),
+        "eng_dark": make_material("Eng_Dark_Anodized", (27, 29, 32), 0.35,
+                                  metallic=0.65),
+        "eng_steel": make_material("Eng_Steel", (158, 163, 168), 0.22,
+                                   metallic=0.9),
+        "eng_brass": make_material("Eng_Brass", (166, 124, 70), 0.3,
+                                   metallic=0.85),
+        "eng_rubber": make_material("Eng_TPU_Rubber", (28, 28, 30), 0.88),
+        "eng_glass": make_material("Eng_Lens_Glass", (9, 21, 34), 0.07,
+                                   metallic=0.55),
+        "eng_orange": make_material("Eng_HV_Orange", (220, 112, 44), 0.45),
+        "eng_led": make_material("Eng_Status_Amber", (255, 178, 82), 0.35,
+                                 emission_rgb=(255, 178, 82),
+                                 emission_strength=1.8),
+        "eng_green": make_material("Eng_Status_Green", (80, 210, 120), 0.35,
+                                   emission_rgb=(80, 210, 120),
+                                   emission_strength=1.5),
     }
     mats["tv_screen"] = screen_material(
         "TV_Screen", os.path.join(HERE, "textures", "tv_screen.png"), 1.0)

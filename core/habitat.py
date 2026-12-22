@@ -25,11 +25,11 @@ What is deliberately absent
 - no direct video file or subtitle feed into `Words`;
 - no haptic or collision signal.
 
-The television program is a generated stand-in for a video (a red ball on a
-warm background, with a repeated CV word).  A real player can replace
-``_tv_image``/``_tv_loop`` later; the bot still only sees pixels and hears
-PCM.  The phone is the same: a screen texture and a small ambient loop, with
-a seam for a real camera feed.
+Each screen cycles through a few generated scenes, each with its own pixels
+and its own repeated CV word (the words are the teacher's side only).  The
+tv currently shows a ball, a checkered cup or a split field; the phone shows
+the outdoors or bands.  A real player can still replace the generated image
+through `feed_tv`/`feed_phone`; the bot only ever sees pixels and hears PCM.
 """
 
 import math
@@ -44,6 +44,29 @@ from core.policy import ActionChooser, FixationalEyeMovements
 SAMPLE_RATE = 16000
 TV_WORD = (700.0, 1200.0)          # the red ball on the television
 PHONE_WORD = (300.0, 2200.0)       # the outdoor scene on the phone
+
+# Each screen shows more than one scene over time.  A scene is pixels and
+# air - the words here are the teacher's side only and are never passed to
+# the learner or written into memory (DATA-7).  Formants are spread across
+# the vowel space so the ear can build distinct syllable templates for them.
+TV_PROGRAMS = (
+    {"word": "ball", "f1": 700.0, "f2": 1200.0},
+    {"word": "cup", "f1": 320.0, "f2": 700.0},
+    {"word": "wave", "f1": 1100.0, "f2": 2500.0},
+)
+PHONE_PROGRAMS = (
+    {"word": "outside", "f1": 300.0, "f2": 2200.0},
+    {"word": "wave", "f1": 1100.0, "f2": 2500.0},
+)
+WORD_FORMANTS = {
+    program["word"]: (program["f1"], program["f2"])
+    for program in TV_PROGRAMS + PHONE_PROGRAMS
+}
+# # ASSUMPTION (engineering): three simulated minutes on each screen scene.
+# Simulated time runs slower than wall time in the rooms, so a scene stays
+# long enough for the teacher to present it many times and short enough that
+# the cycle recurs within one session.
+PROGRAM_PERIOD_S = 180.0
 
 
 def _wrap(angle):
@@ -178,17 +201,28 @@ class Habitat:
         self._press_flash = 0.0
         self._reach_flash = 0.0
         self._events = []                 # (at_s, float samples) transients
-        self._tv_loop = _loop(3.0, [
-            (0.35, _vowel(*TV_WORD, 260)),
-            (1.65, _vowel(*TV_WORD, 260)),
-        ])
-        self._care_tv_loop = _loop(4.0, [
-            (0.95, _vowel(*TV_WORD, 260)),
-        ])
-        self._care_phone_loop = _loop(4.0, [
-            (2.85, _vowel(*PHONE_WORD, 220)),
-        ])
-        self._phone_loop = self._make_phone_loop()
+        self._tv_loops = [
+            _loop(3.0, [
+                (0.35, _vowel(program["f1"], program["f2"], 260)),
+                (1.65, _vowel(program["f1"], program["f2"], 260)),
+            ])
+            for program in TV_PROGRAMS
+        ]
+        self._care_tv_loops = [
+            _loop(4.0, [
+                (0.95, _vowel(program["f1"], program["f2"], 260)),
+            ])
+            for program in TV_PROGRAMS
+        ]
+        self._care_phone_loops = [
+            _loop(4.0, [
+                (2.85, _vowel(program["f1"], program["f2"], 220)),
+            ])
+            for program in PHONE_PROGRAMS
+        ]
+        self._phone_loops = [
+            self._make_phone_loop(program) for program in PHONE_PROGRAMS
+        ]
         self._noise = np.random.RandomState(424242)
         # A real player (local file or a network video) can push pixels and
         # PCM here.  The bot still only sees a screen and hears a room; no
@@ -239,6 +273,23 @@ class Habitat:
                                           0.35), self.DEPTH - 0.35)
         except (TypeError, ValueError):
             pass
+
+    # -- what each screen is showing right now --------------------------
+    # Program selection is part of the world clock and is rebuilt from
+    # `time`; no scene name is persisted in the world state or given to the
+    # learner.  The teacher sees the current word in its own observation.
+
+    def tv_program_index(self):
+        return int(self.time // PROGRAM_PERIOD_S) % len(TV_PROGRAMS)
+
+    def phone_program_index(self):
+        return int(self.time // PROGRAM_PERIOD_S) % len(PHONE_PROGRAMS)
+
+    def tv_program(self):
+        return TV_PROGRAMS[self.tv_program_index()]
+
+    def phone_program(self):
+        return PHONE_PROGRAMS[self.phone_program_index()]
 
     # -- actions ---------------------------------------------------------
 
@@ -337,9 +388,11 @@ class Habitat:
         This dict is for the teacher only.  It is never passed to
         `SensorySystem` or `Words`; the learner sees a frame and hears PCM.
         """
+        tv_word = self.tv_program()["word"]
+        phone_word = self.phone_program()["word"]
         candidates = (
-            ("tv", 3.0, 0.10, self.tv_on, "ball"),
-            ("phone", 5.12, 1.95, self.phone_on, "outside"),
+            ("tv", 3.0, 0.10, self.tv_on, tv_word),
+            ("phone", 5.12, 1.95, self.phone_on, phone_word),
             ("caregiver", self.caregiver["x"], self.caregiver["y"],
              True, None),
         )
@@ -369,8 +422,8 @@ class Habitat:
                     "vocalizing": (
                         self.time - self._bot_voice_at) < float(
                             P.TEACHER_VOCAL_RECENT_S)},
-            "tv": {"on": bool(self.tv_on), "word": "ball"},
-            "phone": {"on": bool(self.phone_on), "word": "outside"},
+            "tv": {"on": bool(self.tv_on), "word": tv_word},
+            "phone": {"on": bool(self.phone_on), "word": phone_word},
             "teacher": {"x": round(self.caregiver["x"], 2),
                         "y": round(self.caregiver["y"], 2)},
             # The teacher's structured view names the shared target when
@@ -379,9 +432,17 @@ class Habitat:
             "joint_attention": joint,
         }
 
-    @staticmethod
-    def _teacher_word(target):
-        return "outside" if target == "phone" else "ball"
+    def _teacher_word(self, target):
+        if target == "phone":
+            return self.phone_program()["word"]
+        return self.tv_program()["word"]
+
+    def _formants_for_word(self, word, target):
+        if word in WORD_FORMANTS:
+            return WORD_FORMANTS[word]
+        program = (self.phone_program() if target == "phone"
+                   else self.tv_program())
+        return (program["f1"], program["f2"])
 
     def teacher_action(self, action, voice=None):
         """
@@ -406,8 +467,7 @@ class Habitat:
                 except Exception:          # noqa: BLE001 - a voice must not stop the room
                     samples = None
             if samples is None:
-                word = self._teacher_word(target)
-                f1, f2 = (PHONE_WORD if word == "outside" else TV_WORD)
+                f1, f2 = self._formants_for_word(text, target)
                 samples = _vowel(f1, f2, 300)
             samples = np.asarray(samples, dtype=np.float32).reshape(-1)
             if samples.size:
@@ -583,17 +643,34 @@ class Habitat:
         if not self.tv_on:
             image[:] = (10, 10, 14)
             return image
-        # A warm room, a table, and one red ball: the referent the word
-        # arrives with.  No text and no letters.
-        image[:] = (170, 152, 120)
-        cv2 = __import__("cv2")
-        cv2.rectangle(image, (0, height - 24), (width, height), (82, 61, 44),
-                      -1)
+        import cv2
+        program = self.tv_program_index()
         phase = self.time * 1.6
-        cx = int(width / 2 + math.sin(phase) * width * 0.22)
-        cy = int(height - 24 - 18 + math.cos(phase * 0.8) * 4)
-        cv2.circle(image, (cx, cy), 17, (215, 52, 38), -1)
-        cv2.circle(image, (cx - 5, cy - 5), 4, (255, 130, 120), -1)
+        if program == 0:
+            # A warm room, a table, and one red ball: the ball scene.
+            image[:] = (170, 152, 120)
+            cv2.rectangle(image, (0, height - 24), (width, height),
+                          (82, 61, 44), -1)
+            cx = int(width / 2 + math.sin(phase) * width * 0.22)
+            cy = int(height - 24 - 18 + math.cos(phase * 0.8) * 4)
+            cv2.circle(image, (cx, cy), 17, (215, 52, 38), -1)
+            cv2.circle(image, (cx - 5, cy - 5), 4, (255, 130, 120), -1)
+        elif program == 1:
+            # A magenta-and-white checker with a yellow cup: different hue,
+            # brightness and texture from the ball scene.
+            image[:] = (255, 255, 255)
+            for yy in range(0, height, 10):
+                for xx in range(0, width, 10):
+                    if ((xx // 10) + (yy // 10)) % 2 == 0:
+                        image[yy:yy + 10, xx:xx + 10] = (255, 0, 255)
+            cv2.rectangle(image, (65, 25), (97, 65), (30, 220, 240), -1)
+            cv2.ellipse(image, (99, 45), (9, 13), 0, 0, 360,
+                        (30, 220, 240), 4)
+            cv2.rectangle(image, (62, 22), (100, 28), (20, 150, 200), -1)
+        else:
+            # A yellow top half over a black bottom half: a third scene,
+            # visually far from both the ball and the cup.
+            image[:height // 2] = (0, 255, 255)
         cv2.rectangle(image, (0, 0), (width - 1, height - 1), (18, 18, 20), 5)
         return image
 
@@ -607,11 +684,20 @@ class Habitat:
         if not self.phone_on:
             image[:] = (12, 12, 16)
             return image
-        image[:height // 2] = (155, 190, 225)      # sky
-        image[height // 2:] = (72, 120, 62)        # ground
-        cv2 = __import__("cv2")
-        cv2.rectangle(image, (16, 72), (26, 120), (86, 62, 38), -1)
-        cv2.circle(image, (21, 62), 20, (54, 112, 54), -1)
+        import cv2
+        program = self.phone_program_index()
+        if program == 0:
+            image[:height // 2] = (155, 190, 225)      # sky
+            image[height // 2:] = (72, 120, 62)        # ground
+            cv2.rectangle(image, (16, 72), (26, 120), (86, 62, 38), -1)
+            cv2.circle(image, (21, 62), 20, (54, 112, 54), -1)
+        else:
+            # Blue and yellow horizontal bands: a second scene with a
+            # different hue pattern and texture from the outdoor scene.
+            image[:] = (255, 0, 0)
+            for yy in range(0, height, 10):
+                if (yy // 10) % 2 == 0:
+                    image[yy:yy + 10, :] = (0, 255, 255)
         return image
 
     def _caregiver_image(self, gaze=None):
@@ -747,14 +833,14 @@ class Habitat:
 
     # -- the ear ---------------------------------------------------------
 
-    def _make_phone_loop(self):
-        """Outdoor ambience plus the word for the view on the phone."""
+    def _make_phone_loop(self, program):
+        """Outdoor ambience plus the word for the scene on the phone."""
         return _loop(5.0, [
             (0.45, _tone(2100, 70) * 0.45),
             (0.62, _tone(2500, 55) * 0.35),
-            (2.00, _vowel(*PHONE_WORD, 180)),
+            (2.00, _vowel(program["f1"], program["f2"], 180)),
             (3.10, _tone(1900, 80) * 0.40),
-            (4.40, _vowel(*PHONE_WORD, 180)),
+            (4.40, _vowel(program["f1"], program["f2"], 180)),
         ])
 
     def _gain(self, x, y):
@@ -786,15 +872,17 @@ class Habitat:
         # A real room is never digitally silent.
         out += self._noise.normal(0.0, 0.006, count).astype(np.float32)
 
+        tv_program = self.tv_program_index()
+        phone_program = self.phone_program_index()
         if self.tv_on:
             if self._tv_feed_audio is not None and len(self._tv_feed_audio):
                 self._add_loop(out, self._tv_feed_audio,
                                0.95 * self._gain(3.0, 0.1), start)
             else:
-                self._add_loop(out, self._tv_loop, 1.55 * self._gain(3.0, 0.1),
-                               start)
+                self._add_loop(out, self._tv_loops[tv_program],
+                               1.55 * self._gain(3.0, 0.1), start)
             if self.caregiver_auto:
-                self._add_loop(out, self._care_tv_loop,
+                self._add_loop(out, self._care_tv_loops[tv_program],
                                1.55 * self._gain(self.caregiver["x"],
                                                  self.caregiver["y"]), start)
         if self.phone_on:
@@ -802,10 +890,10 @@ class Habitat:
                 self._add_loop(out, self._phone_feed_audio,
                                0.80 * self._gain(5.12, 1.95), start)
             else:
-                self._add_loop(out, self._phone_loop,
+                self._add_loop(out, self._phone_loops[phone_program],
                                1.10 * self._gain(5.12, 1.95), start)
             if self.caregiver_auto:
-                self._add_loop(out, self._care_phone_loop,
+                self._add_loop(out, self._care_phone_loops[phone_program],
                                1.55 * self._gain(self.caregiver["x"],
                                                  self.caregiver["y"]), start)
 

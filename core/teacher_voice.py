@@ -3,7 +3,7 @@ The teacher's mouth.
 
 Two implementations:
 
-* `CvVoice` - the room's own two CV words.  No dependency, always available.
+* `CvVoice` - the room's own word voices.  No dependency, always available.
 * `SapiVoice` - Windows' built-in speech synthesizer, so a language-model
   teacher can say short natural phrases.  It is used only by the teacher;
   the learner's own mouth remains the formant synthesizer.
@@ -21,12 +21,9 @@ import wave
 
 import numpy as np
 
-from core.habitat import _vowel
+from core.habitat import WORD_FORMANTS, _vowel
 
-WORDS = {
-    "ball": (700.0, 1200.0),
-    "outside": (300.0, 2200.0),
-}
+WORDS = dict(WORD_FORMANTS)
 FALLBACK = (550.0, 1500.0)
 SAMPLE_RATE = 16000
 

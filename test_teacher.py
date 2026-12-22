@@ -535,3 +535,56 @@ def test_a_recent_vocalisation_is_still_visible_on_the_next_teacher_turn():
     assert habitat.teacher_observation()["bot"]["vocalizing"] is True
     habitat.time += P.TEACHER_VOCAL_RECENT_S
     assert habitat.teacher_observation()["bot"]["vocalizing"] is False
+
+
+def test_the_teacher_sees_and_speaks_the_current_screen_scene():
+    from core.habitat import PROGRAM_PERIOD_S
+
+    habitat = Habitat()
+    habitat.tv_on = True
+    habitat.agent.update({"x": 3.0, "y": 2.0, "heading": -1.5708})
+    habitat.time = PROGRAM_PERIOD_S + 10.0
+    observation = habitat.teacher_observation()
+    assert observation["tv"]["word"] == "cup"
+    assert observation["phone"]["word"] == "wave"
+
+    habitat.teacher_action({"action": "say", "target": "tv"}, CvVoice())
+    assert habitat.teacher["last_said"] == "cup"
+
+
+def test_the_teacher_guard_refuses_a_word_from_a_previous_scene():
+    from core.teacher import enforce_teaching_action
+
+    observation = {
+        "bot": {"looking_at": "tv", "vocalizing": False},
+        "tv": {"on": True, "word": "cup"},
+        "phone": {"on": False, "word": "wave"},
+    }
+    bad, reason = enforce_teaching_action(
+        {"action": "say", "target": "tv", "text": "ball"}, observation)
+    assert bad["text"] == "ball"
+    assert reason is not None and "word" in reason
+    good, reason = enforce_teaching_action(
+        {"action": "say", "target": "tv", "text": "cup"}, observation)
+    assert reason is None and good["text"] == "cup"
+
+
+def test_the_prompt_uses_the_words_of_the_current_scenes():
+    from core.teacher import _prompt
+
+    prompt = _prompt({
+        "bot": {"looking_at": "tv"},
+        "tv": {"on": True, "word": "cup"},
+        "phone": {"on": True, "word": "wave"},
+    })
+    assert "'cup'" in prompt
+    assert "'wave'" in prompt
+    assert "'ball'" not in prompt
+
+
+def test_the_cv_voice_speaks_every_room_word_distinctly():
+    voice = CvVoice()
+    samples = {word: voice.speak(word)
+               for word in ("ball", "outside", "cup", "wave")}
+    assert all(value.size > 0 for value in samples.values())
+    assert len({value.tobytes() for value in samples.values()}) == 4

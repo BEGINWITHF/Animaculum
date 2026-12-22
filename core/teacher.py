@@ -91,16 +91,25 @@ class ScriptedTeacher:
 
 
 def _prompt(observation):
+    observation = observation or {}
+    tv_word = ((observation.get("tv") or {}).get("word") or "ball")
+    phone_word = ((observation.get("phone") or {}).get("word") or "outside")
     return (
         "You are the caregiver in a small room with a learner. "
-        "The room has a television (word 'ball') and a phone (word 'outside'); "
-        "each can be on or off. Teach like a person, not a label printer.\n"
+        "The room has a television and a phone; each can be on or off, and "
+        "each screen shows one scene at a time. "
+        "The television currently shows the scene for the word '%s'; "
+        "the phone currently shows the scene for the word '%s'. "
+        "Teach like a person, not a label printer. "
+        "Use the current word of the screen for the scene it is showing now: "
+        "words change when a screen changes scene.\n"
         "Rules, in priority order:\n"
         "1. If bot.vocalizing is true and bot.looking_at is tv or phone, "
-        "output repeat with target bot.looking_at and that target's word.\n"
+        "output repeat with target bot.looking_at and that screen's current "
+        "word.\n"
         "2. Otherwise, if bot.looking_at is tv or phone AND that screen's "
         ".on is true, you MUST output say with target bot.looking_at and "
-        "that target's word.\n"
+        "that screen's current word.\n"
         "3. Otherwise output wait.\n"
         "One short word per turn; do not flood it with words. "
         "`joint_attention` names the target both of you are looking at, "
@@ -109,9 +118,11 @@ def _prompt(observation):
         '{"action":"wait"}\n'
         '{"action":"look","target":"bot|tv|phone"}\n'
         '{"action":"point","target":"tv|phone"}\n'
-        '{"action":"say","target":"tv|phone","text":"ball"}\n'
-        '{"action":"repeat","target":"tv|phone","text":"ball"}\n'
-        "Observation:\n" + json.dumps(observation, ensure_ascii=False)
+        '{"action":"say","target":"tv","text":"%s"}\n'
+        '{"action":"say","target":"phone","text":"%s"}\n'
+        '{"action":"repeat","target":"tv|phone","text":"current word"}\n'
+        % (tv_word, phone_word, tv_word, phone_word)
+        + "Observation:\n" + json.dumps(observation, ensure_ascii=False)
     )
 
 
@@ -200,6 +211,11 @@ def enforce_teaching_action(action, observation):
                 from core import parameters as P
                 if len(str(text)) > int(P.TEACHER_MAX_NO_SPACE_CHARS):
                     return action, "unsegmented text is longer than one word"
+            expected = (screens.get(target) or {}).get("word")
+            if isinstance(expected, str) and expected:
+                actual = str(action.get("text") or text).strip().lower()
+                if actual != expected.strip().lower():
+                    return action, "word does not match the current screen scene"
     elif name == "point":
         if target not in ("tv", "phone") or not (
                 (screens.get(target) or {}).get("on")):

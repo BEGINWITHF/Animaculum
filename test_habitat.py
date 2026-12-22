@@ -352,3 +352,75 @@ def test_habitat_move_into_a_wall_fails_strict_success():
     eye.act({})
     assert eye.move_attempts == 2
     assert eye.move_successes == 1
+
+
+def test_each_screen_cycles_its_scenes_and_words():
+    from core.habitat import PROGRAM_PERIOD_S
+
+    habitat = Habitat()
+    habitat.tv_on = True
+    habitat.phone_on = True
+    habitat.time = 10.0
+    first_view = habitat.render().copy()
+    first_audio = habitat.audio(0.5).copy()
+    first = habitat.teacher_observation()
+    assert first["tv"]["word"] == "ball"
+    assert first["phone"]["word"] == "outside"
+
+    habitat.time = PROGRAM_PERIOD_S + 10.0
+    second = habitat.teacher_observation()
+    assert second["tv"]["word"] == "cup"
+    assert second["phone"]["word"] == "wave"
+    assert not np.array_equal(first_view, habitat.render())
+    assert not np.array_equal(first_audio, habitat.audio(0.5))
+
+    habitat.time = 2 * PROGRAM_PERIOD_S + 10.0
+    third = habitat.teacher_observation()
+    assert third["tv"]["word"] == "wave"
+    assert third["phone"]["word"] == "outside"
+
+    habitat.time = 3 * PROGRAM_PERIOD_S + 10.0
+    again = habitat.teacher_observation()
+    assert again["tv"]["word"] == "ball"
+    assert again["phone"]["word"] == "wave"
+
+
+def test_scene_program_words_never_enter_world_state():
+    """DATA-7: the teacher's words stay outside the bot's world/brain data."""
+    import json
+
+    from core.habitat import PROGRAM_PERIOD_S
+
+    habitat = Habitat()
+    habitat.tv_on = True
+    habitat.phone_on = True
+    habitat.time = PROGRAM_PERIOD_S + 10.0
+    state = json.dumps(habitat.state())
+    for word in ("ball", "cup", "outside", "wave"):
+        assert word not in state
+
+
+def test_each_scene_program_lands_in_a_distinct_visual_category(tmp_path):
+    from core.habitat import PROGRAM_PERIOD_S
+    from core.seeing import SeeingSystem
+
+    for kind in ("tv", "phone"):
+        seeing = SeeingSystem(str(tmp_path / kind))
+        habitat = Habitat()
+        if kind == "tv":
+            habitat.tv_on = True
+        else:
+            habitat.phone_on = True
+            habitat.agent.update({"x": 4.3, "y": 2.9, "heading": -0.86})
+        keys = []
+        sequence = (0, 1, 2, 0, 1, 2) if kind == "tv" else (0, 1, 0, 1)
+        for index in sequence:
+            habitat.time = index * PROGRAM_PERIOD_S + 10.0
+            seeing.see_frame(habitat.render(), source="world")
+            keys.append(seeing.last_attended)
+        for index in sequence:
+            first = sequence.index(index)
+            again = len(sequence) - 1 - sequence[::-1].index(index)
+            assert keys[first] == keys[again]
+        assert len(set(keys[:3] if kind == "tv" else keys[:2])) == (
+            3 if kind == "tv" else 2)

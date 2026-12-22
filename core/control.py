@@ -71,6 +71,7 @@ AUDIO_PATH = "/api/audio"
 WORLD_PATH = "/api/world.jpg"
 PARAMS_PATH = "/api/params"
 VOICE_PATH = "/api/voice"
+VOICE_LAB_PATH = "/api/voice-lab"
 
 # The panel's microphone is sent as one request.  One second of s16 mono at
 # 48 kHz is 96,000 bytes, and the panel flushes every half second (~48 KB),
@@ -497,6 +498,30 @@ body.awake .ico-trace {
     <div class="muted" id="queueLine" style="margin-top:6px">—</div>
   </div>
 
+  <div class="card span12" id="voiceLabCard" style="display:none">
+    <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h3l2-5 3 10 2-5h6"/><path d="M4 20h16"/></svg><span data-i18n="voicelab">voice lab</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.voicelab">i</button></h2>
+    <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-start">
+      <span data-i18n="voicelab.preset">preset</span>
+      <select id="vlPreset"></select>
+      <span data-i18n="voicelab.vowel">vowel</span>
+      <select id="vlVowel"></select>
+      <button id="vlPlay" type="button" onclick="vlPlay()" data-i18n="voicelab.play">Play</button>
+      <button id="vlAnalyzeBtn" type="button" onclick="vlAnalyze()" data-i18n="voicelab.analyze">Analyze</button>
+      <button id="vlSaveBtn" type="button" onclick="vlSave()" data-i18n="voicelab.save">Save</button>
+    </div>
+    <div class="knobs" id="vlSliders"></div>
+    <div class="row"><span data-i18n="voicelab.self">self-hearing</span><span id="vlSummary">—</span></div>
+    <table id="vlReport" style="margin-top:6px">
+      <tr><th data-i18n="voicelab.vowel">vowel</th><th data-i18n="voicelab.target">target</th>
+          <th data-i18n="voicelab.heard">heard</th><th data-i18n="voicelab.error">error</th>
+          <th data-i18n="voicelab.ok">ok</th></tr>
+    </table>
+    <div class="muted" id="vlNote" style="margin-top:6px">—</div>
+    <div class="muted" style="margin-top:6px" data-i18n="voicelab.hint">
+      Edit the source-filter voice, listen to a vowel, check its self-hearing error, and save the preset.
+    </div>
+  </div>
+
   <div class="card span6">
     <h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg><span data-i18n="memory">memory</span><button class="info cardinfo" type="button" aria-label="?" data-i18n-tip="tip.card.memory">i</button></h2>
     <table>
@@ -886,6 +911,14 @@ const I18N = {
     "voice.loop.off": "语音闭环已停止",
     "voice.loop.fallback": "麦克风不可用；先点“开始聆听”，再开语音闭环",
     "voice.loop.fail": "语音闭环失败：",
+    "tip.card.voicelab": "Voice Lab：调音色的 F0/声门/气声/共振峰参数，试听元音，检查 bot 自己的耳朵能否听回目标 F1/F2，可保存预设。",
+    "voicelab": "音色设计", "voicelab.preset": "预设", "voicelab.vowel": "元音",
+    "voicelab.play": "试听", "voicelab.analyze": "自听检测", "voicelab.save": "保存预设",
+    "voicelab.self": "自听误差", "voicelab.target": "目标", "voicelab.heard": "听到",
+    "voicelab.error": "误差", "voicelab.ok": "通过",
+    "voicelab.hint": "调声源-滤波器音色；试听元音、检查自听误差、保存预设。",
+    "voicelab.playing": "试听中…", "voicelab.analyzing": "检测中…",
+    "voicelab.saved": "预设已保存：", "voicelab.failed": "音色设计失败：",
     "actions": "操作", "btn.wake": "唤醒", "btn.restart": "重启", "btn.stop": "停止",
     "raw": "原始状态", "token.ph": "控制令牌",
     "token.save": "记住",
@@ -1026,6 +1059,14 @@ const I18N = {
     "voice.loop.off": "voice loop stopped",
     "voice.loop.fallback": "microphone unavailable; start listening, then start the voice loop",
     "voice.loop.fail": "voice loop failed: ",
+    "tip.card.voicelab": "Voice Lab: edit F0/glottal/breath/formant parameters, preview a vowel, check whether the bot's own ear hears the target F1/F2 back, and save the preset.",
+    "voicelab": "voice lab", "voicelab.preset": "preset", "voicelab.vowel": "vowel",
+    "voicelab.play": "Play", "voicelab.analyze": "Analyze", "voicelab.save": "Save preset",
+    "voicelab.self": "self-hearing error", "voicelab.target": "target",
+    "voicelab.heard": "heard", "voicelab.error": "error", "voicelab.ok": "ok",
+    "voicelab.hint": "Tune the source-filter voice, preview a vowel, check the self-hearing error and save the preset.",
+    "voicelab.playing": "playing...", "voicelab.analyzing": "analyzing...",
+    "voicelab.saved": "preset saved: ", "voicelab.failed": "Voice Lab failed: ",
     "actions": "actions", "btn.wake": "Wake", "btn.restart": "Restart", "btn.stop": "Stop",
     "raw": "raw status", "token.ph": "control token",
     "token.save": "Remember",
@@ -1580,6 +1621,7 @@ async function refreshWorld() {
 
 async function tick() {
   if (!token()) { note(t("needtoken")); return; }
+  if (!voiceLab.loaded) vlLoad();
   try {
     const r = await fetch("/api/status", { headers: { Authorization: "Bearer " + token() } });
     if (r.status === 401) { note(t("refused")); return; }
@@ -2090,6 +2132,228 @@ async function toggleVoiceLoop() {
   pollVoice();
 }
 
+// -- Voice Lab ---------------------------------------------------------
+// Parameters are sent to the local host; the host renders the authoritative
+// WAV with core/voice_identity.py.  Nothing here touches the bot's memory
+// or senses: it is an operator output-design tool.
+const voiceLab = { loaded: false, busy: false, schema: null, sliders: {} };
+const VL_SIMPLE = ["f0", "oq", "sq", "jitter", "shimmer", "breath",
+                   "bw1", "bw2"];
+const VL_UPPER = ["upper_f3", "upper_f4", "upper_f5"];
+const VL_UPBW = ["upper_bw3", "upper_bw4", "upper_bw5"];
+const VL_LABELS = {
+  f0: "F0 Hz", oq: "OQ", sq: "SQ", jitter: "jitter", shimmer: "shimmer",
+  breath: "breath", bw1: "BW F1", bw2: "BW F2",
+  upper_f3: "F3 Hz", upper_f4: "F4 Hz", upper_f5: "F5 Hz",
+  upper_bw3: "BW3", upper_bw4: "BW4", upper_bw5: "BW5", seed: "seed"
+};
+
+function vlFormat(key, value, step) {
+  if (key === "seed") return String(Math.round(Number(value)));
+  if (step >= 1) return Number(value).toFixed(0);
+  if (step >= 0.01) return Number(value).toFixed(2);
+  if (step >= 0.001) return Number(value).toFixed(3);
+  return Number(value).toFixed(4);
+}
+
+function vlBuild(schema) {
+  const ps = $("vlPreset");
+  ps.innerHTML = "";
+  Object.keys(schema.presets || {}).forEach(name => {
+    const opt = document.createElement("option");
+    opt.value = name; opt.textContent = name; ps.appendChild(opt);
+  });
+  const custom = document.createElement("option");
+  custom.value = "__custom__"; custom.textContent = "custom";
+  ps.appendChild(custom);
+
+  const vs = $("vlVowel");
+  vs.innerHTML = "";
+  (schema.vowels || []).forEach(row => {
+    const opt = document.createElement("option");
+    opt.value = JSON.stringify([row.f1, row.f2]);
+    opt.textContent = row.label + " (" + row.f1 + "/" + row.f2 + ")";
+    vs.appendChild(opt);
+  });
+
+  const holder = $("vlSliders");
+  holder.innerHTML = "";
+  const order = [...VL_SIMPLE, ...VL_UPPER, ...VL_UPBW, "seed"];
+  order.forEach(key => {
+    const range = (schema.ranges || {})[key];
+    if (!range) return;
+    const row = document.createElement("div");
+    row.className = "knobrow";
+    const label = document.createElement("span");
+    label.className = "kname";
+    label.textContent = VL_LABELS[key] || key;
+    const input = document.createElement("input");
+    input.className = "knob";
+    input.type = key === "seed" ? "number" : "range";
+    input.min = range.min; input.max = range.max;
+    input.step = range.step;
+    const out = document.createElement("span");
+    out.className = "kval";
+    out.id = "vlv_" + key;
+    input.addEventListener("input", () => {
+      out.textContent = vlFormat(key, input.value, range.step);
+      if (ps.value !== "__custom__") ps.value = "__custom__";
+    });
+    row.appendChild(label); row.appendChild(input); row.appendChild(out);
+    holder.appendChild(row);
+    voiceLab.sliders[key] = input;
+  });
+  ps.addEventListener("change", () => {
+    const picked = (schema.presets || {})[ps.value];
+    if (picked) vlSetPreset(picked);
+  });
+}
+
+function vlSetPreset(preset) {
+  const set = (key, value, step) => {
+    const input = voiceLab.sliders[key];
+    if (!input || value === undefined || value === null) return;
+    input.value = value;
+    const out = $("vlv_" + key);
+    if (out) out.textContent = vlFormat(key, value, step || 0.01);
+  };
+  VL_SIMPLE.forEach(key => set(key, preset[key]));
+  VL_UPPER.forEach((key, i) => set(key, (preset.upper || [])[i]));
+  VL_UPBW.forEach((key, i) => set(key, (preset.upper_bw || [])[i]));
+  set("seed", preset.seed, 1);
+}
+
+function vlCurrentPreset() {
+  const name = $("vlPreset").value;
+  const value = key => {
+    const input = voiceLab.sliders[key];
+    return input ? Number(input.value) : 0;
+  };
+  return {
+    name: name === "__custom__" ? "custom" : name,
+    mode: name === "baseline" ? "impulse" : "glottal",
+    f0: value("f0"), oq: value("oq"), sq: value("sq"),
+    jitter: value("jitter"), shimmer: value("shimmer"),
+    breath: value("breath"), bw1: value("bw1"), bw2: value("bw2"),
+    upper: [value("upper_f3"), value("upper_f4"), value("upper_f5")],
+    upper_bw: [value("upper_bw3"), value("upper_bw4"),
+               value("upper_bw5")],
+    seed: Math.round(value("seed"))
+  };
+}
+
+async function vlPost(payload) {
+  const r = await fetch("/api/voice-lab", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token(),
+               "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!r.ok) throw new Error(await whyFailed(r));
+  return await r.json();
+}
+
+async function vlLoad() {
+  if (!token()) return;
+  try {
+    const r = await fetch("/api/voice-lab", {
+      headers: { Authorization: "Bearer " + token() },
+    });
+    if (r.status === 401) return;
+    if (!r.ok) {
+      voiceLab.loaded = true;
+      $("voiceLabCard").style.display = "none";
+      return;
+    }
+    const j = await r.json();
+    if (!j.ok || !j.schema) return;
+    voiceLab.schema = j.schema;
+    voiceLab.loaded = true;
+    $("voiceLabCard").style.display = "";
+    vlBuild(j.schema);
+    const current = j.current || j.schema.presets.baseline;
+    const known = (j.schema.presets || {})[current.name] ? current.name
+      : "__custom__";
+    $("vlPreset").value = known;
+    vlSetPreset(current);
+    $("vlNote").textContent = t("live");
+  } catch (e) {
+    $("vlNote").textContent = t("voicelab.failed") + e;
+  }
+}
+
+async function vlPlay() {
+  if (!token() || voiceLab.busy) return;
+  const opt = $("vlVowel").selectedOptions[0];
+  if (!opt) return;
+  const pair = JSON.parse(opt.value);
+  voiceLab.busy = true;
+  $("vlNote").textContent = t("voicelab.playing");
+  try {
+    const j = await vlPost({
+      action: "preview", kind: "vowel", preset: vlCurrentPreset(),
+      f1: pair[0], f2: pair[1], ms: 250, burst: true,
+    });
+    if (!j.ok) throw new Error(j.error || "preview failed");
+    const raw = atob(j.wav_base64 || "");
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+    const audio = new Audio(url);
+    audio.onended = () => URL.revokeObjectURL(url);
+    await audio.play();
+    $("vlNote").textContent = t("live");
+  } catch (e) {
+    $("vlNote").textContent = t("voicelab.failed") + e;
+  } finally {
+    voiceLab.busy = false;
+  }
+}
+
+async function vlAnalyze() {
+  if (!token() || voiceLab.busy) return;
+  voiceLab.busy = true;
+  $("vlNote").textContent = t("voicelab.analyzing");
+  try {
+    const j = await vlPost({ action: "analyze", preset: vlCurrentPreset() });
+    if (!j.ok) throw new Error(j.error || "analyze failed");
+    const report = j.report || {};
+    $("vlSummary").textContent = "max " + Number(report.max_error || 0).toFixed(3)
+      + " · mean " + Number(report.mean_error || 0).toFixed(3)
+      + " · " + (report.ok ? "✓" : "✗") + " (" +
+      (report.failures || 0) + ")";
+    const table = $("vlReport");
+    while (table.rows.length > 1) table.deleteRow(1);
+    (report.vowels || []).forEach(row => {
+      const tr = table.insertRow();
+      tr.insertCell().textContent = row.label;
+      tr.insertCell().textContent = (row.target || []).join(" / ");
+      tr.insertCell().textContent = (row.heard || []).join(" / ") || "—";
+      tr.insertCell().textContent = Number(row.error || 0).toFixed(3);
+      tr.insertCell().textContent = row.ok ? "✓" : "✗";
+    });
+    $("vlNote").textContent = t("live");
+  } catch (e) {
+    $("vlNote").textContent = t("voicelab.failed") + e;
+  } finally {
+    voiceLab.busy = false;
+  }
+}
+
+async function vlSave() {
+  if (!token() || voiceLab.busy) return;
+  voiceLab.busy = true;
+  try {
+    const j = await vlPost({ action: "save", preset: vlCurrentPreset() });
+    if (!j.ok) throw new Error(j.error || "save failed");
+    $("vlNote").textContent = t("voicelab.saved") + " " + j.preset.name;
+  } catch (e) {
+    $("vlNote").textContent = t("voicelab.failed") + e;
+  } finally {
+    voiceLab.busy = false;
+  }
+}
+
 applyLang();
 $("token").value = token();
 if (!token() && localStorage.getItem(KEY)) note(t("token.cleaned"));
@@ -2177,6 +2441,18 @@ class _Handler(BaseHTTPRequestHandler):
             if not blob:
                 return self._send(404, {"ok": False, "error": "no world"})
             return self._send(200, blob, "image/jpeg")
+        if path == VOICE_LAB_PATH:
+            if not self._bearer_ok():
+                return self._send(
+                    401, {"ok": False, "error": "unauthorised"},
+                    "application/json")
+            lab = getattr(self.server, "control_voice_lab", None)
+            if not callable(lab):
+                return self._send(404, {"ok": False, "error": "no voice lab"})
+            try:
+                return self._send(200, lab("state", {}))
+            except Exception as exc:        # noqa: BLE001
+                return self._send(500, {"ok": False, "error": str(exc)})
         if path == VOICE_PATH:
             if not self._bearer_ok():
                 return self._send(
@@ -2210,7 +2486,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = self.path.split("?", 1)[0]
         if path not in (WAKE_PATH, STOP_PATH, PARAMS_PATH, RESTART_PATH,
-                        AUDIO_PATH):
+                        AUDIO_PATH, VOICE_LAB_PATH):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._bearer_ok():
             return self._send(401, {"ok": False, "error": "unauthorised"})
@@ -2268,6 +2544,20 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._send(400, {"ok": False, "error": "odd byte count"})
                 return self._send(200, self.server.control_audio(body, rate))
 
+            # Voice Lab: design a voice preset, preview it, analyse it and
+            # save it.  Output only; no perception or memory is touched.
+            if path == VOICE_LAB_PATH:
+                lab = getattr(self.server, "control_voice_lab", None)
+                if not callable(lab):
+                    return self._send(404, {"ok": False, "error": "no voice lab"})
+                try:
+                    payload = json.loads(body.decode("utf-8")) if body else {}
+                except (ValueError, UnicodeDecodeError):
+                    return self._send(400, {"ok": False, "error": "bad json"})
+                if not isinstance(payload, dict):
+                    return self._send(400, {"ok": False, "error": "wanted an object"})
+                return self._send(200, lab(payload.get("action"), payload))
+
             # CAP-10: the operator changes a parameter while it runs.
             if self.server.control_params is None:
                 return self._send(404, {"ok": False, "error": "no parameters"})
@@ -2300,7 +2590,7 @@ class ControlServer:
     """
 
     def __init__(self, status, wake, stop, params=None, restart=None,
-                 audio=None, take=None, world=None,
+                 audio=None, take=None, world=None, voice_lab=None,
                  bind="0.0.0.0", port=8766, token=""):
         for name, fn in (("status", status), ("wake", wake), ("stop", stop)):
             if not callable(fn):
@@ -2319,6 +2609,7 @@ class ControlServer:
         self._audio = audio
         self._take = take
         self._world = world
+        self._voice_lab = voice_lab
         self.bind = str(bind)
         self.port = int(port)
         self.token = str(token)
@@ -2350,6 +2641,7 @@ class ControlServer:
         httpd.control_audio = self._audio
         httpd.control_take = self._take
         httpd.control_world = self._world
+        httpd.control_voice_lab = self._voice_lab
         self._httpd = httpd
         self._thread = threading.Thread(
             target=lambda: httpd.serve_forever(poll_interval=0.05),

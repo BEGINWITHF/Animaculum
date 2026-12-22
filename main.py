@@ -24,6 +24,7 @@ from core.teacher_voice import build_teacher_voice
 from core.uplink import ObservationServer, API_VERSION
 from core import control as control_panel
 from core import statefile
+from core import voice_identity
 from core.body import Body
 from core.voice import Voice
 from core.seeing import scene_key
@@ -803,6 +804,7 @@ def start_control(operator):
                   kinds={"say", "tone"})
               if getattr(operator, "uplink", None) is not None else None),
         world=operator.world_frame,
+        voice_lab=voice_identity.panel_request,
         bind=cfg["bind"], port=cfg["port"], token=cfg["token"],
     )
     try:

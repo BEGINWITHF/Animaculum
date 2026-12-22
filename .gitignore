@@ -26,6 +26,9 @@ configs/control.json
 # may name a different model or endpoint and must not carry a key.
 configs/teacher.json
 
+# Operator-tuned Voice Lab preset; defaults to baseline when absent.
+configs/voice-identity.json
+
 # Vision weights (OPEN-10).  The detector went with OPEN-10 a - perception is
 # the bot's own now - but a copy downloaded before then is still 3.8MB of
 # ONNX sitting on somebody's disk, and it should never reach the repository.

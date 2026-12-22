@@ -300,11 +300,11 @@ def test_every_section_has_an_info_button_in_both_languages(panel):
     page = body.decode("utf-8")
 
     keys = re.findall(r'data-i18n-tip="tip\.card\.([a-z]+)"', page)
-    assert len(keys) == 15
-    assert len(set(keys)) == 15
+    assert len(keys) == 16
+    assert len(set(keys)) == 16
     for key in keys:
         assert page.count('"tip.card.%s":' % key) == 2, key
-    assert page.count('class="info cardinfo"') == 15
+    assert page.count('class="info cardinfo"') == 16
 
 
 def test_the_panel_has_trend_charts_and_diagnostics(panel):
@@ -652,3 +652,38 @@ def test_the_world_card_shows_strict_action_successes(panel):
     assert "reach_successes" in page and "reach_attempts" in page
     assert "move_successes" in page and "move_attempts" in page
     assert "turn_successes" in page and "turn_attempts" in page
+
+
+def test_voice_lab_routes_need_token_and_use_the_callback():
+    seen = []
+
+    def lab(action, payload):
+        seen.append((action, payload))
+        if action == "state":
+            return {"ok": True, "schema": {"presets": {}}, "current": {}}
+        return {"ok": True, "action": action, "echo": payload.get("x")}
+
+    server = ControlServer(lambda: {}, lambda: {}, lambda: {},
+                           voice_lab=lab, bind="127.0.0.1", port=0,
+                           token=TOKEN)
+    host, port = server.start()
+    base = "http://127.0.0.1:%d" % port
+    try:
+        code, _ = request(base + "/api/voice-lab")
+        assert code == 401
+        code, body = request(base + "/api/voice-lab", token=TOKEN)
+        assert code == 200
+        assert json.loads(body)["schema"] == {"presets": {}}
+
+        req = urllib.request.Request(
+            base + "/api/voice-lab",
+            data=json.dumps({"action": "analyze", "x": 7}).encode("utf-8"),
+            method="POST",
+            headers={"Authorization": "Bearer " + TOKEN,
+                     "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as response:
+            answer = json.loads(response.read().decode("utf-8"))
+        assert answer["action"] == "analyze" and answer["echo"] == 7
+        assert seen[-1][0] == "analyze"
+    finally:
+        server.stop()

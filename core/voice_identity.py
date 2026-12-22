@@ -381,6 +381,43 @@ def render_notes(preset, notes, rate=SAMPLE_RATE):
             else np.zeros(0, dtype=np.float32))
 
 
+def render_demo(preset, rate=SAMPLE_RATE):
+    """The audition sequence: two words, /a i u/, then the three calls."""
+    voice = normalise_preset(preset)
+    pieces = []
+
+    def gap(ms):
+        pieces.append(np.zeros(max(1, int(rate * ms / 1000.0)),
+                               dtype=np.float32))
+
+    for _ in range(2):
+        pieces.append(render_vowel(voice, 700.0, 1200.0, 250,
+                                   burst=True, rate=rate))
+        gap(90)
+    gap(250)
+    for _ in range(2):
+        pieces.append(render_vowel(voice, 300.0, 2200.0, 250,
+                                   burst=True, rate=rate))
+        gap(90)
+    gap(250)
+    for f1, f2 in ((730.0, 1090.0), (270.0, 2290.0), (300.0, 870.0)):
+        pieces.append(render_vowel(voice, f1, f2, 250,
+                                   burst=True, rate=rate))
+        gap(150)
+    gap(250)
+    try:
+        from core.voice import CALLS
+    except Exception:                       # noqa: BLE001
+        CALLS = {}
+    for name in ("startle", "tired", "bored"):
+        notes = (CALLS.get(name) or {}).get("notes") or []
+        if notes:
+            pieces.append(render_notes(voice, notes, rate=rate))
+        gap(200)
+    return (np.concatenate(pieces) if pieces
+            else np.zeros(0, dtype=np.float32))
+
+
 def to_pcm16(samples, amplitude=0.9):
     data = np.asarray(samples, dtype=np.float64).reshape(-1)
     peak = float(np.max(np.abs(data))) if data.size else 0.0
@@ -507,6 +544,8 @@ def panel_request(action, payload=None):
         if kind == "notes":
             notes = payload.get("notes") or []
             samples = render_notes(preset, notes)
+        elif kind == "demo":
+            samples = render_demo(preset)
         elif kind == "vowel":
             try:
                 f1 = float(payload.get("f1", 700.0))

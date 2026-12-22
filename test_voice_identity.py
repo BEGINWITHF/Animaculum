@@ -170,3 +170,17 @@ def test_panel_request_preview_analyze_and_save(monkeypatch):
     saved = V.panel_request("save", {"preset": "clear"})
     assert saved["ok"] and seen["saved"]["name"] == "clear"
     assert V.panel_request("wat", {})["ok"] is False
+
+
+def test_render_demo_contains_words_vowels_and_calls():
+    warm = V.render_demo("warm")
+    baseline = V.render_demo("baseline")
+    assert warm.dtype.name == "float32"
+    assert warm.size > V.SAMPLE_RATE * 3
+    assert baseline.size == warm.size
+    assert float(abs(warm).max()) > 0.3
+    assert not (warm == baseline).all()
+    preview = V.panel_request("preview", {
+        "action": "preview", "kind": "demo", "preset": "clear"})
+    assert preview["ok"] and preview["wav_base64"]
+    assert preview["samples"] > V.SAMPLE_RATE * 3

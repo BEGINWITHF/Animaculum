@@ -505,7 +505,8 @@ body.awake .ico-trace {
       <select id="vlPreset"></select>
       <span data-i18n="voicelab.vowel">vowel</span>
       <select id="vlVowel"></select>
-      <button id="vlPlay" type="button" onclick="vlPlay()" data-i18n="voicelab.play">Play</button>
+      <button id="vlPlay" type="button" onclick="vlPlay('vowel')" data-i18n="voicelab.play">Play</button>
+      <button id="vlDemo" type="button" onclick="vlPlay('demo')" data-i18n="voicelab.demo">Demo</button>
       <button id="vlAnalyzeBtn" type="button" onclick="vlAnalyze()" data-i18n="voicelab.analyze">Analyze</button>
       <button id="vlSaveBtn" type="button" onclick="vlSave()" data-i18n="voicelab.save">Save</button>
     </div>
@@ -913,7 +914,7 @@ const I18N = {
     "voice.loop.fail": "语音闭环失败：",
     "tip.card.voicelab": "Voice Lab：调音色的 F0/声门/气声/共振峰参数，试听元音，检查 bot 自己的耳朵能否听回目标 F1/F2，可保存预设。",
     "voicelab": "音色设计", "voicelab.preset": "预设", "voicelab.vowel": "元音",
-    "voicelab.play": "试听", "voicelab.analyze": "自听检测", "voicelab.save": "保存预设",
+    "voicelab.play": "试听", "voicelab.demo": "试听全套", "voicelab.analyze": "自听检测", "voicelab.save": "保存预设",
     "voicelab.self": "自听误差", "voicelab.target": "目标", "voicelab.heard": "听到",
     "voicelab.error": "误差", "voicelab.ok": "通过",
     "voicelab.hint": "调声源-滤波器音色；试听元音、检查自听误差、保存预设。",
@@ -1061,7 +1062,7 @@ const I18N = {
     "voice.loop.fail": "voice loop failed: ",
     "tip.card.voicelab": "Voice Lab: edit F0/glottal/breath/formant parameters, preview a vowel, check whether the bot's own ear hears the target F1/F2 back, and save the preset.",
     "voicelab": "voice lab", "voicelab.preset": "preset", "voicelab.vowel": "vowel",
-    "voicelab.play": "Play", "voicelab.analyze": "Analyze", "voicelab.save": "Save preset",
+    "voicelab.play": "Play", "voicelab.demo": "Demo", "voicelab.analyze": "Analyze", "voicelab.save": "Save preset",
     "voicelab.self": "self-hearing error", "voicelab.target": "target",
     "voicelab.heard": "heard", "voicelab.error": "error", "voicelab.ok": "ok",
     "voicelab.hint": "Tune the source-filter voice, preview a vowel, check the self-hearing error and save the preset.",
@@ -2282,18 +2283,23 @@ async function vlLoad() {
   }
 }
 
-async function vlPlay() {
+async function vlPlay(kind) {
   if (!token() || voiceLab.busy) return;
-  const opt = $("vlVowel").selectedOptions[0];
-  if (!opt) return;
-  const pair = JSON.parse(opt.value);
+  const mode = kind === "demo" ? "demo" : "vowel";
+  let payload = {
+    action: "preview", kind: mode, preset: vlCurrentPreset(),
+  };
+  if (mode === "vowel") {
+    const opt = $("vlVowel").selectedOptions[0];
+    if (!opt) return;
+    const pair = JSON.parse(opt.value);
+    payload.f1 = pair[0]; payload.f2 = pair[1];
+    payload.ms = 250; payload.burst = true;
+  }
   voiceLab.busy = true;
   $("vlNote").textContent = t("voicelab.playing");
   try {
-    const j = await vlPost({
-      action: "preview", kind: "vowel", preset: vlCurrentPreset(),
-      f1: pair[0], f2: pair[1], ms: 250, burst: true,
-    });
+    const j = await vlPost(payload);
     if (!j.ok) throw new Error(j.error || "preview failed");
     const raw = atob(j.wav_base64 || "");
     const bytes = new Uint8Array(raw.length);

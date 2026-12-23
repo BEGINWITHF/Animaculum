@@ -185,3 +185,25 @@ def test_tracker_state_serialises_and_evaluation_reads_it(tmp_path):
     assert comm["confirmed"] == 2
     assert comm["confirmation_rate"] == 0.5
     assert "COMMUNICATION" in format_report(metrics, str(tmp_path))
+
+
+def test_tracker_records_answer_kinds_from_voice_commands():
+    class Words:
+        social_confirmed = 0
+        social_mismatches = 0
+
+    tracker = CommunicationTracker()
+    tracker.note_voice([{"cmd": "say", "call": "pair"}])
+    tracker.observe({"action": "ask", "target": "tv"}, {}, Words())
+    tracker.observe({"action": "repeat", "target": "tv", "text": "ball",
+                     "why": "confirming the learner's answer"}, {}, Words())
+    tracker.note_voice([{"cmd": "say", "call": "name"}])
+    tracker.observe({"action": "ask", "target": "tv"}, {}, Words())
+    tracker.observe({"action": "repeat", "target": "tv", "text": "ball",
+                     "why": "confirming the learner's answer"}, {}, Words())
+    state = tracker.state()
+    assert state["answer_kinds"]["pair"] == 1
+    assert state["answer_kinds"]["name"] == 1
+    assert state["response_kinds"]["pair"] == 1
+    assert state["response_kinds"]["name"] == 1
+    assert state["single_answer_rate"] == 0.5

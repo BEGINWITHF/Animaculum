@@ -237,6 +237,7 @@ def summarize(states, now=None):
             "corrections": int(communication.get("corrections", 0) or 0),
             "response_rate": communication.get("response_rate"),
             "confirmation_rate": communication.get("confirmation_rate"),
+            "single_answer_rate": communication.get("single_answer_rate"),
         },
     }
 
@@ -296,9 +297,11 @@ def format_report(metrics, data_root="data"):
         % (m["communication"]["turns"], m["communication"]["asks"],
            m["communication"]["responses"], m["communication"]["confirmed"],
            m["communication"]["timeouts"]),
-        "  response rate %s   confirmation rate %s   corrections %d"
+        "  response rate %s   confirmation rate %s   single-answer rate %s"
+        "   corrections %d"
         % (val(m["communication"]["response_rate"]),
            val(m["communication"]["confirmation_rate"]),
+           val(m["communication"].get("single_answer_rate")),
            m["communication"]["corrections"]),
         "NOTE",
         "  live-only action success / forward-model error are not saved",
@@ -571,6 +574,8 @@ HISTORY_FIELDS = (
         "response_rate")),
     ("communication.confirmation_rate", lambda m: (
         m.get("communication") or {}).get("confirmation_rate")),
+    ("communication.single_answer_rate", lambda m: (
+        m.get("communication") or {}).get("single_answer_rate")),
 )
 
 

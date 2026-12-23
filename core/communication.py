@@ -173,6 +173,24 @@ class CommunicationTracker:
         self._prev_confirmed = None
         self._prev_mismatches = None
         self._confirm_grace = 0
+        self.answer_kinds = {key: 0 for key in (
+            "name", "pair", "triple", "imitation", "call", "other")}
+        self.response_kinds = {key: 0 for key in self.answer_kinds}
+        self._last_voice_kind = None
+
+    def note_voice(self, calls):
+        """Operator-side observation of the learner's own spoken command kind."""
+        kind = None
+        for command in calls or []:
+            if isinstance(command, dict) and command.get("cmd") == "say":
+                kind = str(command.get("call") or "other")
+                break
+        if kind is None:
+            return
+        if kind not in self.answer_kinds:
+            kind = "other"
+        self.answer_kinds[kind] += 1
+        self._last_voice_kind = kind
 
     def observe(self, action, observation, words, now=None):
         self.turns += 1
@@ -182,6 +200,9 @@ class CommunicationTracker:
         elif name == "repeat" and (action or {}).get(
                 "why") == "confirming the learner's answer":
             self.responses += 1
+            kind = self._last_voice_kind or "other"
+            if kind in self.response_kinds:
+                self.response_kinds[kind] += 1
             self._confirm_grace = 2
         elif name == "say" and (action or {}).get(
                 "why") == "teaching after no answer":
@@ -219,6 +240,11 @@ class CommunicationTracker:
                               if self.asks else None),
             "confirmation_rate": (round(self.confirmed / float(self.asks), 4)
                                   if self.asks else None),
+            "single_answer_rate": (
+                round(self.response_kinds.get("name", 0) /
+                      float(self.responses), 4) if self.responses else None),
+            "answer_kinds": dict(self.answer_kinds),
+            "response_kinds": dict(self.response_kinds),
         }
 
     def save(self, path):

@@ -207,3 +207,11 @@ def test_tracker_records_answer_kinds_from_voice_commands():
     assert state["response_kinds"]["pair"] == 1
     assert state["response_kinds"]["name"] == 1
     assert state["single_answer_rate"] == 0.5
+
+
+def test_imitate_commands_are_classified_as_imitation():
+    tracker = CommunicationTracker()
+    tracker.note_voice([{"cmd": "say", "call": "imitate",
+                         "unit": 3}])
+    assert tracker.state()["answer_kinds"]["imitation"] == 1
+    assert tracker.state()["answer_kinds"]["other"] == 0

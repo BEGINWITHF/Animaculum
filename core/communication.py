@@ -187,6 +187,8 @@ class CommunicationTracker:
                 break
         if kind is None:
             return
+        if kind == "imitate":
+            kind = "imitation"
         if kind not in self.answer_kinds:
             kind = "other"
         self.answer_kinds[kind] += 1

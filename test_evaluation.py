@@ -326,3 +326,24 @@ def test_trend_report_draws_a_sparkline(tmp_path):
                        now=1000.0 + step)
     text = format_trend(load_history(path), path)
     assert any(char in text for char in "▁▂▃▄▅▆▇█")
+
+
+def test_evaluation_reports_multi_unit_forms_and_construction_frames():
+    from core.evaluation import summarize
+
+    words_state = {
+        "format": 3,
+        "templates": [[0.0] * 10, [0.5] * 10],
+        "spreads": [0.0, 0.0],
+        "pairs": [[0, "a", 4], [1, "b", 4], [0, "c", 4]],
+        "scenes": {"a": 5, "b": 5, "c": 5},
+        "units": {"0": 5, "1": 5},
+        "phrases": [["a", [0], 3], ["b", [1], 3], ["c", [0, 1], 3]],
+        "order": [["a", "b", 2], ["a", "c", 2], ["b", "c", 2]],
+        "phrase_votes": [],
+    }
+    metrics = summarize({"sensory": {"words": words_state}})
+    words = metrics["words"]
+    assert words["multi_unit_forms"] == 1
+    assert words["three_plus_forms"] == 0
+    assert words["construction_frames"] >= 1

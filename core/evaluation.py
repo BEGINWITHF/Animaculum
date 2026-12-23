@@ -130,6 +130,28 @@ def _heldout_form_accuracy(words_state):
         return None
 
 
+def _sequence_metrics(words_state):
+    """Multi-unit forms and productive frames from the saved words state."""
+    try:
+        from core.words import Words
+        words = Words()
+        words.load(words_state)
+        forms = []
+        for (scene, units), count in words.phrases.items():
+            if int(count) >= 2:
+                forms.append((scene, tuple(int(u) for u in units)))
+        return {
+            "multi_unit_forms": sum(1 for _scene, units in forms
+                                    if len(units) > 1),
+            "three_plus_forms": sum(1 for _scene, units in forms
+                                    if len(units) >= 3),
+            "construction_frames": len(words.construction_frames()),
+        }
+    except Exception:                       # noqa: BLE001
+        return {"multi_unit_forms": None, "three_plus_forms": None,
+                "construction_frames": None}
+
+
 def summarize(states, now=None):
     """Compute M6 indicators from the dict `load_states` returns."""
     states = states or {}
@@ -176,6 +198,10 @@ def summarize(states, now=None):
     attempts = int(imitation.get("attempts", 0) or 0)
     successes = int(imitation.get("successes", 0) or 0)
     order = words_state.get("order") or []
+    sequence = (_sequence_metrics(words_state)
+                if words_state else {"multi_unit_forms": None,
+                                     "three_plus_forms": None,
+                                     "construction_frames": None})
 
     return {
         "memory": {
@@ -222,6 +248,7 @@ def summarize(states, now=None):
             if words_state else None,
             "heldout_form_accuracy": _heldout_form_accuracy(words_state)
             if words_state else None,
+            **sequence,
         },
         "world": {
             "present": bool(world),
@@ -238,6 +265,8 @@ def summarize(states, now=None):
             "response_rate": communication.get("response_rate"),
             "confirmation_rate": communication.get("confirmation_rate"),
             "single_answer_rate": communication.get("single_answer_rate"),
+            "answer_kinds": communication.get("answer_kinds") or {},
+            "response_kinds": communication.get("response_kinds") or {},
         },
     }
 
@@ -286,6 +315,9 @@ def format_report(metrics, data_root="data"):
            w["order_links"]),
         "  social confirmations %d   corrective signals %d"
         % (w["social_confirmations"], w["corrective_signals"]),
+        "  multi-unit forms %s   three-plus forms %s   construction frames %s"
+        % (val(w.get("multi_unit_forms")), val(w.get("three_plus_forms")),
+           val(w.get("construction_frames"))),
         "WORLD",
         "  present %s%s"
         % (m["world"]["present"],
@@ -554,6 +586,12 @@ HISTORY_FIELDS = (
     ("words.self_heard", lambda m: (m.get("words") or {}).get("self_heard")),
     ("words.social_confirmations", lambda m: (m.get("words") or {}).get(
         "social_confirmations")),
+    ("words.multi_unit_forms", lambda m: (m.get("words") or {}).get(
+        "multi_unit_forms")),
+    ("words.three_plus_forms", lambda m: (m.get("words") or {}).get(
+        "three_plus_forms")),
+    ("words.construction_frames", lambda m: (m.get("words") or {}).get(
+        "construction_frames")),
     ("action.mean_forward_error", lambda m: (m.get("action") or {}).get(
         "mean_forward_error")),
     ("action.reach_success_rate", lambda m: (m.get("action") or {}).get(

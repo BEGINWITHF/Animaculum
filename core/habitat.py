@@ -454,7 +454,7 @@ class Habitat:
         """
         name = str((action or {}).get("action") or "").lower()
         target = (action or {}).get("target")
-        if name in ("say", "repeat", "look", "point"):
+        if name in ("say", "repeat", "look", "point", "ask"):
             self.caregiver_auto = False
         if name in ("say", "repeat"):
             text = str((action or {}).get("text") or "").strip()
@@ -482,7 +482,7 @@ class Habitat:
         elif name == "look":
             self.teacher["gaze"] = target or "bot"
             self.teacher["point"] = None
-        elif name == "point":
+        elif name in ("point", "ask"):
             self.teacher["point"] = target
             self.teacher["gaze"] = target or "bot"
             self._point_until = self.time + float(P.TEACHER_POINT_HOLD_S)

@@ -1,0 +1,187 @@
+"""Tests for the first dialogue-turn layer (core/communication.py)."""
+
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from core.communication import CommunicationTracker, DialoguePolicy
+from core.habitat import Habitat
+from core.teacher import TeacherLoop
+
+
+def _obs(looking="tv", vocalizing=False, tv_on=True, phone_on=False,
+         tv_word="ball", phone_word="outside", time=0.0):
+    return {
+        "time": time,
+        "bot": {"looking_at": looking, "vocalizing": vocalizing},
+        "tv": {"on": tv_on, "word": tv_word},
+        "phone": {"on": phone_on, "word": phone_word},
+    }
+
+
+class _Teacher:
+    def __init__(self):
+        self.calls = 0
+        self.failures = 0
+
+    def act(self, observation, now=None):
+        self.calls += 1
+        target = (observation.get("bot") or {}).get("looking_at")
+        if target in ("tv", "phone"):
+            return {"action": "say", "target": target,
+                    "text": (observation.get(target) or {}).get("word")}
+        return {"action": "wait"}
+
+
+def test_an_ask_waits_then_accepts_a_learner_answer():
+    inner = _Teacher()
+    policy = DialoguePolicy(inner, ask_every=5, min_exposures=3,
+                            timeout_s=15.0, cooldown_s=20.0)
+    # First exposures teach the current word (turns 1..4 = four says).
+    for i in range(4):
+        action = policy.act(_obs(time=float(i) * 3.0), now=float(i) * 3.0)
+        assert action["action"] == "say"
+    assert inner.calls == 4
+
+    # Turn 5 asks instead of calling the model again.
+    ask = policy.act(_obs(time=12.0), now=12.0)
+    assert ask["action"] == "ask"
+    assert ask["target"] == "tv"
+    assert inner.calls == 4
+
+    # Silence turns keep the point up and do not call the model either.
+    wait = policy.act(_obs(time=15.0), now=15.0)
+    assert wait["action"] == "point"
+    assert wait["why"] == "waiting for the learner's word"
+    assert inner.calls == 4
+
+    # A vocalisation while looking at the target is confirmed.
+    answer = policy.act(_obs(time=18.0, vocalizing=True), now=18.0)
+    assert answer["action"] == "repeat"
+    assert answer["target"] == "tv"
+    assert answer["why"] == "confirming the learner's answer"
+    stats = policy.stats()
+    assert stats["asks"] == 1
+    assert stats["responses"] == 1
+    assert stats["timeouts"] == 0
+    assert stats["response_rate"] == 1.0
+
+
+def test_an_unanswered_ask_times_out_into_a_teaching_turn():
+    inner = _Teacher()
+    policy = DialoguePolicy(inner, ask_every=1, min_exposures=1,
+                            timeout_s=5.0, cooldown_s=0.0)
+    first = policy.act(_obs(time=0.0), now=0.0)
+    assert first["action"] == "say"
+    ask = policy.act(_obs(time=3.0), now=3.0)
+    assert ask["action"] == "ask"
+    missed = policy.act(_obs(time=9.0), now=9.0)
+    assert missed["action"] == "say"
+    assert missed["why"] == "teaching after no answer"
+    stats = policy.stats()
+    assert stats["asks"] == 1
+    assert stats["timeouts"] == 1
+    assert stats["responses"] == 0
+
+
+def test_asking_never_happens_while_the_screen_is_off_or_word_changes():
+    inner = _Teacher()
+    policy = DialoguePolicy(inner, ask_every=2, min_exposures=1,
+                            timeout_s=10.0, cooldown_s=0.0)
+    action = policy.act(_obs(time=0.0), now=0.0)
+    assert action["action"] == "say"
+    off = policy.act(_obs(tv_on=False, time=3.0), now=3.0)
+    assert off["action"] != "ask"          # off screen is never asked
+    assert policy.stats()["asks"] == 0
+    ask = policy.act(_obs(time=6.0), now=6.0)
+    assert ask["action"] == "ask"
+    # A scene change cancels the question; no answer is counted.
+    cancelled = policy.act(_obs(tv_word="cup", time=9.0), now=9.0)
+    assert cancelled["action"] == "say"
+    assert policy.stats()["cancelled"] == 1
+
+
+def test_teacher_loop_uses_the_ask_policy():
+    inner = _Teacher()
+    loop = TeacherLoop(inner, period_s=3.0)
+    actions = [loop.consider(_obs(time=float(i) * 3.0),
+                             now=float(i) * 3.0) for i in range(5)]
+    assert [a["action"] for a in actions[:4]] == ["say"] * 4
+    assert actions[4]["action"] == "ask"
+    assert loop.dialogue_stats()["asks"] == 1
+    assert inner.calls == 4
+
+
+def test_teacher_loop_can_disable_dialogue_for_legacy_callers():
+    inner = _Teacher()
+    loop = TeacherLoop(inner, period_s=3.0, dialogue=False)
+    for i in range(6):
+        action = loop.consider(_obs(time=float(i) * 3.0), now=float(i) * 3.0)
+        assert action["action"] == "say"
+    assert inner.calls == 6
+
+
+def test_habitat_ask_is_just_a_pointing_gesture_with_no_speech():
+    habitat = Habitat()
+    habitat.agent.update({"x": 3.0, "y": 2.0, "heading": -1.5708})
+    habitat.tv_on = True
+    before = habitat.render().copy()
+    habitat.teacher_action({"action": "ask", "target": "tv"})
+    after = habitat.render()
+    assert habitat.teacher["point"] == "tv"
+    assert habitat.teacher["last_said"] is None
+    assert not (before == after).all()
+
+
+def test_communication_tracker_counts_ask_response_and_confirmation():
+    class Words:
+        social_confirmed = 10
+        social_mismatches = 0
+
+    tracker = CommunicationTracker()
+    words = Words()
+    tracker.observe({"action": "ask", "target": "tv"}, {}, words)
+    tracker.observe({"action": "repeat", "target": "tv", "text": "ball",
+                     "why": "confirming the learner's answer"}, {}, words)
+    words.social_confirmed = 11
+    state = tracker.observe(None, {}, words)
+    assert state["asks"] == 1
+    assert state["responses"] == 1
+    assert state["confirmed"] == 1
+    assert state["response_rate"] == 1.0
+    assert state["confirmation_rate"] == 1.0
+
+    # A mismatch is recorded as a correction, not a confirmation.
+    tracker.observe({"action": "ask", "target": "tv"}, {}, words)
+    words.social_mismatches = 2
+    tracker.observe({"action": "say", "target": "tv", "text": "ball",
+                     "why": "teaching after no answer"}, {}, words)
+    state = tracker.state()
+    assert state["asks"] == 2
+    assert state["timeouts"] == 1
+    assert state["corrections"] == 2
+    assert state["confirmed"] == 1
+
+
+def test_tracker_state_serialises_and_evaluation_reads_it(tmp_path):
+    from core.evaluation import evaluate, format_report
+
+    path = tmp_path / "communication_state.json"
+    tracker = CommunicationTracker()
+    tracker.asks = 4
+    tracker.responses = 3
+    tracker.confirmed = 2
+    tracker.timeouts = 1
+    tracker.turns = 100
+    tracker.save(path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["asks"] == 4 and data["response_rate"] == 0.75
+
+    metrics = evaluate(str(tmp_path))
+    comm = metrics["communication"]
+    assert comm["asks"] == 4
+    assert comm["confirmed"] == 2
+    assert comm["confirmation_rate"] == 0.5
+    assert "COMMUNICATION" in format_report(metrics, str(tmp_path))

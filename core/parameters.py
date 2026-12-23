@@ -993,6 +993,17 @@ TEACHER_MAX_NO_SPACE_CHARS = 4
 # turn to answer contingently.  # ASSUMPTION: 3.5 s = one turn period plus a
 # small window; not a measured duration.
 TEACHER_VOCAL_RECENT_S = 3.5
+# Dialogue turn-taking (2026-12-23): after the teacher has presented a
+# scene this many times, and every N teacher turns, point at it in silence
+# and wait for the learner's word; repeat when it vocalises (answer), or
+# name it after the timeout as a correction.  These are engineering
+# assumptions for the first communication task, not measured child data.
+# # ASSUMPTION (engineering): 3 exposures, every 5 turns, 15 simulated
+# seconds to answer, 20 simulated seconds cooldown between questions.
+DIALOGUE_ASK_EVERY_TURNS = 5
+DIALOGUE_ASK_MIN_EXPOSURES = 3
+DIALOGUE_ASK_TIMEOUT_S = 15.0
+DIALOGUE_ASK_COOLDOWN_S = 20.0
 
 # Evaluation history is an operator trend file, not a memory (DATA-5).  A
 # ten-minute snapshot is ~2 kB, so 2,000 rows is roughly two weeks; the file

@@ -57,6 +57,8 @@ def load_states(data_root="data"):
                          {}),
         "body": _load(os.path.join(root, "body_state.json"), {}),
         "world": _load(os.path.join(root, "world_state.json"), {}),
+        "communication": _load(
+            os.path.join(root, "communication_state.json"), {}),
     }
 
 
@@ -137,6 +139,7 @@ def summarize(states, now=None):
     sensory = states.get("sensory") or {}
     episodes_data = states.get("episodes") or {}
     world = states.get("world") or {}
+    communication = states.get("communication") or {}
 
     recorded = int(pipeline.get("total_recorded", 0) or 0)
     dropped = int(pipeline.get("total_dropped", 0) or 0)
@@ -225,6 +228,16 @@ def summarize(states, now=None):
             "tv_on": bool(world.get("tv_on")) if world else None,
             "phone_on": bool(world.get("phone_on")) if world else None,
         },
+        "communication": {
+            "turns": int(communication.get("turns", 0) or 0),
+            "asks": int(communication.get("asks", 0) or 0),
+            "responses": int(communication.get("responses", 0) or 0),
+            "confirmed": int(communication.get("confirmed", 0) or 0),
+            "timeouts": int(communication.get("timeouts", 0) or 0),
+            "corrections": int(communication.get("corrections", 0) or 0),
+            "response_rate": communication.get("response_rate"),
+            "confirmation_rate": communication.get("confirmation_rate"),
+        },
     }
 
 
@@ -278,6 +291,15 @@ def format_report(metrics, data_root="data"):
            ("" if not m["world"]["present"] else
             "   tv_on %s   phone_on %s"
             % (m["world"]["tv_on"], m["world"]["phone_on"]))),
+        "COMMUNICATION",
+        "  turns %d   asks %d   responses %d   confirmed %d   timeouts %d"
+        % (m["communication"]["turns"], m["communication"]["asks"],
+           m["communication"]["responses"], m["communication"]["confirmed"],
+           m["communication"]["timeouts"]),
+        "  response rate %s   confirmation rate %s   corrections %d"
+        % (val(m["communication"]["response_rate"]),
+           val(m["communication"]["confirmation_rate"]),
+           m["communication"]["corrections"]),
         "NOTE",
         "  live-only action success / forward-model error are not saved",
         "  in world_state.json and are shown by the operator panel instead.",
@@ -539,6 +561,16 @@ HISTORY_FIELDS = (
         "turn_success_rate")),
     ("action.joint_attention_episodes", lambda m: (m.get("action") or {}).get(
         "joint_attention_episodes")),
+    ("communication.asks", lambda m: (m.get("communication") or {}).get(
+        "asks")),
+    ("communication.responses", lambda m: (m.get("communication") or {}).get(
+        "responses")),
+    ("communication.confirmed", lambda m: (m.get("communication") or {}).get(
+        "confirmed")),
+    ("communication.response_rate", lambda m: (m.get("communication") or {}).get(
+        "response_rate")),
+    ("communication.confirmation_rate", lambda m: (
+        m.get("communication") or {}).get("confirmation_rate")),
 )
 
 

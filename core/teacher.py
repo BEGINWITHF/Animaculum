@@ -27,6 +27,8 @@ import json
 import os
 import time
 
+from core.communication import DialoguePolicy
+
 DEFAULT_ENDPOINT = "https://api.deepseek.com/chat/completions"
 DEFAULT_MODEL = "deepseek-chat"
 DEFAULT_LOCAL_ENDPOINT = "http://100.116.52.73:11435"
@@ -404,11 +406,12 @@ class LocalTeacher(DeepSeekTeacher):
 class TeacherLoop:
     """Ask the teacher at a human turn rate, not at the frame rate."""
 
-    def __init__(self, teacher, period_s=3.0):
+    def __init__(self, teacher, period_s=3.0, dialogue=True):
         self.teacher = teacher
         self.period_s = float(period_s)
         self.last = -1e9
         self.actions = 0
+        self.dialogue = (DialoguePolicy(teacher.act) if dialogue else None)
 
     def consider(self, observation, now=None):
         now = time.time() if now is None else float(now)
@@ -416,7 +419,12 @@ class TeacherLoop:
             return None
         self.last = now
         self.actions += 1
+        if self.dialogue is not None:
+            return self.dialogue.act(observation, now)
         return self.teacher.act(observation, now)
+
+    def dialogue_stats(self):
+        return self.dialogue.stats() if self.dialogue is not None else {}
 
 
 def build_teacher(config_path="configs/teacher.json"):

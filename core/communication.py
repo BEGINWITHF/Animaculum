@@ -177,13 +177,21 @@ class CommunicationTracker:
             "name", "pair", "triple", "imitation", "call", "other")}
         self.response_kinds = {key: 0 for key in self.answer_kinds}
         self._last_voice_kind = None
+        self._awaiting_answer = False
+        self._asked_scene = None
+        self._pending_answer = None
+        self.answer_matches = 0
+        self.answer_partials = 0
+        self.answer_mismatches = 0
 
     def note_voice(self, calls):
         """Operator-side observation of the learner's own spoken command kind."""
         kind = None
+        scene = ""
         for command in calls or []:
             if isinstance(command, dict) and command.get("cmd") == "say":
                 kind = str(command.get("call") or "other")
+                scene = str(command.get("scene") or "")
                 break
         if kind is None:
             return
@@ -193,22 +201,50 @@ class CommunicationTracker:
             kind = "other"
         self.answer_kinds[kind] += 1
         self._last_voice_kind = kind
+        if self._awaiting_answer:
+            asked = self._asked_scene
+            if kind == "name":
+                self._pending_answer = (
+                    "match" if asked and scene == str(asked) else "mismatch")
+            elif kind in ("pair", "triple"):
+                parts = [part for part in scene.split("|") if part]
+                self._pending_answer = (
+                    "partial" if asked and str(asked) in parts
+                    else "mismatch")
+            else:
+                self._pending_answer = "mismatch"
 
-    def observe(self, action, observation, words, now=None):
+    def observe(self, action, observation, words, now=None,
+                current_scene=None):
         self.turns += 1
         name = (action or {}).get("action") if isinstance(action, dict) else None
         if name == "ask":
             self.asks += 1
+            self._awaiting_answer = True
+            self._asked_scene = (str(current_scene)
+                                 if current_scene is not None else None)
+            self._pending_answer = None
         elif name == "repeat" and (action or {}).get(
                 "why") == "confirming the learner's answer":
             self.responses += 1
             kind = self._last_voice_kind or "other"
             if kind in self.response_kinds:
                 self.response_kinds[kind] += 1
+            outcome = self._pending_answer or "mismatch"
+            if outcome == "match":
+                self.answer_matches += 1
+            elif outcome == "partial":
+                self.answer_partials += 1
+            else:
+                self.answer_mismatches += 1
+            self._awaiting_answer = False
+            self._pending_answer = None
             self._confirm_grace = 2
         elif name == "say" and (action or {}).get(
                 "why") == "teaching after no answer":
             self.timeouts += 1
+            self._awaiting_answer = False
+            self._pending_answer = None
 
         if words is not None:
             confirmed = int(getattr(words, "social_confirmed", 0) or 0)
@@ -247,6 +283,12 @@ class CommunicationTracker:
                       float(self.responses), 4) if self.responses else None),
             "answer_kinds": dict(self.answer_kinds),
             "response_kinds": dict(self.response_kinds),
+            "answer_matches": self.answer_matches,
+            "answer_partials": self.answer_partials,
+            "answer_mismatches": self.answer_mismatches,
+            "answer_accuracy": (
+                round(self.answer_matches / float(self.responses), 4)
+                if self.responses else None),
         }
 
     def save(self, path):

@@ -215,3 +215,51 @@ def test_imitate_commands_are_classified_as_imitation():
                          "unit": 3}])
     assert tracker.state()["answer_kinds"]["imitation"] == 1
     assert tracker.state()["answer_kinds"]["other"] == 0
+
+
+def test_tracker_judges_answer_against_the_asked_scene():
+    class Words:
+        social_confirmed = 0
+        social_mismatches = 0
+
+    tracker = CommunicationTracker()
+    words = Words()
+    tracker.observe({"action": "ask", "target": "tv"}, {}, words,
+                    current_scene="5")
+    tracker.note_voice([{"cmd": "say", "call": "name", "scene": "5"}])
+    tracker.observe({"action": "repeat", "target": "tv", "text": "ball",
+                     "why": "confirming the learner's answer"}, {}, words)
+    assert tracker.state()["answer_matches"] == 1
+    assert tracker.state()["answer_accuracy"] == 1.0
+
+    tracker.observe({"action": "ask", "target": "tv"}, {}, words,
+                    current_scene="5")
+    tracker.note_voice([{"cmd": "say", "call": "pair", "scene": "5|8"}])
+    tracker.observe({"action": "repeat", "target": "tv", "text": "ball",
+                     "why": "confirming the learner's answer"}, {}, words)
+    assert tracker.state()["answer_partials"] == 1
+
+    tracker.observe({"action": "ask", "target": "tv"}, {}, words,
+                    current_scene="5")
+    tracker.note_voice([{"cmd": "say", "call": "pair", "scene": "4|8"}])
+    tracker.observe({"action": "repeat", "target": "tv", "text": "ball",
+                     "why": "confirming the learner's answer"}, {}, words)
+    assert tracker.state()["answer_mismatches"] == 1
+    assert tracker.state()["answer_accuracy"] == 0.3333
+
+
+def test_evaluation_reports_answer_accuracy(tmp_path):
+    from core.evaluation import evaluate
+
+    state = {
+        "turns": 5, "asks": 1, "responses": 1, "confirmed": 1,
+        "timeouts": 0, "corrections": 0, "response_rate": 1.0,
+        "confirmation_rate": 1.0, "single_answer_rate": 1.0,
+        "answer_matches": 1, "answer_partials": 0,
+        "answer_mismatches": 0, "answer_accuracy": 1.0,
+    }
+    (tmp_path / "communication_state.json").write_text(
+        json.dumps(state), encoding="utf-8")
+    metrics = evaluate(str(tmp_path))
+    assert metrics["communication"]["answer_accuracy"] == 1.0
+    assert metrics["communication"]["answer_matches"] == 1

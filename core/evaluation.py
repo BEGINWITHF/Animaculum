@@ -267,6 +267,13 @@ def summarize(states, now=None):
             "single_answer_rate": communication.get("single_answer_rate"),
             "answer_kinds": communication.get("answer_kinds") or {},
             "response_kinds": communication.get("response_kinds") or {},
+            "answer_matches": int(
+                communication.get("answer_matches", 0) or 0),
+            "answer_partials": int(
+                communication.get("answer_partials", 0) or 0),
+            "answer_mismatches": int(
+                communication.get("answer_mismatches", 0) or 0),
+            "answer_accuracy": communication.get("answer_accuracy"),
         },
     }
 
@@ -335,6 +342,11 @@ def format_report(metrics, data_root="data"):
            val(m["communication"]["confirmation_rate"]),
            val(m["communication"].get("single_answer_rate")),
            m["communication"]["corrections"]),
+        "  answer match/partial/mismatch %d/%d/%d   accuracy %s"
+        % (m["communication"]["answer_matches"],
+           m["communication"]["answer_partials"],
+           m["communication"]["answer_mismatches"],
+           val(m["communication"]["answer_accuracy"])),
         "NOTE",
         "  live-only action success / forward-model error are not saved",
         "  in world_state.json and are shown by the operator panel instead.",
@@ -614,6 +626,8 @@ HISTORY_FIELDS = (
         m.get("communication") or {}).get("confirmation_rate")),
     ("communication.single_answer_rate", lambda m: (
         m.get("communication") or {}).get("single_answer_rate")),
+    ("communication.answer_accuracy", lambda m: (
+        m.get("communication") or {}).get("answer_accuracy")),
 )
 
 

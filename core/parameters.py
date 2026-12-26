@@ -1008,12 +1008,16 @@ TEACHER_LOOK_RECENT_S = 0.6
 # and wait for the learner's word; repeat when it vocalises (answer), or
 # name it after the timeout as a correction.  These are engineering
 # assumptions for the first communication task, not measured child data.
-# # ASSUMPTION (engineering): 3 exposures, every 5 turns, 15 simulated
-# seconds to answer, 20 simulated seconds cooldown between questions.
+# # ASSUMPTION (engineering): 3 exposures, every 5 turns, 25 simulated
+# seconds to answer, 12 simulated seconds cooldown between questions.
+# 2026-12-26: with 15 s timeout / 20 s cooldown and observed learner voice
+# cadence, ~52% of asks timed out (1014 timeouts vs 745 responses over
+# 37 min at 21:27-22:04); a longer wait captures more spontaneous naming
+# while a shorter cooldown keeps the ask cycle length about the same.
 DIALOGUE_ASK_EVERY_TURNS = 5
 DIALOGUE_ASK_MIN_EXPOSURES = 3
-DIALOGUE_ASK_TIMEOUT_S = 15.0
-DIALOGUE_ASK_COOLDOWN_S = 20.0
+DIALOGUE_ASK_TIMEOUT_S = 25.0
+DIALOGUE_ASK_COOLDOWN_S = 12.0
 
 # Evaluation history is an operator trend file, not a memory (DATA-5).  A
 # ten-minute snapshot is ~2 kB, so 2,000 rows is roughly two weeks; the file

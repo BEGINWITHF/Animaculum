@@ -447,3 +447,27 @@ def test_the_teacher_waits_for_the_learner_to_finish_speaking():
     quiet.tv_on = True
     quiet.teacher_action({"action": "say", "target": "tv"}, CvVoice())
     assert abs(quiet._events[-1][0] - 0.15) < 1e-9
+
+
+def test_asking_silences_screen_loops_until_the_teacher_answers():
+    from core.teacher_voice import CvVoice
+
+    habitat = Habitat()
+    habitat.tv_on = True
+    before = float(np.abs(habitat.audio(0.5)).mean())
+
+    habitat.teacher_action({"action": "ask", "target": "tv"})
+    quiet = float(np.abs(habitat.audio(0.5)).mean())
+    assert quiet < before * 0.25
+
+    # Waiting points keep the screen silent.
+    habitat.teacher_action({"action": "point", "target": "tv",
+                            "why": "waiting for the learner's word"})
+    quiet2 = float(np.abs(habitat.audio(0.5)).mean())
+    assert quiet2 < before * 0.25
+
+    # A contingent repeat ends the silent wait and puts speech back in air.
+    habitat.teacher_action({"action": "repeat", "target": "tv",
+                            "text": "ball"}, CvVoice())
+    after = float(np.abs(habitat.audio(0.5)).mean())
+    assert after > quiet * 2.0

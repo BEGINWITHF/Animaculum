@@ -198,6 +198,7 @@ class Habitat:
         self._joint_last = None
         self._bot_voice_at = -1e9
         self._bot_voice_until = -1e9
+        self._quiet_audio = False
         self._last_look = {}
         self._press_flash = 0.0
         self._reach_flash = 0.0
@@ -455,6 +456,17 @@ class Habitat:
         """
         name = str((action or {}).get("action") or "").lower()
         target = (action or {}).get("target")
+        if name == "ask":
+            # While the teacher waits for an answer, screen loops stay
+            # silent so the learner hears only its own voice and the
+            # teacher's contingent response, not the television echoing the
+            # word it was asked to name (2026-12-26).
+            self._quiet_audio = True
+        elif name == "point" and (action or {}).get("why") == (
+                "waiting for the learner's word"):
+            pass
+        else:
+            self._quiet_audio = False
         if name in ("say", "repeat", "look", "point", "ask"):
             self.caregiver_auto = False
         if name in ("say", "repeat"):
@@ -893,28 +905,32 @@ class Habitat:
 
         tv_program = self.tv_program_index()
         phone_program = self.phone_program_index()
-        if self.tv_on:
-            if self._tv_feed_audio is not None and len(self._tv_feed_audio):
-                self._add_loop(out, self._tv_feed_audio,
-                               0.95 * self._gain(3.0, 0.1), start)
-            else:
-                self._add_loop(out, self._tv_loops[tv_program],
-                               1.55 * self._gain(3.0, 0.1), start)
-            if self.caregiver_auto:
-                self._add_loop(out, self._care_tv_loops[tv_program],
-                               1.55 * self._gain(self.caregiver["x"],
-                                                 self.caregiver["y"]), start)
-        if self.phone_on:
-            if self._phone_feed_audio is not None and len(self._phone_feed_audio):
-                self._add_loop(out, self._phone_feed_audio,
-                               0.80 * self._gain(5.12, 1.95), start)
-            else:
-                self._add_loop(out, self._phone_loops[phone_program],
-                               1.10 * self._gain(5.12, 1.95), start)
-            if self.caregiver_auto:
-                self._add_loop(out, self._care_phone_loops[phone_program],
-                               1.55 * self._gain(self.caregiver["x"],
-                                                 self.caregiver["y"]), start)
+        if not self._quiet_audio:
+            if self.tv_on:
+                if self._tv_feed_audio is not None and len(self._tv_feed_audio):
+                    self._add_loop(out, self._tv_feed_audio,
+                                   0.95 * self._gain(3.0, 0.1), start)
+                else:
+                    self._add_loop(out, self._tv_loops[tv_program],
+                                   1.55 * self._gain(3.0, 0.1), start)
+                if self.caregiver_auto:
+                    self._add_loop(out, self._care_tv_loops[tv_program],
+                                   1.55 * self._gain(self.caregiver["x"],
+                                                     self.caregiver["y"]),
+                                   start)
+            if self.phone_on:
+                if (self._phone_feed_audio is not None
+                        and len(self._phone_feed_audio)):
+                    self._add_loop(out, self._phone_feed_audio,
+                                   0.80 * self._gain(5.12, 1.95), start)
+                else:
+                    self._add_loop(out, self._phone_loops[phone_program],
+                                   1.10 * self._gain(5.12, 1.95), start)
+                if self.caregiver_auto:
+                    self._add_loop(out, self._care_phone_loops[phone_program],
+                                   1.55 * self._gain(self.caregiver["x"],
+                                                     self.caregiver["y"]),
+                                   start)
 
         begin = self.time
         end = begin + seconds

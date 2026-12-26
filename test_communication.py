@@ -263,3 +263,23 @@ def test_evaluation_reports_answer_accuracy(tmp_path):
     metrics = evaluate(str(tmp_path))
     assert metrics["communication"]["answer_accuracy"] == 1.0
     assert metrics["communication"]["answer_matches"] == 1
+
+
+def test_confirmation_is_credited_after_the_teacher_speech_arrives():
+    class Words:
+        social_confirmed = 0
+        social_mismatches = 0
+
+    tracker = CommunicationTracker()
+    words = Words()
+    tracker.observe({"action": "ask", "target": "tv"}, {}, words)
+    tracker.observe({"action": "repeat", "target": "tv", "text": "ball",
+                     "why": "confirming the learner's answer"}, {}, words)
+    # The teacher waits for the learner's own utterance to end; the heard
+    # repetition can arrive several loop turns after the repeat action.
+    for _ in range(4):
+        tracker.observe(None, {}, words)
+    words.social_confirmed = 1
+    state = tracker.observe(None, {}, words)
+    assert state["confirmed"] == 1
+    assert state["confirmation_rate"] == 1.0

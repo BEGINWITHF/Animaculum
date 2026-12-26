@@ -173,6 +173,9 @@ class CommunicationTracker:
         self._prev_confirmed = None
         self._prev_mismatches = None
         self._confirm_grace = 0
+        # Turns to keep watching after a contingent repeat: the caregiver
+        # waits for the learner's own utterance to finish, so its PCM can
+        # arrive several loop steps after the repeat action (2026-12-26).
         self.answer_kinds = {key: 0 for key in (
             "name", "pair", "triple", "imitation", "call", "other")}
         self.response_kinds = {key: 0 for key in self.answer_kinds}
@@ -239,7 +242,7 @@ class CommunicationTracker:
                 self.answer_mismatches += 1
             self._awaiting_answer = False
             self._pending_answer = None
-            self._confirm_grace = 2
+            self._confirm_grace = 6
         elif name == "say" and (action or {}).get(
                 "why") == "teaching after no answer":
             self.timeouts += 1

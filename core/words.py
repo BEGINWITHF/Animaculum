@@ -1245,12 +1245,17 @@ class Words:
         returns True; the pending phrase is consumed so one response cannot
         confirm repeatedly.
 
-        For a two-word phrase the pending record carries both scenes and a
-        boundary; the heard `units` must repeat the whole sequence, and each
-        half is counted against its own form.  A phrase of at least
+        For a multi-word phrase the pending record carries the component
+        scenes and boundaries.  A repeat of the whole sequence confirms each
+        component once.  A single-word repeat that names one of those
+        components - the teacher confirming an ask after the learner answered
+        with a pair/triple - confirms only that component, provided its scene
+        is the one heard.  The pending phrase is consumed on either match so
+        one reply confirms once.  A phrase of at least
         `PAIR_REPEAT_MIN_UNITS` syllables also accepts one edit (a dropped,
-        added or substituted syllable) so microphone noise does not lose a
-        genuine repetition; shorter phrases require an exact match.
+        added or substituted syllable) for a whole-sequence repeat so
+        microphone noise does not lose a genuine repetition; shorter phrases
+        require an exact match.
         """
         pending = getattr(self, "_expected_understanding", None)
         if not isinstance(pending, dict):
@@ -1259,40 +1264,42 @@ class Words:
         if now - float(pending.get("at", now)) > P.SOCIAL_CONTINGENCY_WINDOW_S:
             self._expected_understanding = None
             return False
+        scenes = None
+        boundaries = None
         if pending.get("first") and pending.get("second"):
+            scenes = [str(pending["first"]), str(pending["second"])]
+            boundaries = [int(pending.get("boundary", 0))]
+        elif pending.get("scenes"):
+            scenes = [str(value) for value in (pending.get("scenes") or [])]
+            boundaries = [int(value)
+                          for value in (pending.get("boundaries") or [])]
+        if scenes:
             if units is None:
                 return False
             expected = [int(unit) for unit in pending.get("units", [])]
             heard = [int(unit) for unit in units]
+            ends = boundaries + [len(expected)]
             if heard != expected:
+                # The caregiver repeated one component word while the pending
+                # utterance was a multi-word answer: confirm only that word.
+                if scene is not None and str(scene) in scenes:
+                    index = scenes.index(str(scene))
+                    start = 0 if index == 0 else ends[index - 1]
+                    end = ends[index]
+                    self._expected_understanding = None
+                    self.bind_phrase(scenes[index], expected[start:end],
+                                     count=1)
+                    self.social_confirmed += 1
+                    return True
                 if len(expected) < int(P.PAIR_REPEAT_MIN_UNITS):
                     return False
                 if self._sequence_edit_distance(heard, expected) > int(
                         P.PAIR_REPEAT_MAX_EDITS):
                     return False
-            boundary = int(pending.get("boundary", 0))
-            self._expected_understanding = None
-            self.bind_phrase(pending["first"], expected[:boundary], count=1)
-            self.bind_phrase(pending["second"], expected[boundary:], count=1)
-            self.social_confirmed += 1
-            return True
-        if pending.get("scenes"):
-            if units is None:
-                return False
-            expected = [int(unit) for unit in pending.get("units", [])]
-            heard = [int(unit) for unit in units]
-            if heard != expected:
-                if len(expected) < int(P.PAIR_REPEAT_MIN_UNITS):
-                    return False
-                if self._sequence_edit_distance(heard, expected) > int(
-                        P.PAIR_REPEAT_MAX_EDITS):
-                    return False
-            scenes = list(pending.get("scenes") or [])
-            ends = list(pending.get("boundaries") or []) + [len(expected)]
             self._expected_understanding = None
             start = 0
-            for scene, end in zip(scenes, ends):
-                self.bind_phrase(scene, expected[start:end], count=1)
+            for component, end in zip(scenes, ends):
+                self.bind_phrase(component, expected[start:end], count=1)
                 start = end
             self.social_confirmed += 1
             return True

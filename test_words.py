@@ -1250,3 +1250,57 @@ def test_naming_bias_strengthens_with_vocabulary_experience():
     assert answer["novel"] is True
     assert answer["best"][1] == "new"
     assert answer["best"][0] == pytest.approx(words.naming_prior())
+
+
+def test_a_single_word_repeat_confirms_one_component_of_a_pair():
+    words = Words()
+    words.bind_phrase("red", [0], count=1)
+    words.bind_phrase("cup", [1, 2], count=1)
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1, now=10.0)
+
+    # The teacher asked for the cup and repeated that single word, while the
+    # learner's answer was the pair: only the named component is confirmed.
+    assert words.acknowledge_hearing("cup", now=11.0, units=[1, 2]) is True
+    assert words.phrases[("red", (0,))] == 1
+    assert words.phrases[("cup", (1, 2))] == 2
+    assert words.social_confirmed == 1
+    # The pending phrase is consumed; another repeat cannot confirm again.
+    assert words.acknowledge_hearing("red", now=11.2, units=[0]) is False
+    assert words.social_confirmed == 1
+
+
+def test_a_single_word_repeat_confirms_one_component_of_a_triple():
+    words = Words()
+    words.bind_phrase("red", [0], count=1)
+    words.bind_phrase("cup", [1, 2], count=1)
+    words.bind_phrase("plate", [3], count=1)
+    words.expect_sequence_understanding(
+        ["red", "cup", "plate"], [0, 1, 2, 3], [1, 3], now=10.0)
+
+    assert words.acknowledge_hearing("cup", now=11.0, units=[1, 2]) is True
+    assert words.phrases[("red", (0,))] == 1
+    assert words.phrases[("cup", (1, 2))] == 2
+    assert words.phrases[("plate", (3,))] == 1
+    assert words.social_confirmed == 1
+
+
+def test_component_confirmation_requires_a_matching_scene_and_window():
+    words = Words()
+    words.bind_phrase("red", [0], count=1)
+    words.bind_phrase("cup", [1, 2], count=1)
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1, now=10.0)
+
+    late = 10.0 + P.SOCIAL_CONTINGENCY_WINDOW_S + 0.1
+    assert words.acknowledge_hearing("cup", now=late, units=[1, 2]) is False
+    assert words.social_confirmed == 0
+
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1, now=20.0)
+    # A word that is not one of the pair's components is not a confirmation.
+    assert words.acknowledge_hearing("plate", now=21.0, units=[3]) is False
+    assert words.social_confirmed == 0
+    # A complete sequence repeat still confirms both components.
+    assert words.acknowledge_hearing(
+        "red", now=21.5, units=[0, 1, 2]) is True
+    assert words.phrases[("red", (0,))] == 2
+    assert words.phrases[("cup", (1, 2))] == 2
+    assert words.social_confirmed == 1

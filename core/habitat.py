@@ -197,6 +197,7 @@ class Habitat:
         self.joint_attention_episodes = 0
         self._joint_last = None
         self._bot_voice_at = -1e9
+        self._bot_voice_until = -1e9
         self._last_look = {}
         self._press_flash = 0.0
         self._reach_flash = 0.0
@@ -471,7 +472,16 @@ class Habitat:
                 samples = _vowel(f1, f2, 300)
             samples = np.asarray(samples, dtype=np.float32).reshape(-1)
             if samples.size:
-                self._events.append((self.time + 0.15, samples * 0.9))
+                # Turn-taking: a caregiver does not start talking over the
+                # learner's still-playing utterance.  Wait for the learner's
+                # own scheduled speech to finish before placing the word in
+                # the room; otherwise the two voices overlap in one buffer
+                # and the learner's own-voice gate hides the caregiver.
+                start = self.time + 0.15
+                bot_until = float(getattr(self, "_bot_voice_until", -1e9))
+                if bot_until > start:
+                    start = bot_until + 0.05
+                self._events.append((start, samples * 0.9))
                 self.teacher["last_said"] = text
                 self.teacher["gaze"] = target or "bot"
             # A point at a different thing is stale once another word is
@@ -946,6 +956,9 @@ class Habitat:
                     if hz > 0:
                         self._events.append((at, _tone(hz, ms)))
                     at += max(0.0, ms / 1000.0)
+        if commands:
+            self._bot_voice_until = max(
+                float(getattr(self, "_bot_voice_until", -1e9)), float(at))
 
 
 class HabitatEye:

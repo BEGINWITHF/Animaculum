@@ -424,3 +424,22 @@ def test_each_scene_program_lands_in_a_distinct_visual_category(tmp_path):
             assert keys[first] == keys[again]
         assert len(set(keys[:3] if kind == "tv" else keys[:2])) == (
             3 if kind == "tv" else 2)
+
+
+def test_the_teacher_waits_for_the_learner_to_finish_speaking():
+    from core.teacher_voice import CvVoice
+
+    habitat = Habitat()
+    habitat.tv_on = True
+    habitat.speak([{"cmd": "say", "f1": 700, "f2": 1200,
+                    "ms": 250, "onset": "stop"}])
+    bot_until = habitat._bot_voice_until
+    assert bot_until >= 0.25
+    habitat.teacher_action({"action": "say", "target": "tv"}, CvVoice())
+    teacher_at = habitat._events[-1][0]
+    assert teacher_at >= bot_until
+    # With no learner speech the caregiver still starts promptly.
+    quiet = Habitat()
+    quiet.tv_on = True
+    quiet.teacher_action({"action": "say", "target": "tv"}, CvVoice())
+    assert abs(quiet._events[-1][0] - 0.15) < 1e-9

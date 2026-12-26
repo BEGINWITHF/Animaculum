@@ -1310,7 +1310,8 @@ def test_a_contingent_repeat_survives_the_next_teacher_turn_delay():
     words = Words()
     words.bind_phrase("cup", [0])
     words.expect_understanding("cup", [0], now=10.0)
-    # Teacher turns are 3 s apart plus loop/ingest latency; a repeat on the
+    # Teacher turns are 3 s apart, the caregiver waits for the learner's
+    # utterance to end, then loop/ingest latency follows: a repeat on the
     # next turn must still fall inside the window.
-    assert words.acknowledge_hearing("cup", now=14.0) is True
+    assert words.acknowledge_hearing("cup", now=17.0) is True
     assert words.social_confirmed == 1

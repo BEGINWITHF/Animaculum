@@ -242,7 +242,7 @@ class CommunicationTracker:
                 self.answer_mismatches += 1
             self._awaiting_answer = False
             self._pending_answer = None
-            self._confirm_grace = 6
+            self._confirm_grace = 10
         elif name == "say" and (action or {}).get(
                 "why") == "teaching after no answer":
             self.timeouts += 1

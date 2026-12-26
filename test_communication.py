@@ -277,7 +277,7 @@ def test_confirmation_is_credited_after_the_teacher_speech_arrives():
                      "why": "confirming the learner's answer"}, {}, words)
     # The teacher waits for the learner's own utterance to end; the heard
     # repetition can arrive several loop turns after the repeat action.
-    for _ in range(4):
+    for _ in range(7):
         tracker.observe(None, {}, words)
     words.social_confirmed = 1
     state = tracker.observe(None, {}, words)

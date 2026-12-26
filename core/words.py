@@ -737,19 +737,29 @@ class Words:
                 form = [best[0][1]] if best else []
             if not form:
                 continue
-            if heard == form:
-                score = 1.0
-            else:
-                shared = len(set(heard) & set(form))
-                if not shared:
-                    continue
-                overlap = shared / max(len(set(heard)), len(set(form)))
-                positions = sum(1 for a, b in zip(heard, form) if a == b)
-                position = positions / max(len(heard), len(form))
-                score = 0.4 * overlap + 0.6 * position
-            scored.append((round(float(score), 4), scene))
+            score = self._form_score(heard, form)
+            if score <= 0.0:
+                continue
+            scored.append((score, scene))
         scored.sort(reverse=True)
         return scored
+
+    @staticmethod
+    def _form_score(heard, form):
+        """How well a heard unit sequence matches a known word form."""
+        heard = [int(unit) for unit in heard]
+        form = [int(unit) for unit in form]
+        if not heard or not form:
+            return 0.0
+        if heard == form:
+            return 1.0
+        shared = len(set(heard) & set(form))
+        if not shared:
+            return 0.0
+        overlap = shared / max(len(set(heard)), len(set(form)))
+        positions = sum(1 for a, b in zip(heard, form) if a == b)
+        position = positions / max(len(heard), len(form))
+        return round(float(0.4 * overlap + 0.6 * position), 4)
 
     def naming_prior(self):
         """Mutual-exclusivity pull toward an unnamed referent, by experience."""
@@ -1235,6 +1245,31 @@ class Words:
             previous = current
         return previous[-1]
 
+    def _units_consistent(self, heard, expected):
+        """
+        Is a heard unit sequence a repetition of the form we produced?
+
+        Exact repetition, the noisy-phrase edit tolerance, or a homophone
+        tie: if the pending form scores at least as high as the best scene
+        `comprehend` ranks for the same heard units, the sound is consistent
+        with the form we meant even when another scene shares its sound.
+        """
+        heard = [int(unit) for unit in (heard or [])]
+        expected = [int(unit) for unit in (expected or [])]
+        if not heard or not expected:
+            return False
+        if heard == expected:
+            return True
+        if len(expected) >= int(P.PAIR_REPEAT_MIN_UNITS) and                 self._sequence_edit_distance(heard, expected) <= int(
+                    P.PAIR_REPEAT_MAX_EDITS):
+            return True
+        own = self._form_score(heard, expected)
+        if own <= 0.0:
+            return False
+        ranked = self.comprehend(heard)
+        best = float(ranked[0][0]) if ranked else 0.0
+        return own >= best - 1e-6
+
     def acknowledge_hearing(self, scene=None, now=None, units=None):
         """
         Did the world just answer with the form we produced?  If so, confirm it.
@@ -1282,12 +1317,26 @@ class Words:
             if heard != expected:
                 # The caregiver repeated one component word while the pending
                 # utterance was a multi-word answer: confirm only that word.
+                component = None
                 if scene is not None and str(scene) in scenes:
-                    index = scenes.index(str(scene))
-                    start = 0 if index == 0 else ends[index - 1]
-                    end = ends[index]
+                    component = scenes.index(str(scene))
+                else:
+                    # A homophone may make the top scene wrong; a heard
+                    # slice that exactly repeats one component still names it.
+                    for index, end in enumerate(ends):
+                        start = 0 if index == 0 else ends[index - 1]
+                        part = expected[start:end]
+                        if heard == part or (
+                                len(part) >= int(P.PAIR_REPEAT_MIN_UNITS)
+                                and self._sequence_edit_distance(heard, part)
+                                <= int(P.PAIR_REPEAT_MAX_EDITS)):
+                            component = index
+                            break
+                if component is not None:
+                    start = 0 if component == 0 else ends[component - 1]
+                    end = ends[component]
                     self._expected_understanding = None
-                    self.bind_phrase(scenes[index], expected[start:end],
+                    self.bind_phrase(scenes[component], expected[start:end],
                                      count=1)
                     self.social_confirmed += 1
                     return True
@@ -1303,10 +1352,15 @@ class Words:
                 start = end
             self.social_confirmed += 1
             return True
-        if not scene or str(scene) != pending.get("scene"):
+        pending_scene = str(pending.get("scene") or "")
+        expected = [int(unit) for unit in (pending.get("units") or [])]
+        matches_scene = bool(scene) and str(scene) == pending_scene
+        matches_units = (units is not None
+                         and self._units_consistent(units, expected))
+        if not (matches_scene or matches_units):
             return False
         self._expected_understanding = None
-        self.bind_phrase(pending["scene"], pending["units"], count=1)
+        self.bind_phrase(pending_scene, expected, count=1)
         self.social_confirmed += 1
         return True
 

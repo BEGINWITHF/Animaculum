@@ -1315,3 +1315,52 @@ def test_a_contingent_repeat_survives_the_next_teacher_turn_delay():
     # next turn must still fall inside the window.
     assert words.acknowledge_hearing("cup", now=17.0) is True
     assert words.social_confirmed == 1
+
+
+def test_a_homophone_tie_confirms_the_scene_we_named():
+    words = Words()
+    words.bind_phrase("aa_phone", [7, 7], count=1)
+    words.bind_phrase("zz_tv", [7], count=1)
+    words.scenes["aa_phone"] = 2
+    words.scenes["zz_tv"] = 2
+    words.expect_understanding("aa_phone", [7, 7], now=10.0)
+
+    # The top comprehension pick is zz_tv, but the heard units are equally
+    # consistent with the form we produced: this is a homophone tie.
+    top = words.comprehend([7, 1])[0][1] if words.comprehend([7, 1]) else None
+    assert top == "zz_tv"
+    assert words.acknowledge_hearing("zz_tv", now=11.0, units=[7, 1]) is True
+    assert words.phrases[("aa_phone", (7, 7))] == 2
+    assert words.phrases[("zz_tv", (7,))] == 1
+    assert words.social_confirmed == 1
+
+
+def test_a_heard_form_without_a_scene_can_confirm_by_units():
+    words = Words()
+    words.bind_phrase("cup", [0, 1], count=1)
+    words.expect_understanding("cup", [0, 1], now=10.0)
+    assert words.acknowledge_hearing(None, now=11.0, units=[0, 1]) is True
+    assert words.phrases[("cup", (0, 1))] == 2
+    assert words.social_confirmed == 1
+
+
+def test_a_different_form_does_not_confirm_by_units():
+    words = Words()
+    words.bind_phrase("cup", [0, 1], count=1)
+    words.bind_phrase("plate", [2, 3], count=1)
+    words.scenes["cup"] = 2
+    words.scenes["plate"] = 2
+    words.expect_understanding("cup", [0, 1], now=10.0)
+    assert words.acknowledge_hearing("plate", now=11.0, units=[2, 3]) is False
+    assert words.social_confirmed == 0
+
+
+def test_a_component_slice_confirms_without_a_heard_scene():
+    words = Words()
+    words.bind_phrase("red", [0], count=1)
+    words.bind_phrase("cup", [1, 2], count=1)
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1, now=10.0)
+    assert words.acknowledge_hearing(None, now=11.0, units=[1, 2]) is True
+    assert words.phrases[("red", (0,))] == 1
+    assert words.phrases[("cup", (1, 2))] == 2
+    assert words.social_confirmed == 1

@@ -588,3 +588,19 @@ def test_the_cv_voice_speaks_every_room_word_distinctly():
                for word in ("ball", "outside", "cup", "wave")}
     assert all(value.size > 0 for value in samples.values())
     assert len({value.tobytes() for value in samples.values()}) == 4
+
+
+def test_a_stale_look_no_longer_counts_as_looking_at_the_screen():
+    from core import parameters as P
+
+    habitat = Habitat()
+    habitat.tv_on = True
+    habitat.time = 10.0
+    habitat._last_look["tv"] = 10.0 - P.TEACHER_LOOK_RECENT_S - 0.1
+    habitat.agent.update({"x": 3.0, "y": 2.0, "heading": 2.8})
+    observation = habitat.teacher_observation()
+    assert observation["bot"]["looking_at"] is None
+
+    habitat._last_look["tv"] = habitat.time - 0.1
+    observation = habitat.teacher_observation()
+    assert observation["bot"]["looking_at"] == "tv"

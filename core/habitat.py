@@ -401,7 +401,8 @@ class Habitat:
         looked, nearest = None, 1e9
         for name, x, y, on, word in candidates:
             current = self._looking_at(x, y)
-            recent = (self.time - self._last_look.get(name, -1e9)) <= 2.0
+            recent = (self.time - self._last_look.get(name, -1e9)) <= float(
+                P.TEACHER_LOOK_RECENT_S)
             if not current and not recent:
                 continue
             distance = math.hypot(x - self.agent["x"], y - self.agent["y"])

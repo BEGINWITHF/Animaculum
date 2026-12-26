@@ -998,6 +998,11 @@ TEACHER_MAX_NO_SPACE_CHARS = 4
 # turn to answer contingently.  # ASSUMPTION: 3.5 s = one turn period plus a
 # small window; not a measured duration.
 TEACHER_VOCAL_RECENT_S = 3.5
+# A learner who looked away from a screen is no longer looking at it just
+# because it was within the old two-second gaze window; keep only a short
+# glance-recent allowance so asks and responses are judged on current gaze.
+# # ASSUMPTION: 0.6 simulated seconds (~one audio step) for a glance.
+TEACHER_LOOK_RECENT_S = 0.6
 # Dialogue turn-taking (2026-12-23): after the teacher has presented a
 # scene this many times, and every N teacher turns, point at it in silence
 # and wait for the learner's word; repeat when it vocalises (answer), or

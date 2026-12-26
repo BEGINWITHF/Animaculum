@@ -480,7 +480,16 @@ class Habitat:
                 start = self.time + 0.15
                 bot_until = float(getattr(self, "_bot_voice_until", -1e9))
                 if bot_until > start:
-                    start = bot_until + 0.05
+                    earliest = bot_until + 0.05
+                    # Align the delayed word just inside a 0.5 s microphone
+                    # window so the whole word lands in one heard chunk
+                    # instead of being split across two (2026-12-26).
+                    window = 0.5
+                    steps = math.ceil(
+                        (earliest - self.time - 0.02) / window)
+                    start = self.time + max(0, steps) * window + 0.02
+                    if start < earliest:
+                        start += window
                 self._events.append((start, samples * 0.9))
                 self.teacher["last_said"] = text
                 self.teacher["gaze"] = target or "bot"

@@ -438,6 +438,10 @@ def test_the_teacher_waits_for_the_learner_to_finish_speaking():
     habitat.teacher_action({"action": "say", "target": "tv"}, CvVoice())
     teacher_at = habitat._events[-1][0]
     assert teacher_at >= bot_until
+    # The delayed word starts just inside a 0.5 s heard window, so the whole
+    # word fits in one chunk.
+    assert abs((teacher_at - 0.02) % 0.5) < 1e-9
+    assert (teacher_at % 0.5) + 0.32 <= 0.5
     # With no learner speech the caregiver still starts promptly.
     quiet = Habitat()
     quiet.tv_on = True

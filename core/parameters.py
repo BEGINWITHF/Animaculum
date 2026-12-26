@@ -958,10 +958,14 @@ VOICE_TTL_S = 60.0
 #         Neuroscience 5:831-843 - social gating; Goldstein & Schwade (2008),
 #         Psychol Sci 19:1123-1129 - contingent social feedback changes
 #         infant vocal content (already cited for the voice loop).
-# # ASSUMPTION: a 3 s contingency window, a +0.08 valence step, and one extra
+# # ASSUMPTION: a 6 s contingency window, a +0.08 valence step, and one extra
 # phrase use per confirmed hearing.  None is a measured effect size for this
 # agent; they are placeholders until its own decisions can be fitted.
-SOCIAL_CONTINGENCY_WINDOW_S = 3.0
+# The window must cover the teacher's 3 s turn period plus loop alignment and
+# audio-ingest latency: with 3.0 s the repeat on the next teacher turn often
+# arrived just after the pending phrase had expired (observed 2026-12-26:
+# only 22 confirmations from 350 answered ask turns in 27 min).
+SOCIAL_CONTINGENCY_WINDOW_S = 6.0
 SOCIAL_VALENCE_GAIN = 0.08
 # M5 pair repeated through a noisy microphone (2026-12-20): a two-word phrase
 # of at least this many syllables still counts as a contingent repeat when

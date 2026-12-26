@@ -1304,3 +1304,13 @@ def test_component_confirmation_requires_a_matching_scene_and_window():
     assert words.phrases[("red", (0,))] == 2
     assert words.phrases[("cup", (1, 2))] == 2
     assert words.social_confirmed == 1
+
+
+def test_a_contingent_repeat_survives_the_next_teacher_turn_delay():
+    words = Words()
+    words.bind_phrase("cup", [0])
+    words.expect_understanding("cup", [0], now=10.0)
+    # Teacher turns are 3 s apart plus loop/ingest latency; a repeat on the
+    # next turn must still fall inside the window.
+    assert words.acknowledge_hearing("cup", now=14.0) is True
+    assert words.social_confirmed == 1

@@ -199,12 +199,6 @@ class Habitat:
         self._bot_voice_at = -1e9
         self._bot_voice_until = -1e9
         self._quiet_audio = False
-        self._teacher_speech_until = -1e9
-        # Teacher-side recognition of the learner's own speech, for echoing
-        # a multiword answer back as PCM.  Transient only: never saved in
-        # world state and never passed to the learner.
-        self._bot_heard_words = []
-        self._bot_heard_at = -1e9
         self._last_look = {}
         self._press_flash = 0.0
         self._reach_flash = 0.0
@@ -389,17 +383,6 @@ class Habitat:
         delta = _wrap(math.atan2(dy, dx) - self.agent["heading"])
         return abs(delta) <= cone
 
-    @staticmethod
-    def _teacher_word_for_formants(f1, f2):
-        """Teacher-side word recognition from emitted formants, not labels."""
-        best, best_distance = None, float("inf")
-        for word, (wf1, wf2) in WORD_FORMANTS.items():
-            distance = (abs(float(f1) - wf1) / max(wf1, 1.0)
-                        + abs(float(f2) - wf2) / max(wf2, 1.0))
-            if distance < best_distance:
-                best, best_distance = word, distance
-        return best if best is not None and best_distance <= 0.5 else None
-
     def teacher_observation(self):
         """
         What the teacher can see and hear, in a structured form.
@@ -441,10 +424,7 @@ class Habitat:
             "bot": {"looking_at": looked,
                     "vocalizing": (
                         self.time - self._bot_voice_at) < float(
-                            P.TEACHER_VOCAL_RECENT_S),
-                    "words": (list(self._bot_heard_words)
-                              if self.time - self._bot_heard_at
-                              <= float(P.TEACHER_VOCAL_RECENT_S) else [])},
+                            P.TEACHER_VOCAL_RECENT_S)},
             "tv": {"on": bool(self.tv_on), "word": tv_word},
             "phone": {"on": bool(self.phone_on), "word": phone_word},
             "teacher": {"x": round(self.caregiver["x"], 2),
@@ -492,41 +472,17 @@ class Habitat:
             self.caregiver_auto = False
         if name in ("say", "repeat"):
             text = str((action or {}).get("text") or "").strip()
-            sequence = (action or {}).get("words")
-            if isinstance(sequence, (list, tuple)):
-                words = [str(word).strip().lower()
-                         for word in sequence if str(word).strip()][
-                             :int(P.TEACHER_SEQUENCE_MAX_WORDS)]
-            elif text:
-                words = [text]
-            else:
-                words = [self._teacher_word(target)]
-            if not words:
-                words = [self._teacher_word(target)]
-            if len(words) > 1 and not text:
-                text = " ".join(words)
-            elif not text:
-                text = words[0]
+            if not text:
+                text = self._teacher_word(target)
             samples = None
             if voice is not None:
                 try:
-                    if len(words) > 1 and hasattr(voice, "speak_sequence"):
-                        samples = voice.speak_sequence(words, target=target)
-                    else:
-                        samples = voice.speak(words[0], target=target)
+                    samples = voice.speak(text, target=target)
                 except Exception:          # noqa: BLE001 - a voice must not stop the room
                     samples = None
             if samples is None:
-                gap = np.zeros(
-                    int(round(float(P.TEACHER_SEQUENCE_GAP_S) * SAMPLE_RATE)),
-                    dtype=np.float32)
-                pieces = []
-                for index, word in enumerate(words):
-                    if index:
-                        pieces.append(gap)
-                    f1, f2 = self._formants_for_word(word, target)
-                    pieces.append(_vowel(f1, f2, 300))
-                samples = np.concatenate(pieces)
+                f1, f2 = self._formants_for_word(text, target)
+                samples = _vowel(f1, f2, 300)
             samples = np.asarray(samples, dtype=np.float32).reshape(-1)
             if samples.size:
                 # Turn-taking: a caregiver does not start talking over the
@@ -548,9 +504,6 @@ class Habitat:
                     if start < earliest:
                         start += window
                 self._events.append((start, samples * 0.9))
-                end = start + len(samples) / float(SAMPLE_RATE)
-                self._teacher_speech_until = max(
-                    float(getattr(self, "_teacher_speech_until", -1e9)), end)
                 self.teacher["last_said"] = text
                 self.teacher["gaze"] = target or "bot"
             # A point at a different thing is stale once another word is
@@ -953,9 +906,7 @@ class Habitat:
 
         tv_program = self.tv_program_index()
         phone_program = self.phone_program_index()
-        if (not self._quiet_audio
-                and self.time >= float(getattr(
-                    self, "_teacher_speech_until", -1e9))):
+        if not self._quiet_audio:
             if self.tv_on:
                 if self._tv_feed_audio is not None and len(self._tv_feed_audio):
                     self._add_loop(out, self._tv_feed_audio,
@@ -1007,18 +958,6 @@ class Habitat:
         """Put the bot's own voice into the room at its mouth."""
         if commands:
             self._bot_voice_at = self.time
-            heard = []
-            for command in commands:
-                if command.get("cmd") != "say":
-                    continue
-                f1, f2 = command.get("f1"), command.get("f2")
-                if not f1 or not f2:
-                    continue
-                word = self._teacher_word_for_formants(f1, f2)
-                if word:
-                    heard.append(word)
-            self._bot_heard_words = heard[:int(P.TEACHER_SEQUENCE_MAX_WORDS)]
-            self._bot_heard_at = self.time
         at = self.time
         for command in commands or []:
             if command.get("cmd") == "say":

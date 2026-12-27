@@ -993,16 +993,6 @@ TEACHER_FAILURE_BACKOFF_S = 30.0
 # slipping a whole sentence into one "word" turn.
 # # ASSUMPTION (engineering): four code points covers ordinary short words.
 TEACHER_MAX_NO_SPACE_CHARS = 4
-# A multi-word teacher utterance is a sequence of known CV words placed as
-# PCM with a short silence between them; the same 250 ms phrase gap the
-# learner's own mouth uses gives the ear an energy valley between words.
-# # ASSUMPTION (engineering): mirrors VOICE_PHRASE_GAP_MS; not a measured
-# caregiver pause.
-TEACHER_SEQUENCE_GAP_S = 0.25
-# A multiword echo can repeat a pair/triple's syllables one token per
-# learned unit; three words of at most three syllables each.
-# # ASSUMPTION (engineering): bounded by VOICE_SYLLABLES_MAX * 3.
-TEACHER_SEQUENCE_MAX_WORDS = 9
 # The teacher has a turn every ~3 s (TeacherLoop period), while a learner
 # utterance should stay audible as "just vocalised" long enough for the next
 # turn to answer contingently.  # ASSUMPTION: 3.5 s = one turn period plus a

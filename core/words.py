@@ -1270,25 +1270,6 @@ class Words:
         best = float(ranked[0][0]) if ranked else 0.0
         return own >= best - 1e-6
 
-    def continue_understanding(self, now=None):
-        """
-        The caregiver's reply has started and is still arriving across chunks.
-
-        A contingent reply must *begin* inside SOCIAL_CONTINGENCY_WINDOW_S;
-        once it begins, a multi-word echo takes several chunks to finish, so
-        refresh the pending timestamp while those chunks arrive.  Returns True
-        when the pending phrase was still alive and was refreshed.
-        """
-        pending = getattr(self, "_expected_understanding", None)
-        if not isinstance(pending, dict):
-            return False
-        now = time.time() if now is None else float(now)
-        if now - float(pending.get("at", now)) > P.SOCIAL_CONTINGENCY_WINDOW_S:
-            self._expected_understanding = None
-            return False
-        pending["at"] = now
-        return True
-
     def acknowledge_hearing(self, scene=None, now=None, units=None):
         """
         Did the world just answer with the form we produced?  If so, confirm it.

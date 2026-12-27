@@ -585,9 +585,9 @@ def test_the_prompt_uses_the_words_of_the_current_scenes():
 def test_the_cv_voice_speaks_every_room_word_distinctly():
     voice = CvVoice()
     samples = {word: voice.speak(word)
-               for word in ("ball", "outside", "cup", "wave")}
+               for word in ("ball", "outside", "cup", "wave", "moon")}
     assert all(value.size > 0 for value in samples.values())
-    assert len({value.tobytes() for value in samples.values()}) == 4
+    assert len({value.tobytes() for value in samples.values()}) == 5
 
 
 def test_a_stale_look_no_longer_counts_as_looking_at_the_screen():

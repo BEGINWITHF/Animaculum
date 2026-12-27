@@ -53,10 +53,15 @@ TV_PROGRAMS = (
     {"word": "ball", "f1": 700.0, "f2": 1200.0},
     {"word": "cup", "f1": 320.0, "f2": 700.0},
     {"word": "wave", "f1": 1100.0, "f2": 2500.0},
+    # 2026-12-28 new referent: audio precheck gives a new sound unit in
+    # 30/32 rooms; visual precheck passes canonical TV view (<0.85).
+    {"word": "moon", "f1": 130.0, "f2": 560.0},
 )
 PHONE_PROGRAMS = (
     {"word": "outside", "f1": 300.0, "f2": 2200.0},
     {"word": "wave", "f1": 1100.0, "f2": 2500.0},
+    # Same new word on the phone screen with a different visual scene.
+    {"word": "moon", "f1": 130.0, "f2": 560.0},
 )
 WORD_FORMANTS = {
     program["word"]: (program["f1"], program["f2"])
@@ -699,10 +704,24 @@ class Habitat:
             cv2.ellipse(image, (99, 45), (9, 13), 0, 0, 360,
                         (30, 220, 240), 4)
             cv2.rectangle(image, (62, 22), (100, 28), (20, 150, 200), -1)
-        else:
+        elif program == 2:
             # A yellow top half over a black bottom half: a third scene,
             # visually far from both the ball and the cup.
             image[:height // 2] = (0, 255, 255)
+        else:
+            # A fourth scene for the new moon word: purple field, pale
+            # diamond and bright disc.  Distinct from the other TV scenes
+            # under the canonical view (operator precheck).
+            image[:] = (6, 2, 112)
+            pts = np.array([[80, 2], [157, 45], [80, 87], [2, 45]],
+                           dtype=np.int32)
+            cv2.fillPoly(image, [pts], (57, 186, 164))
+            cv2.circle(image, (80, 45), 15, (88, 196, 163), -1)
+            image[:2, :] = (18, 18, 20)
+            image[-2:, :] = (18, 18, 20)
+            image[:, :2] = (18, 18, 20)
+            image[:, -2:] = (18, 18, 20)
+            return image
         cv2.rectangle(image, (0, 0), (width - 1, height - 1), (18, 18, 20), 5)
         return image
 
@@ -723,13 +742,25 @@ class Habitat:
             image[height // 2:] = (72, 120, 62)        # ground
             cv2.rectangle(image, (16, 72), (26, 120), (86, 62, 38), -1)
             cv2.circle(image, (21, 62), 20, (54, 112, 54), -1)
-        else:
+        elif program == 1:
             # Blue and yellow horizontal bands: a second scene with a
             # different hue pattern and texture from the outdoor scene.
             image[:] = (255, 0, 0)
             for yy in range(0, height, 10):
                 if (yy // 10) % 2 == 0:
                     image[yy:yy + 10, :] = (0, 255, 255)
+        else:
+            # Third phone scene for the new moon word: two-colour checker.
+            image[:] = (141, 136, 70)
+            step = 16
+            for yy in range(0, height, step):
+                for xx in range(0, width, step):
+                    if ((xx // step) + (yy // step)) % 2 == 0:
+                        image[yy:yy + step, xx:xx + step] = (83, 25, 46)
+            image[:2, :] = (18, 18, 20)
+            image[-2:, :] = (18, 18, 20)
+            image[:, :2] = (18, 18, 20)
+            image[:, -2:] = (18, 18, 20)
         return image
 
     def _caregiver_image(self, gaze=None):

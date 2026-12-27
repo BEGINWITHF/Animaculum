@@ -377,9 +377,14 @@ def test_each_screen_cycles_its_scenes_and_words():
     habitat.time = 2 * PROGRAM_PERIOD_S + 10.0
     third = habitat.teacher_observation()
     assert third["tv"]["word"] == "wave"
-    assert third["phone"]["word"] == "outside"
+    assert third["phone"]["word"] == "moon"
 
     habitat.time = 3 * PROGRAM_PERIOD_S + 10.0
+    fourth = habitat.teacher_observation()
+    assert fourth["tv"]["word"] == "moon"
+    assert fourth["phone"]["word"] == "outside"
+
+    habitat.time = 4 * PROGRAM_PERIOD_S + 10.0
     again = habitat.teacher_observation()
     assert again["tv"]["word"] == "ball"
     assert again["phone"]["word"] == "wave"
@@ -396,7 +401,7 @@ def test_scene_program_words_never_enter_world_state():
     habitat.phone_on = True
     habitat.time = PROGRAM_PERIOD_S + 10.0
     state = json.dumps(habitat.state())
-    for word in ("ball", "cup", "outside", "wave"):
+    for word in ("ball", "cup", "outside", "wave", "moon"):
         assert word not in state
 
 
@@ -413,7 +418,8 @@ def test_each_scene_program_lands_in_a_distinct_visual_category(tmp_path):
             habitat.phone_on = True
             habitat.agent.update({"x": 4.3, "y": 2.9, "heading": -0.86})
         keys = []
-        sequence = (0, 1, 2, 0, 1, 2) if kind == "tv" else (0, 1, 0, 1)
+        sequence = ((0, 1, 2, 3, 0, 1, 2, 3) if kind == "tv"
+                    else (0, 1, 2, 0, 1, 2))
         for index in sequence:
             habitat.time = index * PROGRAM_PERIOD_S + 10.0
             seeing.see_frame(habitat.render(), source="world")
@@ -422,8 +428,8 @@ def test_each_scene_program_lands_in_a_distinct_visual_category(tmp_path):
             first = sequence.index(index)
             again = len(sequence) - 1 - sequence[::-1].index(index)
             assert keys[first] == keys[again]
-        assert len(set(keys[:3] if kind == "tv" else keys[:2])) == (
-            3 if kind == "tv" else 2)
+        assert len(set(keys[:4] if kind == "tv" else keys[:3])) == (
+            4 if kind == "tv" else 3)
 
 
 def test_the_teacher_waits_for_the_learner_to_finish_speaking():

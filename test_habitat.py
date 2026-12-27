@@ -490,3 +490,17 @@ def test_teacher_speaks_a_word_sequence_as_room_pcm():
     # Teacher-side words stay out of world state and room observation.
     state_blob = json.dumps(habitat.state())
     assert "cup" not in state_blob and "ball" not in state_blob
+
+
+def test_screen_loops_stay_muted_while_a_teacher_sequence_plays():
+    from core.teacher_voice import CvVoice
+
+    habitat = Habitat()
+    habitat.tv_on = True
+    habitat.teacher_action(
+        {"action": "say", "target": "tv", "words": ["cup", "ball"]},
+        CvVoice())
+    assert habitat._teacher_speech_until > habitat.time
+    # A chunk before the scheduled word starts contains only room tone.
+    before = float(np.abs(habitat.audio(0.05)).mean())
+    assert before < 300.0

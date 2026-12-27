@@ -199,6 +199,7 @@ class Habitat:
         self._bot_voice_at = -1e9
         self._bot_voice_until = -1e9
         self._quiet_audio = False
+        self._teacher_speech_until = -1e9
         # Teacher-side recognition of the learner's own speech, for echoing
         # a multiword answer back as PCM.  Transient only: never saved in
         # world state and never passed to the learner.
@@ -547,6 +548,9 @@ class Habitat:
                     if start < earliest:
                         start += window
                 self._events.append((start, samples * 0.9))
+                end = start + len(samples) / float(SAMPLE_RATE)
+                self._teacher_speech_until = max(
+                    float(getattr(self, "_teacher_speech_until", -1e9)), end)
                 self.teacher["last_said"] = text
                 self.teacher["gaze"] = target or "bot"
             # A point at a different thing is stale once another word is
@@ -949,7 +953,9 @@ class Habitat:
 
         tv_program = self.tv_program_index()
         phone_program = self.phone_program_index()
-        if not self._quiet_audio:
+        if (not self._quiet_audio
+                and self.time >= float(getattr(
+                    self, "_teacher_speech_until", -1e9))):
             if self.tv_on:
                 if self._tv_feed_audio is not None and len(self._tv_feed_audio):
                     self._add_loop(out, self._tv_feed_audio,

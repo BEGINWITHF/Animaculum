@@ -398,7 +398,8 @@ class HostIngest:
             # while it still holds the referent, treat it as contingent
             # social feedback: one more use of the form and a small valence
             # lift.  It is detected from PCM recognition, not a text channel.
-            if words is not None and (heard_scene or heard_units):
+            if words is not None and (
+                    heard_scene or heard_units or self._heard_units):
                 self._note_hearing(words, body, heard_scene, heard_units,
                                    time.time())
         if self.learn is not None:
@@ -450,6 +451,9 @@ class HostIngest:
         delivered immediately, preserving single-word and partial-confirm
         behavior.
         """
+        if not heard_units:
+            self._flush_heard_sequence(words, body, now)
+            return
         pending = getattr(words, "_expected_understanding", None)
         expected = []
         if isinstance(pending, dict):

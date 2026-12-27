@@ -1423,3 +1423,20 @@ def test_a_deferred_heard_prefix_flushes_on_silence(tmp_path):
     ingest("sound", silence, {"device": "mic", "sample_rate": rate})
     assert words.social_confirmed == 1
     assert words.phrases[("a", (0,))] == 2
+
+
+def test_a_multiword_echo_may_continue_past_the_first_window():
+    words = Words()
+    words.bind_phrase("red", [0], count=1)
+    words.bind_phrase("cup", [1, 2], count=1)
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1, now=10.0)
+    # First chunk starts inside the window and holds it open while the
+    # multiword reply is still arriving.
+    assert words.continue_understanding(now=15.0) is True
+    assert words.acknowledge_hearing(
+        None, now=24.0, units=[0, 1, 2]) is True
+    assert words.social_confirmed == 1
+    # A stale pending phrase is not revived by a late chunk.
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1, now=30.0)
+    assert words.continue_understanding(now=45.0) is False
+    assert words._expected_understanding is None

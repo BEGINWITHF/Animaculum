@@ -472,6 +472,9 @@ class HostIngest:
         if (len(expected) >= 2 and self._heard_units
                 and len(self._heard_units) < len(expected)
                 and expected[:len(self._heard_units)] == self._heard_units):
+            hold = getattr(words, "continue_understanding", None)
+            if hold is not None:
+                hold(now)
             return
         scene = self._heard_scene
         units = list(self._heard_units)

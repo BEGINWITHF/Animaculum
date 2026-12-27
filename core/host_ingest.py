@@ -168,6 +168,15 @@ class HostIngest:
         self._phrase = []
         self._phrase_scene = None
         self._phrase_at = 0.0
+        # Heard unit sequence for multi-word contingent repetition, across
+        # 0.5 s chunks.  Kept only while a pending phrase's unit sequence is
+        # matched as a proper prefix; otherwise confirmation is delivered at
+        # once exactly as before (2026-12-28).
+        self._heard_units = []
+        self._heard_scene = None
+        self._heard_at = 0.0
+        self._heard_pending = None
+        self._heard_expected = []
 
     def __call__(self, channel, body, meta):
         with self.lock:
@@ -274,6 +283,10 @@ class HostIngest:
             # A digitally silent buffer ends any phrase being collected; it
             # is not itself perceived (2026-11-02).
             self._flush_phrase()
+            words = getattr(self.senses, "words", None)
+            if words is not None:
+                body = getattr(self.pipeline, "body", None)
+                self._flush_heard_sequence(words, body, time.time())
             return {"channel": "sound", "recorded": False, "silence": True}
 
         # OPEN-22: the same ear the local loop uses, behind the same gate.
@@ -386,24 +399,8 @@ class HostIngest:
             # social feedback: one more use of the form and a small valence
             # lift.  It is detected from PCM recognition, not a text channel.
             if words is not None and (heard_scene or heard_units):
-                try:
-                    confirmed = words.acknowledge_hearing(
-                        heard_scene, time.time(), units=heard_units)
-                except Exception:           # noqa: BLE001 - feedback is optional
-                    confirmed = False
-                if confirmed and body is not None:
-                    body.social_signal(positive=True, now=time.time())
-                elif not confirmed and body is not None:
-                    # A different known form inside the same short window is
-                    # corrective social feedback: undo one use and lower
-                    # valence slightly (M5, 2026-12-20).
-                    try:
-                        corrected = words.acknowledge_correction(
-                            heard_scene, time.time(), units=heard_units)
-                    except Exception:       # noqa: BLE001 - feedback is optional
-                        corrected = False
-                    if corrected:
-                        body.social_signal(positive=False, now=time.time())
+                self._note_hearing(words, body, heard_scene, heard_units,
+                                   time.time())
         if self.learn is not None:
             self.learn(entry, self.senses.hearing.last_induction,
                        surprise=self.pipeline.last_error)
@@ -416,6 +413,75 @@ class HostIngest:
                 "heard_units": heard_units, "heard_scene": heard_scene,
                 "salience": decision.get("salience"),
                 "gate": decision.get("gate")}
+
+    def _reset_heard_sequence(self):
+        self._heard_units = []
+        self._heard_scene = None
+        self._heard_at = 0.0
+        self._heard_pending = None
+        self._heard_expected = []
+
+    def _deliver_hearing(self, words, body, scene, units, now):
+        try:
+            confirmed = words.acknowledge_hearing(
+                scene, now, units=units)
+        except Exception:                   # noqa: BLE001 - feedback is optional
+            confirmed = False
+        if confirmed and body is not None:
+            body.social_signal(positive=True, now=now)
+        elif not confirmed and body is not None:
+            # A different known form inside the same short window is
+            # corrective social feedback: undo one use and lower
+            # valence slightly (M5, 2026-12-20).
+            try:
+                corrected = words.acknowledge_correction(
+                    scene, now, units=units)
+            except Exception:               # noqa: BLE001 - feedback is optional
+                corrected = False
+            if corrected:
+                body.social_signal(positive=False, now=now)
+
+    def _note_hearing(self, words, body, heard_scene, heard_units, now):
+        """
+        Accumulate consecutive chunk recognitions for a multi-word expected
+        sequence.  When the pending phrase has a unit sequence (e.g. a pair or
+        triple utterance), a chunks' units that are a proper prefix are held
+        until the rest arrives (or silence/change flushes).  Any other case is
+        delivered immediately, preserving single-word and partial-confirm
+        behavior.
+        """
+        pending = getattr(words, "_expected_understanding", None)
+        expected = []
+        if isinstance(pending, dict):
+            expected = [int(unit) for unit in (pending.get("units") or [])]
+        if self._heard_units and (
+                pending is not self._heard_pending
+                or expected != self._heard_expected
+                or now - self._heard_at > 1.5):
+            self._flush_heard_sequence(words, body, now)
+        if not self._heard_units:
+            self._heard_pending = pending
+            self._heard_expected = list(expected)
+        self._heard_units.extend(int(unit) for unit in (heard_units or []))
+        self._heard_scene = heard_scene or self._heard_scene
+        self._heard_at = now
+        if (len(expected) >= 2 and self._heard_units
+                and len(self._heard_units) < len(expected)
+                and expected[:len(self._heard_units)] == self._heard_units):
+            return
+        scene = self._heard_scene
+        units = list(self._heard_units)
+        self._reset_heard_sequence()
+        self._deliver_hearing(words, body, scene, units, now)
+
+    def _flush_heard_sequence(self, words, body, now):
+        if not self._heard_units:
+            self._reset_heard_sequence()
+            return
+        scene = self._heard_scene
+        units = list(self._heard_units)
+        self._reset_heard_sequence()
+        self._deliver_hearing(words, body, scene, units, now)
 
     def _observe_words(self, samples, rate):
         words = getattr(self.senses, "words", None)

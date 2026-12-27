@@ -54,6 +54,7 @@ class DialoguePolicy:
         self._responses = 0
         self._timeouts = 0
         self._cancelled = 0
+        self._sequence_echoes = 0
 
     def stats(self):
         return {
@@ -62,6 +63,7 @@ class DialoguePolicy:
             "responses": self._responses,
             "timeouts": self._timeouts,
             "cancelled": self._cancelled,
+            "sequence_echoes": self._sequence_echoes,
             "response_rate": (round(self._responses / float(self._asks), 4)
                               if self._asks else None),
         }
@@ -95,12 +97,19 @@ class DialoguePolicy:
                 self._ask = None
                 self._last_ask_end = now
                 self._responses += 1
-                return {
+                reply = {
                     "action": "repeat",
                     "target": target,
                     "text": word,
                     "why": "confirming the learner's answer",
                 }
+                heard = [str(item).strip().lower()
+                         for item in (bot.get("words") or [])
+                         if str(item).strip()]
+                if len(heard) >= 2 and word.lower() in heard:
+                    reply["words"] = heard[:int(P.TEACHER_SEQUENCE_MAX_WORDS)]
+                    self._sequence_echoes += 1
+                return reply
             elif now >= ask["deadline"]:
                 self._ask = None
                 self._last_ask_end = now
@@ -186,6 +195,7 @@ class CommunicationTracker:
         self.answer_matches = 0
         self.answer_partials = 0
         self.answer_mismatches = 0
+        self.sequence_echoes = 0
 
     def note_voice(self, calls):
         """Operator-side observation of the learner's own spoken command kind."""
@@ -230,6 +240,8 @@ class CommunicationTracker:
         elif name == "repeat" and (action or {}).get(
                 "why") == "confirming the learner's answer":
             self.responses += 1
+            if len((action or {}).get("words") or []) >= 2:
+                self.sequence_echoes += 1
             kind = self._last_voice_kind or "other"
             if kind in self.response_kinds:
                 self.response_kinds[kind] += 1
@@ -292,6 +304,7 @@ class CommunicationTracker:
             "answer_accuracy": (
                 round(self.answer_matches / float(self.responses), 4)
                 if self.responses else None),
+            "sequence_echoes": self.sequence_echoes,
         }
 
     def save(self, path):

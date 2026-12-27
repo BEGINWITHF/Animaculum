@@ -199,6 +199,11 @@ class Habitat:
         self._bot_voice_at = -1e9
         self._bot_voice_until = -1e9
         self._quiet_audio = False
+        # Teacher-side recognition of the learner's own speech, for echoing
+        # a multiword answer back as PCM.  Transient only: never saved in
+        # world state and never passed to the learner.
+        self._bot_heard_words = []
+        self._bot_heard_at = -1e9
         self._last_look = {}
         self._press_flash = 0.0
         self._reach_flash = 0.0
@@ -383,6 +388,17 @@ class Habitat:
         delta = _wrap(math.atan2(dy, dx) - self.agent["heading"])
         return abs(delta) <= cone
 
+    @staticmethod
+    def _teacher_word_for_formants(f1, f2):
+        """Teacher-side word recognition from emitted formants, not labels."""
+        best, best_distance = None, float("inf")
+        for word, (wf1, wf2) in WORD_FORMANTS.items():
+            distance = (abs(float(f1) - wf1) / max(wf1, 1.0)
+                        + abs(float(f2) - wf2) / max(wf2, 1.0))
+            if distance < best_distance:
+                best, best_distance = word, distance
+        return best if best is not None and best_distance <= 0.5 else None
+
     def teacher_observation(self):
         """
         What the teacher can see and hear, in a structured form.
@@ -424,7 +440,10 @@ class Habitat:
             "bot": {"looking_at": looked,
                     "vocalizing": (
                         self.time - self._bot_voice_at) < float(
-                            P.TEACHER_VOCAL_RECENT_S)},
+                            P.TEACHER_VOCAL_RECENT_S),
+                    "words": (list(self._bot_heard_words)
+                              if self.time - self._bot_heard_at
+                              <= float(P.TEACHER_VOCAL_RECENT_S) else [])},
             "tv": {"on": bool(self.tv_on), "word": tv_word},
             "phone": {"on": bool(self.phone_on), "word": phone_word},
             "teacher": {"x": round(self.caregiver["x"], 2),
@@ -475,7 +494,8 @@ class Habitat:
             sequence = (action or {}).get("words")
             if isinstance(sequence, (list, tuple)):
                 words = [str(word).strip().lower()
-                         for word in sequence if str(word).strip()][:3]
+                         for word in sequence if str(word).strip()][
+                             :int(P.TEACHER_SEQUENCE_MAX_WORDS)]
             elif text:
                 words = [text]
             else:
@@ -981,6 +1001,18 @@ class Habitat:
         """Put the bot's own voice into the room at its mouth."""
         if commands:
             self._bot_voice_at = self.time
+            heard = []
+            for command in commands:
+                if command.get("cmd") != "say":
+                    continue
+                f1, f2 = command.get("f1"), command.get("f2")
+                if not f1 or not f2:
+                    continue
+                word = self._teacher_word_for_formants(f1, f2)
+                if word:
+                    heard.append(word)
+            self._bot_heard_words = heard[:int(P.TEACHER_SEQUENCE_MAX_WORDS)]
+            self._bot_heard_at = self.time
         at = self.time
         for command in commands or []:
             if command.get("cmd") == "say":

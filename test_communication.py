@@ -283,3 +283,47 @@ def test_confirmation_is_credited_after_the_teacher_speech_arrives():
     state = tracker.observe(None, {}, words)
     assert state["confirmed"] == 1
     assert state["confirmation_rate"] == 1.0
+
+
+def test_dialogue_policy_echoes_a_full_learned_answer_sequence():
+    inner = _Teacher()
+    policy = DialoguePolicy(inner, ask_every=1, min_exposures=1,
+                            timeout_s=20.0, cooldown_s=0.0)
+    policy.act(_obs(time=0.0), now=0.0)
+    ask = policy.act(_obs(time=3.0), now=3.0)
+    assert ask["action"] == "ask"
+    obs = _obs(time=6.0, vocalizing=True)
+    obs["bot"]["words"] = ["ball", "outside", "outside"]
+    reply = policy.act(obs, now=6.0)
+    assert reply["action"] == "repeat"
+    assert reply["text"] == "ball"
+    assert reply["words"] == ["ball", "outside", "outside"]
+    assert policy.stats()["sequence_echoes"] == 1
+
+    # A wrong answer still gets the asked word only (no echo of its words).
+    policy2 = DialoguePolicy(inner, ask_every=1, min_exposures=1,
+                             timeout_s=20.0, cooldown_s=0.0)
+    policy2.act(_obs(time=0.0), now=0.0)
+    policy2.act(_obs(time=3.0), now=3.0)
+    obs2 = _obs(time=6.0, vocalizing=True)
+    obs2["bot"]["words"] = ["outside", "outside"]
+    reply2 = policy2.act(obs2, now=6.0)
+    assert reply2["action"] == "repeat"
+    assert "words" not in reply2
+    assert policy2.stats()["sequence_echoes"] == 0
+
+
+def test_a_sequence_echo_counts_in_the_operator_ledger():
+    class Words:
+        social_confirmed = 0
+        social_mismatches = 0
+
+    tracker = CommunicationTracker()
+    tracker.observe({"action": "ask", "target": "tv"}, {}, Words())
+    tracker.note_voice([{"cmd": "say", "call": "pair",
+                         "scene": "5|8"}])
+    state = tracker.observe(
+        {"action": "repeat", "target": "tv", "text": "ball",
+         "words": ["ball", "outside"], "why": "confirming the learner's answer"},
+        {}, Words())
+    assert state["sequence_echoes"] == 1

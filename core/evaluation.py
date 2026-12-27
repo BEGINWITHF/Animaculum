@@ -274,6 +274,8 @@ def summarize(states, now=None):
             "answer_mismatches": int(
                 communication.get("answer_mismatches", 0) or 0),
             "answer_accuracy": communication.get("answer_accuracy"),
+            "sequence_echoes": int(
+                communication.get("sequence_echoes", 0) or 0),
         },
     }
 
@@ -347,6 +349,8 @@ def format_report(metrics, data_root="data"):
            m["communication"]["answer_partials"],
            m["communication"]["answer_mismatches"],
            val(m["communication"]["answer_accuracy"])),
+        "  sequence echoes %d"
+        % m["communication"].get("sequence_echoes", 0),
         "NOTE",
         "  live-only action success / forward-model error are not saved",
         "  in world_state.json and are shown by the operator panel instead.",

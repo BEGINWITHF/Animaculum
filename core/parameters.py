@@ -999,6 +999,10 @@ TEACHER_MAX_NO_SPACE_CHARS = 4
 # # ASSUMPTION (engineering): mirrors VOICE_PHRASE_GAP_MS; not a measured
 # caregiver pause.
 TEACHER_SEQUENCE_GAP_S = 0.25
+# A multiword echo can repeat a pair/triple's syllables one token per
+# learned unit; three words of at most three syllables each.
+# # ASSUMPTION (engineering): bounded by VOICE_SYLLABLES_MAX * 3.
+TEACHER_SEQUENCE_MAX_WORDS = 9
 # The teacher has a turn every ~3 s (TeacherLoop period), while a learner
 # utterance should stay audible as "just vocalised" long enough for the next
 # turn to answer contingently.  # ASSUMPTION: 3.5 s = one turn period plus a

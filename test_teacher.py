@@ -627,3 +627,25 @@ def test_a_model_cannot_smuggle_a_word_sequence():
         '"words":["ball","cup"]}')
     assert "words" not in parsed
     assert parsed["text"] == "ball"
+
+
+def test_the_teacher_hears_the_learners_spoken_word_sequence_from_pcm():
+    from core.habitat import WORD_FORMANTS
+
+    habitat = Habitat()
+    ball = WORD_FORMANTS["ball"]
+    outside = WORD_FORMANTS["outside"]
+    habitat.speak([
+        {"cmd": "say", "f1": ball[0], "f2": ball[1]},
+        {"cmd": "tone", "call": "gap", "notes": [[0, 90]]},
+        {"cmd": "say", "f1": outside[0], "f2": outside[1]},
+    ])
+    observation = habitat.teacher_observation()
+    assert observation["bot"]["words"] == ["ball", "outside"]
+    # Teacher-side hearing stays transient, never in world state.
+    assert "ball" not in json.dumps(habitat.state())
+    assert "outside" not in json.dumps(habitat.state())
+    # Stale vocalisation words are no longer reported.
+    from core import parameters as P
+    habitat.time += P.TEACHER_VOCAL_RECENT_S + 0.1
+    assert habitat.teacher_observation()["bot"]["words"] == []

@@ -472,17 +472,40 @@ class Habitat:
             self.caregiver_auto = False
         if name in ("say", "repeat"):
             text = str((action or {}).get("text") or "").strip()
-            if not text:
-                text = self._teacher_word(target)
+            sequence = (action or {}).get("words")
+            if isinstance(sequence, (list, tuple)):
+                words = [str(word).strip().lower()
+                         for word in sequence if str(word).strip()][:3]
+            elif text:
+                words = [text]
+            else:
+                words = [self._teacher_word(target)]
+            if not words:
+                words = [self._teacher_word(target)]
+            if len(words) > 1 and not text:
+                text = " ".join(words)
+            elif not text:
+                text = words[0]
             samples = None
             if voice is not None:
                 try:
-                    samples = voice.speak(text, target=target)
+                    if len(words) > 1 and hasattr(voice, "speak_sequence"):
+                        samples = voice.speak_sequence(words, target=target)
+                    else:
+                        samples = voice.speak(words[0], target=target)
                 except Exception:          # noqa: BLE001 - a voice must not stop the room
                     samples = None
             if samples is None:
-                f1, f2 = self._formants_for_word(text, target)
-                samples = _vowel(f1, f2, 300)
+                gap = np.zeros(
+                    int(round(float(P.TEACHER_SEQUENCE_GAP_S) * SAMPLE_RATE)),
+                    dtype=np.float32)
+                pieces = []
+                for index, word in enumerate(words):
+                    if index:
+                        pieces.append(gap)
+                    f1, f2 = self._formants_for_word(word, target)
+                    pieces.append(_vowel(f1, f2, 300))
+                samples = np.concatenate(pieces)
             samples = np.asarray(samples, dtype=np.float32).reshape(-1)
             if samples.size:
                 # Turn-taking: a caregiver does not start talking over the

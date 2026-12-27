@@ -604,3 +604,26 @@ def test_a_stale_look_no_longer_counts_as_looking_at_the_screen():
     habitat._last_look["tv"] = habitat.time - 0.1
     observation = habitat.teacher_observation()
     assert observation["bot"]["looking_at"] == "tv"
+
+
+def test_cv_voice_speaks_a_word_sequence_with_audible_boundaries():
+    from core.words import units_in
+
+    voice = CvVoice()
+    one = voice.speak("cup")
+    sequence = voice.speak_sequence(["cup", "ball"])
+    assert sequence.size > one.size * 1.5
+    segs = units_in(sequence, 16000)
+    assert len(segs) == 2
+    # Two 320 ms words plus the 250 ms gap.
+    assert sequence.size >= 16000 * 0.8
+
+
+def test_a_model_cannot_smuggle_a_word_sequence():
+    from core.teacher import _parse_action
+
+    parsed = _parse_action(
+        '{"action":"say","target":"tv","text":"ball",'
+        '"words":["ball","cup"]}')
+    assert "words" not in parsed
+    assert parsed["text"] == "ball"

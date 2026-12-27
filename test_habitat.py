@@ -471,3 +471,22 @@ def test_asking_silences_screen_loops_until_the_teacher_answers():
                             "text": "ball"}, CvVoice())
     after = float(np.abs(habitat.audio(0.5)).mean())
     assert after > quiet * 2.0
+
+
+def test_teacher_speaks_a_word_sequence_as_room_pcm():
+    import json
+    from core.teacher_voice import CvVoice
+    from core.words import units_in
+
+    habitat = Habitat()
+    habitat.tv_on = True
+    habitat.teacher_action(
+        {"action": "say", "target": "tv", "words": ["cup", "ball"]},
+        CvVoice())
+    event_at, samples = habitat._events[-1]
+    assert event_at >= 0.15
+    assert len(units_in(samples, 16000)) == 2
+    assert habitat.teacher["last_said"] == "cup ball"
+    # Teacher-side words stay out of world state and room observation.
+    state_blob = json.dumps(habitat.state())
+    assert "cup" not in state_blob and "ball" not in state_blob

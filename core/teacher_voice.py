@@ -21,6 +21,7 @@ import wave
 
 import numpy as np
 
+from core import parameters as P
 from core.habitat import WORD_FORMANTS, _vowel
 
 WORDS = dict(WORD_FORMANTS)
@@ -45,6 +46,28 @@ class CvVoice:
             word = "ball"
         f1, f2 = WORDS[word]
         samples = _vowel(f1, f2, 300)
+        self.cache[key] = samples
+        return samples
+
+    def speak_sequence(self, words, target=None, gap_s=None):
+        """Speak two or more known words as one PCM utterance with gaps."""
+        words = [str(word).strip().lower() for word in (words or [])
+                 if str(word).strip()]
+        if not words:
+            return None
+        if len(words) == 1:
+            return self.speak(words[0], target=target)
+        gap_s = float(P.TEACHER_SEQUENCE_GAP_S if gap_s is None else gap_s)
+        key = ("sequence", tuple(words), str(target or ""), round(gap_s, 4))
+        if key in self.cache:
+            return self.cache[key]
+        gap = np.zeros(int(round(SAMPLE_RATE * gap_s)), dtype=np.float32)
+        pieces = []
+        for index, word in enumerate(words):
+            if index:
+                pieces.append(gap)
+            pieces.append(self.speak(word, target=target))
+        samples = np.concatenate(pieces).astype(np.float32)
         self.cache[key] = samples
         return samples
 
@@ -129,6 +152,23 @@ class SapiVoice:
             self.failed = True
             print("[teacher] SAPI unavailable (%s); using the CV voice." % exc)
             return self.fallback.speak(text, target)
+
+
+    def speak_sequence(self, words, target=None, gap_s=None):
+        words = [str(word).strip().lower() for word in (words or [])
+                 if str(word).strip()]
+        if not words:
+            return None
+        if len(words) == 1:
+            return self.speak(words[0], target=target)
+        gap_s = float(P.TEACHER_SEQUENCE_GAP_S if gap_s is None else gap_s)
+        gap = np.zeros(int(round(SAMPLE_RATE * gap_s)), dtype=np.float32)
+        pieces = []
+        for index, word in enumerate(words):
+            if index:
+                pieces.append(gap)
+            pieces.append(self.speak(word, target=target))
+        return np.concatenate(pieces).astype(np.float32)
 
 
 def build_teacher_voice(prefer_sapi=True):

@@ -256,3 +256,67 @@ def test_neural_voice_loop_trust_region_rolls_back_from_a_cliff():
     # instead of alternating across the cliff on later turns.
     held = loop.speak(700.0, 1200.0)
     assert abs(held["heard_error"] - last["heard_error"]) < 1e-9
+
+
+def test_inference_stubs_are_temporary_and_well_formed():
+    import types
+    sentinel = types.ModuleType("parselmouth")
+    sys.modules["parselmouth"] = sentinel
+    try:
+        with N._inference_stubs():
+            stub = sys.modules["parselmouth"]
+            assert stub is not sentinel
+            assert stub.__spec__ is not None
+            assert sys.modules["matplotlib"].use("Agg") is None
+            assert sys.modules["nnAudio"].features is not None
+            assert sys.modules["matplotlib.pylab"] is not None
+        assert sys.modules["parselmouth"] is sentinel
+        assert "diffsptk" not in sys.modules
+        assert "matplotlib" not in sys.modules
+        assert "nnAudio" not in sys.modules
+    finally:
+        sys.modules.pop("parselmouth", None)
+
+
+def test_hifiglot_lightweight_mode_if_available():
+    """Optional: a fresh process imports HiFi-Glot with unused-stub fallbacks."""
+    try:
+        import torch  # noqa: F401
+        import safetensors  # noqa: F401
+    except Exception:                         # noqa: BLE001 - optional backend
+        return
+    import subprocess
+    root = os.path.dirname(os.path.abspath(__file__))
+    code = (
+        "import sys; sys.path.insert(0, %r);"
+        "from core import voice_neural as N;"
+        "v=N.HiFiGlotVoice(lightweight=True);"
+        "pcm=v.render_vowel(700,1200,260.0);"
+        "e=N.neural_formants(pcm);"
+        "assert v.lightweight is True;"
+        "assert len(pcm) > 0 and len(e) >= 2;"
+        "print(len(pcm), round(e[0][0], 1), round(e[1][0], 1))"
+    ) % root
+    result = subprocess.run([sys.executable, "-c", code],
+                            capture_output=True, text=True, timeout=180)
+    assert result.returncode == 0, result.stderr[-500:]
+    parts = result.stdout.strip().split()
+    assert int(parts[0]) == 11264
+    assert abs(float(parts[1]) - 733.3) < 10.0
+    assert abs(float(parts[2]) - 1180.4) < 10.0
+
+
+def test_lightweight_flag_and_env_parsing():
+    previous = os.environ.pop("HIFIGLOT_LIGHTWEIGHT", None)
+    try:
+        assert N._lightweight_requested(None) is False
+        os.environ["HIFIGLOT_LIGHTWEIGHT"] = "1"
+        assert N._lightweight_requested(None) is True
+        os.environ["HIFIGLOT_LIGHTWEIGHT"] = "off"
+        assert N._lightweight_requested(None) is False
+        assert N._lightweight_requested(True) is True
+        assert N._lightweight_requested(False) is False
+    finally:
+        os.environ.pop("HIFIGLOT_LIGHTWEIGHT", None)
+        if previous is not None:
+            os.environ["HIFIGLOT_LIGHTWEIGHT"] = previous

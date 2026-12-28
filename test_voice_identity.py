@@ -21,7 +21,7 @@ def test_schema_lists_presets_ranges_and_vowels():
 
     assert meta["sample_rate"] == V.SAMPLE_RATE
     assert meta["self_hearing_limit"] == 0.30
-    assert {"baseline", "warm", "clear", "bright",
+    assert {"baseline", "warm", "clear", "bright", "young",
             "high-unsafe"} <= set(meta["presets"])
     assert meta["ranges"]["f0"]["min"] < meta["ranges"]["f0"]["max"]
     assert any(row["label"] == "ball" for row in meta["vowels"])
@@ -90,14 +90,25 @@ def test_self_hearing_numbers_match_the_candidates():
     warm = V.self_hearing_report("warm")
     clear = V.self_hearing_report("clear")
     bright = V.self_hearing_report("bright")
+    young = V.self_hearing_report("young")
     unsafe = V.self_hearing_report("high-unsafe")
 
     assert baseline["ok"] and baseline["max_error"] < 0.30
     assert warm["ok"] and warm["max_error"] < 0.25
     assert clear["ok"] and clear["max_error"] < 0.25
     assert bright["ok"] and bright["max_error"] < 0.30
+    assert young["ok"] and young["max_error"] < 0.20
     assert not unsafe["ok"] and unsafe["failures"] >= 1
     assert unsafe["max_error"] > 0.45
+
+
+def test_young_voice_is_robust_across_seeds_and_durations():
+    for seed in (V.DEFAULT_SEED, 20261222, 7):
+        preset = dict(V.YOUNG)
+        preset["seed"] = seed
+        for ms in (200, 250):
+            report = V.self_hearing_report(preset, ms=ms)
+            assert report["ok"] and report["max_error"] < 0.25
 
 
 def test_analyze_vowel_reports_target_heard_and_error():

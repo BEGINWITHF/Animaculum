@@ -152,11 +152,32 @@ HIGH_UNSAFE = {
     "bw2": 90.0,
     "seed": DEFAULT_SEED,
 }
+# 2026-12-28 follow-up search: a higher/younger voice that stays inside the
+# current ear's self-hearing window.  High-unsafe failed at 215 Hz because of
+# its SQ/upper-formant interaction, not F0 alone; raising SQ and moving
+# F3-F5 with their bandwidths fixes the /i/ F2 pole while keeping the higher
+# pitch (220 Hz).  Candidate only: still needs live-loop validation.
+YOUNG = {
+    "name": "young",
+    "mode": "glottal",
+    "f0": 220.0,
+    "oq": 0.60,
+    "sq": 3.8,
+    "jitter": 0.0030,
+    "shimmer": 0.020,
+    "breath": 0.035,
+    "upper": [2500.0, 4500.0, 6400.0],
+    "upper_bw": [140.0, 280.0, 460.0],
+    "bw1": 80.0,
+    "bw2": 90.0,
+    "seed": DEFAULT_SEED,
+}
 PRESETS = {
     "baseline": BASELINE,
     "warm": WARM,
     "clear": CLEAR,
     "bright": BRIGHT,
+    "young": YOUNG,
     "high-unsafe": HIGH_UNSAFE,
 }
 

@@ -1784,6 +1784,41 @@ class Words:
                 self.motor[unit] = self._valid_motor_offset(unit, offset)
         return repaired
 
+    def drift_report(self, similarity_threshold=0.95):
+        """Operator-side dry-run diagnostic for long-run vocabulary drift.
+
+        Reports near-duplicate prototypes, unrenderable units/phrases and
+        invalid motor offsets without mutating the learned state.
+        """
+        threshold = float(similarity_threshold)
+        duplicates = []
+        units_n = len(self.templates)
+        for left in range(units_n):
+            for right in range(left + 1, units_n):
+                value = similarity(self.templates[left],
+                                   self.templates[right])
+                if value >= threshold:
+                    duplicates.append((left, right, round(float(value), 4)))
+        unrenderable_units = [
+            unit for unit in range(units_n) if self.render(unit) is None]
+        unrenderable_phrases = [
+            {"scene": scene, "units": [int(u) for u in units],
+             "count": int(count)}
+            for (scene, units), count in self.phrases.items()
+            if any(self.render(unit) is None for unit in units)]
+        invalid_motor = [
+            int(unit) for unit, offset in self.motor.items()
+            if self._valid_motor_offset(unit, offset) is None]
+        return {
+            "units": units_n,
+            "phrases": len(self.phrases),
+            "near_duplicates": duplicates,
+            "unrenderable_units": unrenderable_units,
+            "unrenderable_phrases": unrenderable_phrases,
+            "invalid_motor": invalid_motor,
+            "motor_offsets": len(self.motor),
+        }
+
     def render(self, unit):
         """
         The two resonances of a learned unit - all a mouth needs to say it.

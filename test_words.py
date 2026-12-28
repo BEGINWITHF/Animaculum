@@ -1570,3 +1570,24 @@ def test_imitation_adaptation_is_bounded_and_render_stays_audible():
     assert rendered is not None
     assert 100.0 <= rendered["f1"] <= 1200.0
     assert 200.0 <= rendered["f2"] <= 3600.0
+
+
+def test_drift_report_is_a_read_only_repair_signal():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.bind_phrase("cup", [0, 1])
+    words.templates.append(words.templates[0].copy())
+    words.spreads.append(0.0)
+    words.motor[0] = [-9000.0, -9000.0]
+    before = words.state()
+    report = words.drift_report()
+    assert report["units"] == 3
+    assert report["phrases"] == 1
+    assert (0, 2, 1.0) in [tuple(row) for row in report["near_duplicates"]]
+    assert report["invalid_motor"] == [0]
+    assert report["unrenderable_units"] == []
+    assert words.state() == before
+    repaired = words.repair_drift()
+    assert repaired == 1
+    assert words.drift_report()["invalid_motor"] == []

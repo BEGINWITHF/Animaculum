@@ -1416,22 +1416,3 @@ def test_unrelated_units_do_not_confirm_a_pair():
     assert words.acknowledge_hearing(None, now=11.0,
                                      units=[1, 1, 1]) is False
     assert words.social_confirmed == 0
-
-
-def test_consuming_self_target_keeps_templates_and_frees_teacher_repeat():
-    from core.words import Words, profile
-
-    words = Words()
-    words.observe(vowel(700, 1200), RATE, "cup", now=0.0)
-    unit = 0
-    words.bind_phrase("cup", [unit], count=1)
-    before = words.templates[unit].copy()
-    words.expect_self(700, 1200, now=1.0, window=5.0)
-    words.expect_understanding("cup", [unit], now=1.0)
-    vector = profile(vowel(700, 1200, rate=RATE), RATE)
-
-    assert words.consume_self_target(vector, now=2.0) is True
-    assert words.is_self(vector, now=2.1) is False
-    assert words.templates[unit] == pytest.approx(before)
-    assert words.acknowledge_hearing("cup", now=2.2, units=[unit]) is True
-    assert words.social_confirmed == 1

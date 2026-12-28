@@ -505,3 +505,30 @@ def test_pointing_cue_keeps_the_pre_cue_scene_as_referent():
     assert cue_stable_scene("arm_scene", True, "screen_scene") == "screen_scene"
     # If no pre-cue scene existed yet, do not discard the only referent.
     assert cue_stable_scene("arm_scene", True, "") == "arm_scene"
+
+
+def test_delayed_repeat_keeps_screen_loops_quiet_until_it_has_played():
+    from core.teacher_voice import CvVoice
+
+    loud = Habitat()
+    loud.tv_on = True
+    loud_level = float(np.abs(loud.audio(0.5)).mean())
+
+    quiet = Habitat()
+    quiet.tv_on = True
+    # Pretend the learner is still speaking until t=1.0 s.
+    quiet._bot_voice_until = 1.0
+    quiet.teacher_action({"action": "repeat", "target": "tv",
+                          "text": "ball"}, CvVoice())
+    start = quiet._events[-1][0]
+    assert start >= 1.0
+    assert quiet._quiet_until >= start + 0.3
+    # Before the delayed word is due, the television loop stays out of the
+    # microphone so it cannot overlap the contingent repeat.
+    quiet.time = 0.5
+    early = float(np.abs(quiet.audio(0.4)).mean())
+    assert early < loud_level * 0.25
+    # After the repeat has finished the room loops come back.
+    quiet.time = quiet._quiet_until + 0.01
+    after = float(np.abs(quiet.audio(0.5)).mean())
+    assert after > early * 1.5

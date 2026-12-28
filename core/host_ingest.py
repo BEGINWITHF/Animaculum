@@ -298,10 +298,13 @@ class HostIngest:
         if what:
             try:
                 from core import formants
+                # Hearing stream descriptor: [centroid, flatness, level,
+                # attack, F1, F2, flux, onset_rate, harmonicity, f0, voiced].
+                # Indices 8/9 are harmonicity/F0, not formants.
                 heard_f1 = round(formants.hz_from_fraction(
-                    float(what[0][8])), 1)
+                    float(what[0][4])), 1)
                 heard_f2 = round(formants.hz_from_fraction(
-                    float(what[0][9])), 1)
+                    float(what[0][5])), 1)
             except (IndexError, TypeError, ValueError):
                 pass
         words_now = getattr(self.senses, "words", None)
@@ -333,11 +336,31 @@ class HostIngest:
             except Exception:                 # noqa: BLE001 - hearing must not kill the host
                 heard_units, heard_scene = [], None
         if words is not None and what:
-            own = any(words.is_self(stream) for stream in what)
+            heard_now = time.time()
+            own = False
+            consume_audio = getattr(words, "consume_self_audio", None)
+            if consume_audio is not None:
+                try:
+                    own = bool(consume_audio(samples, rate, now=heard_now))
+                except Exception:             # noqa: BLE001 - never kill the host
+                    own = False
+            if not own:
+                matched_self = [stream for stream in what
+                                if words.is_self(stream, now=heard_now)]
+                if matched_self:
+                    own = True
+                    consume = getattr(words, "consume_self_target", None)
+                    if consume is not None:
+                        for stream in matched_self:
+                            try:
+                                consume(stream, now=heard_now)
+                            except Exception:  # noqa: BLE001
+                                pass
             if own:
                 # Perception already wrote the ledger to judge salience; take
                 # it back.  No body, no memory, no word: my own voice is not
-                # news about the room.
+                # news about the room.  Its armed self target was consumed
+                # above so a contingent teacher repeat is heard externally.
                 self.senses.hearing.undo_last()
                 return {"channel": "sound", "recorded": False, "self": True,
                         "heard_f1": heard_f1, "heard_f2": heard_f2,

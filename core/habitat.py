@@ -204,6 +204,10 @@ class Habitat:
         self._bot_voice_at = -1e9
         self._bot_voice_until = -1e9
         self._quiet_audio = False
+        # A contingent repeat is scheduled after the learner finishes talking;
+        # keep the screen/phone loops muted until that delayed word has
+        # actually played so they cannot overlap it in the same 0.5 s window.
+        self._quiet_until = 0.0
         self._last_look = {}
         self._press_flash = 0.0
         self._reach_flash = 0.0
@@ -508,6 +512,10 @@ class Habitat:
                     start = self.time + max(0, steps) * window + 0.02
                     if start < earliest:
                         start += window
+                if name == "repeat":
+                    self._quiet_until = max(
+                        float(getattr(self, "_quiet_until", 0.0)),
+                        start + samples.size / float(SAMPLE_RATE) + 0.05)
                 self._events.append((start, samples * 0.9))
                 self.teacher["last_said"] = text
                 self.teacher["gaze"] = target or "bot"
@@ -937,7 +945,9 @@ class Habitat:
 
         tv_program = self.tv_program_index()
         phone_program = self.phone_program_index()
-        if not self._quiet_audio:
+        quiet = bool(self._quiet_audio) or (
+            self.time < float(getattr(self, "_quiet_until", 0.0)))
+        if not quiet:
             if self.tv_on:
                 if self._tv_feed_audio is not None and len(self._tv_feed_audio):
                     self._add_loop(out, self._tv_feed_audio,

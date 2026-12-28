@@ -353,3 +353,100 @@ def test_stereo_audio_is_mixed_down_and_a_wrong_rate_is_refused(tmp_path):
     with pytest.raises(UplinkError) as caught:
         ingest("sound", tone.tobytes(), {"sample_rate": 16000, "channels": 3})
     assert caught.value.status == 400
+
+
+@needs_numpy
+def test_real_own_voice_is_self_and_frees_the_teacher_repeat_to_confirm(tmp_path):
+    """
+    The host self gate must use the syllable profile's F1/F2, consume the
+    armed self target once, and leave the pending word for the caregiver's
+    contingent repeat.  Previously the gate passed an 11-value hearing stream
+    descriptor to Words.is_self, which expected a 10-value profile vector:
+    the own voice was filed as external, self-confirmed the pending word, and
+    the self target was never consumed on the host path.
+    """
+    import time
+
+    from core.habitat import _vowel
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+    words = senses.words
+
+    def pcm(f1, f2, ms=300):
+        samples = _vowel(f1, f2, ms)
+        return (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
+
+    def buffer(samples):
+        out = np.zeros(8000, dtype=np.int16)
+        take = min(len(out), len(samples))
+        out[:take] = samples[:take]
+        return out.tobytes()
+
+    ball = pcm(700.0, 1200.0, 300)
+    words.observe(ball, 16000, "cup")
+    assert len(words.templates) == 1
+    unit = 0
+    words.scenes["cup"] += 10
+    words.units[unit] += 10
+    words.pairs[(unit, "cup")] += 10
+    words.bind_phrase("cup", [unit], count=2)
+    part = words.render(unit)
+    now = time.time()
+    words.expect_self(part["f1"], part["f2"], now=now, window=5.0)
+    words.expect_understanding("cup", [unit], now=now)
+    template_before = words.templates[unit].copy()
+
+    own = pcm(part["f1"], part["f2"], 250)
+    answer = ingest("sound", buffer(own), {"sample_rate": 16000})
+    assert answer.get("self") is True
+    assert answer.get("recorded") is False
+    assert pipeline.total_recorded == 0
+    assert words.social_confirmed == 0
+    assert words.social_mismatches == 0
+    assert words.expected_self() is None
+    assert np.array_equal(words.templates[unit], template_before)
+    # Diagnostics report real formants, not harmonicity/F0.
+    assert 500.0 < float(answer["heard_f1"]) < 900.0
+    assert 900.0 < float(answer["heard_f2"]) < 1500.0
+
+    # The caregiver now says the same word: it is external, confirms the
+    # pending word, and does not undo it as a correction.
+    answer2 = ingest("sound", buffer(ball), {"sample_rate": 16000})
+    assert not answer2.get("self")
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0
+    assert words._expected_understanding is None
+
+
+@needs_numpy
+def test_own_voice_through_host_ingest_still_moves_the_imitation_offset(tmp_path):
+    import time
+
+    from core.habitat import _vowel
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+    words = senses.words
+    ball = (np.clip(_vowel(700.0, 1200.0, 300), -1.0, 1.0)
+            * 32767).astype("<i2")
+    words.observe(ball, 16000, "tv")
+    unit = 0
+    target_f1, target_f2 = words.target_formants(unit)
+    heard_f1, heard_f2 = target_f1 - 100.0, target_f2 - 200.0
+    now = time.time()
+    words.expect_imitation(unit, target_f1, target_f2, now=now, window=6.0)
+    words.expect_self(heard_f1, heard_f2, now=now, window=5.0)
+    own = (np.clip(_vowel(heard_f1, heard_f2, 250), -1.0, 1.0)
+           * 32767).astype("<i2")
+    buf = np.zeros(8000, dtype=np.int16)
+    buf[:min(len(buf), len(own))] = own[:len(buf)]
+    answer = ingest("sound", buf.tobytes(), {"sample_rate": 16000})
+    assert answer.get("self") is True
+    assert words.imitation_attempts == 1
+    assert words.last_imitation is not None
+    assert abs(words.motor.get(unit, [0.0, 0.0])[0]) > 0.0

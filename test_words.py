@@ -1416,3 +1416,44 @@ def test_unrelated_units_do_not_confirm_a_pair():
     assert words.acknowledge_hearing(None, now=11.0,
                                      units=[1, 1, 1]) is False
     assert words.social_confirmed == 0
+
+
+def test_self_match_reads_formants_from_a_hearing_descriptor():
+    from core import formants
+
+    words = Words()
+    words.expect_self(700.0, 1200.0, now=10.0, window=5.0)
+    descriptor = [
+        0.5, 0.1, 0.5, 0.2,
+        formants.erb_fraction(715.0), formants.erb_fraction(1185.0),
+        0.0, 0.0, 0.98, 0.33, 1.0,
+    ]
+    assert words.is_self(descriptor, now=11.0) is True
+    # Indices 8/9 are harmonicity and pitch, not formants: changing them
+    # must not change the self-formant match.
+    same = list(descriptor)
+    same[8], same[9] = 0.10, 0.90
+    assert words.is_self(same, now=11.0) is True
+    other = list(descriptor)
+    other[4] = formants.erb_fraction(300.0)
+    other[5] = formants.erb_fraction(2200.0)
+    assert words.is_self(other, now=11.0) is False
+
+
+def test_consume_self_target_removes_one_target_and_keeps_template():
+    from core import formants
+
+    words = Words()
+    words.observe(vowel(700, 1200), RATE, "cup")
+    unit = 0
+    template_before = words.templates[unit].copy()
+    words.expect_self(700.0, 1200.0, now=10.0, window=5.0)
+    words.expect_self(700.0, 1200.0, now=10.0, window=5.0)
+    profile_vector = list(words.templates[unit])
+    assert words.consume_self_target(profile_vector, now=11.0) is True
+    assert len(words._expected) == 1
+    assert words.feedback_count == 1
+    assert np.array_equal(words.templates[unit], template_before)
+    assert words.consume_self_target(profile_vector, now=11.1) is True
+    assert words._expected == []
+    assert words.consume_self_target(profile_vector, now=11.2) is False

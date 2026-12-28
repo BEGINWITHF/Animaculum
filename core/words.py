@@ -531,8 +531,11 @@ class Words:
         target = self.imitation_target(now)
         if target is None:
             return None
-        heard_f1 = float(formants.hz_from_fraction(vector[8]))
-        heard_f2 = float(formants.hz_from_fraction(vector[9]))
+        fractions = self._formant_fractions(vector)
+        if fractions is None:
+            return None
+        heard_f1 = float(formants.hz_from_fraction(fractions[0]))
+        heard_f2 = float(formants.hz_from_fraction(fractions[1]))
         error = (abs(heard_f1 - target["f1"]) / max(target["f1"], 1.0)
                  + abs(heard_f2 - target["f2"]) / max(target["f2"], 1.0))
         self.imitation_attempts += 1
@@ -561,6 +564,38 @@ class Words:
         self._imitation = None
         return float(error)
 
+    @staticmethod
+    def _formant_fractions(vector):
+        """
+        F1/F2 fractions from either kind of ear vector.
+
+        `profile()` vectors are 8 band shares followed by F1/F2 (length 10,
+        formants at [8], [9]).  A hearing stream descriptor has centroid,
+        flatness, level, attack, then F1/F2 at [4], [5] (length 11).  The
+        host-ingest self check receives the latter, so accepting both here
+        keeps the two ears using the same formant test instead of silently
+        reading harmonicity/F0 as formants.
+        """
+        if vector is None:
+            return None
+        try:
+            values = list(vector)
+        except TypeError:
+            return None
+        if len(values) == 10:
+            f1, f2 = values[8], values[9]
+        elif len(values) >= 11:
+            f1, f2 = values[4], values[5]
+        else:
+            return None
+        try:
+            f1, f2 = float(f1), float(f2)
+        except (TypeError, ValueError):
+            return None
+        if not (math.isfinite(f1) and math.isfinite(f2)):
+            return None
+        return f1, f2
+
     def is_self(self, vector, now=None):
         """
         Is this descriptor the bot's own voice, right now?
@@ -574,14 +609,15 @@ class Words:
 
     def _match_expected(self, vector, now=None):
         """Index of the armed target this sound matches, or None."""
-        if vector is None or len(vector) < 10:
+        fractions = self._formant_fractions(vector)
+        if fractions is None:
             return None
         if not isinstance(self._expected, list):
             return None
         now = time.time() if now is None else now
         self._prune_expected(now)
-        heard_f1 = formants.hz_from_fraction(float(vector[8]))
-        heard_f2 = formants.hz_from_fraction(float(vector[9]))
+        heard_f1 = formants.hz_from_fraction(fractions[0])
+        heard_f2 = formants.hz_from_fraction(fractions[1])
         best, best_distance = None, float("inf")
         for index, (f1, f2, _at, _window) in enumerate(self._expected):
             distance = (abs(heard_f1 - f1) / max(f1, 1.0)
@@ -589,6 +625,67 @@ class Words:
             if distance <= 2.0 * SELF_TOLERANCE and distance < best_distance:
                 best, best_distance = index, distance
         return best
+
+    def consume_self_target(self, vector, now=None):
+        """
+        Consume one armed self-hearing target without drifting templates.
+
+        The host ingests its own voice and drops it from memory, but the
+        target must still be consumed so a caregiver's later repetition of
+        the same form is heard as external social feedback.  Unlike
+        `_self_heard` this leaves learned templates alone: the host-side
+        self path should not move the prototypes teacher words map to.
+        Imitation attempts still use `_self_heard` so their motor offset
+        keeps being learned.
+        """
+        matched = self._match_expected(vector, now)
+        if matched is None:
+            return False
+        if self.imitation_target(now) is not None:
+            return self._self_heard(vector, now)
+        del self._expected[matched]
+        self.feedback_count += 1
+        return True
+
+    def _audio_profiles(self, samples, rate):
+        """Profiles of the syllable units in one raw PCM buffer."""
+        if samples is None:
+            return []
+        data = np.asarray(samples)
+        if data.dtype != np.int16:
+            data = data.astype(np.int16)
+        vectors = []
+        for start, end in units_in(data, rate):
+            vector = profile(data[start:end], rate)
+            if vector is not None:
+                vectors.append(vector)
+        return vectors
+
+    def is_self_audio(self, samples, rate, now=None):
+        """
+        Is this raw buffer the bot's own voice, read through the same unit
+        cut and profile the word learner uses?  Read-only.
+        """
+        now = time.time() if now is None else now
+        for vector in self._audio_profiles(samples, rate):
+            if self.is_self(vector, now=now):
+                return True
+        return False
+
+    def consume_self_audio(self, samples, rate, now=None):
+        """
+        Consume the armed target(s) matched by this raw buffer's syllables.
+
+        Returns how many targets were consumed.  The profile path is used
+        because hearing's frequency streams can split one vowel into
+        several bands and misplace its formants.
+        """
+        now = time.time() if now is None else now
+        consumed = 0
+        for vector in self._audio_profiles(samples, rate):
+            if self.consume_self_target(vector, now=now):
+                consumed += 1
+        return consumed
 
     def _self_heard(self, vector, now):
         """

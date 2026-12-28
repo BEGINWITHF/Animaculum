@@ -335,6 +335,7 @@ class ArticulatoryBody:
         gap = np.zeros(max(0, int(round(rate * gap_ms / 1000.0))),
                        dtype=np.float32)
         n = max(1, len(items))
+        base_seed = 20261228 if seed is None else int(seed)
         for index, (f1, f2, ms) in enumerate(items):
             motor = self.inverse(f1, f2)
             fraction = index / float(max(1, n - 1)) if n > 1 else 0.0
@@ -342,11 +343,15 @@ class ArticulatoryBody:
                 math.pi * (index % 4) / 2.0)
             f0_scale = (1.0 - float(phrase_pitch_drop) * fraction
                         + accent)
+            # Each syllable gets a different micro-variation seed; repeating
+            # the identical jitter/air-noise pattern every syllable sounded
+            # mechanical/electronic.
+            seg_seed = (base_seed + index * 7919) % 2147483647 or 1
             pcm = self.render_motor(
                 motor, ms=float(ms), body_state=body_state,
                 from_motor=previous,
                 transition_ms=float(coarticulation_ms) if previous else 0.0,
-                burst=bool(burst), rate=rate, seed=seed,
+                burst=bool(burst), rate=rate, seed=seg_seed,
                 f0_scale=f0_scale)
             pieces.append(pcm)
             if gap.size and index < len(items) - 1:
@@ -377,9 +382,11 @@ class ArticulatoryBody:
         vowel_count = sum(1 for seg in items
                           if str(seg.get("kind")) == "vowel")
         vowel_index = 0
+        base_seed = 20261228 if seed is None else int(seed)
         for index, seg in enumerate(items):
             kind = str(seg.get("kind") or "pause").lower()
             ms = float(seg.get("ms") or 0.0)
+            seg_seed = (base_seed + index * 7919) % 2147483647 or 1
             if kind in ("closure", "pause", "silence"):
                 pieces.append(np.zeros(max(0, int(round(
                     rate * ms / 1000.0))), dtype=np.float32))
@@ -400,7 +407,7 @@ class ArticulatoryBody:
                     transition_ms=float(coarticulation_ms)
                     if previous_motor is not None else 0.0,
                     burst=bool(seg.get("burst", False)), rate=rate,
-                    seed=seed, f0_scale=f0_scale)
+                    seed=seg_seed, f0_scale=f0_scale)
                 pieces.append(pcm)
                 previous_motor = motor
                 vowel_index += 1
@@ -410,7 +417,7 @@ class ArticulatoryBody:
                 amp = float(seg.get("amplitude", 0.22))
                 pieces.append(self._noise_segment(
                     ms=ms, low_hz=low, high_hz=high, amplitude=amp,
-                    rate=rate, seed=seed + index * 131, decay=False))
+                    rate=rate, seed=seg_seed + 131, decay=False))
             elif kind in ("burst", "aspirate"):
                 f1 = float(seg.get("f1") or 500.0)
                 f2 = float(seg.get("f2") or 1800.0)
@@ -426,11 +433,11 @@ class ArticulatoryBody:
                     decay = False
                 pieces.append(self._noise_segment(
                     ms=ms, low_hz=low, high_hz=high, amplitude=amp,
-                    rate=rate, seed=seed + index * 131, decay=decay))
+                    rate=rate, seed=seg_seed + 131, decay=decay))
             elif kind == "call":
                 pieces.append(self.render_call(
                     seg.get("notes") or [], body_state=body_state,
-                    rate=rate, seed=seed))
+                    rate=rate, seed=seg_seed))
             # A short gap after each segment when requested.
             if gap_ms and index < len(items) - 1:
                 pieces.append(np.zeros(max(0, int(round(

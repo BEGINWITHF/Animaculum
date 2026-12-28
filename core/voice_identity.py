@@ -156,7 +156,9 @@ HIGH_UNSAFE = {
 # current ear's self-hearing window.  High-unsafe failed at 215 Hz because of
 # its SQ/upper-formant interaction, not F0 alone; raising SQ and moving
 # F3-F5 with their bandwidths fixes the /i/ F2 pole while keeping the higher
-# pitch (220 Hz).  Candidate only: still needs live-loop validation.
+# pitch (220 Hz).  F3-F5 lowered toward VCTK median formant ranges on the
+# 2026-12-28 comparison; still only an offline candidate until live-loop
+# validation.
 YOUNG = {
     "name": "young",
     "mode": "glottal",
@@ -166,8 +168,8 @@ YOUNG = {
     "jitter": 0.0030,
     "shimmer": 0.020,
     "breath": 0.035,
-    "upper": [2500.0, 4500.0, 6400.0],
-    "upper_bw": [140.0, 280.0, 460.0],
+    "upper": [2600.0, 3700.0, 5200.0],
+    "upper_bw": [200.0, 260.0, 340.0],
     "bw1": 80.0,
     "bw2": 90.0,
     "seed": DEFAULT_SEED,

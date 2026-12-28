@@ -155,7 +155,7 @@ def test_p4_existing_voice_commands_render_through_the_body():
     assert call_pcm.size > 0 and np.isfinite(call_pcm).all()
     # A sequence with coarticulation stays finite and non-empty.
     seq = body.render_sequence([(700, 1200, 150), (300, 2200, 150),
-                                (270, 2290, 150)])
+                                (270, 2290, 150)], burst=False, gap_ms=0.0)
     assert seq.size == int(A.SAMPLE_RATE * 0.45)
     assert np.isfinite(seq).all()
 

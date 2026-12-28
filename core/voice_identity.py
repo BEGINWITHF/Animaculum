@@ -254,8 +254,13 @@ def normalise_preset(preset=None):
     return out
 
 
-def glottal_source(count, rate, f0, oq, sq, jitter, shimmer, breath, seed):
-    """Flow derivative (combined glottal source + lip radiation), plus breath."""
+def glottal_source(count, rate, f0, oq, sq, jitter, shimmer, breath, seed,
+                   f0_end=None):
+    """Flow derivative (combined glottal source + lip radiation), plus breath.
+
+    `f0_end` is an optional falling/rising pitch contour across this vowel
+    (None preserves the original constant-pitch behaviour of the identity).
+    """
     out = np.zeros(count, dtype=np.float64)
     state = int(seed) & 0x7FFFFFFF
     if state == 0:
@@ -268,7 +273,10 @@ def glottal_source(count, rate, f0, oq, sq, jitter, shimmer, breath, seed):
 
     pos = 0
     while pos < count:
-        period = rate / float(f0)
+        fraction = pos / float(max(1, count - 1))
+        local_f0 = (float(f0) if f0_end is None else
+                    float(f0) + (float(f0_end) - float(f0)) * fraction)
+        period = rate / float(max(40.0, local_f0))
         period *= 1.0 + jitter * rand()
         amp = 1.0 + shimmer * rand()
         oq_c = min(0.9, max(0.3, float(oq)))
@@ -309,7 +317,8 @@ def _fade_envelope(count, rate, fade_ms=8.0):
 
 
 def render_vowel(preset, f1, f2, ms, burst=False, rate=SAMPLE_RATE,
-                 from_f1=None, from_f2=None, transition_ms=0.0):
+                 from_f1=None, from_f2=None, transition_ms=0.0,
+                 f0_end=None):
     """
     Render one vowel through the preset's voice.
 
@@ -342,7 +351,7 @@ def render_vowel(preset, f1, f2, ms, burst=False, rate=SAMPLE_RATE,
         source = glottal_source(
             count, rate, voice["f0"], voice["oq"], voice["sq"],
             voice["jitter"], voice["shimmer"], voice["breath"],
-            voice["seed"])
+            voice["seed"], f0_end=f0_end)
         if from_f1 is not None and from_f2 is not None and transition:
             shaped = formants.glide_resonator(
                 source, rate, float(from_f1), f1, voice["bw1"], transition)

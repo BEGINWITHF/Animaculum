@@ -177,17 +177,29 @@ class ArticulatoryBody:
     # -- effectors ---------------------------------------------------------
     def render_motor(self, motor, ms=250.0, body_state=None,
                      from_motor=None, transition_ms=0.0, burst=True,
-                     rate=SAMPLE_RATE, seed=None):
+                     rate=SAMPLE_RATE, seed=None, f0_scale=1.0):
         """Turn an articulatory motor command into PCM (same voice body)."""
         f1, f2 = self.motor_to_formants(motor)
         from_f1 = from_f2 = None
         if from_motor is not None:
             from_f1, from_f2 = self.motor_to_formants(from_motor)
         preset = _modulated_preset(self.identity, body_state, seed=seed)
-        return V.render_vowel(
+        preset["f0"] = max(70.0, min(300.0,
+                                     float(preset.get("f0", 165.0))
+                                     * float(f0_scale)))
+        # Keep the formant target stable for the existing ear; naturalness
+        # comes from consonant bursts, gaps, coarticulation and a gentle
+        # syllable decay rather than from destabilising F0 within one vowel.
+        pcm = V.render_vowel(
             preset, f1, f2, float(ms), burst=bool(burst), rate=int(rate),
             from_f1=from_f1, from_f2=from_f2,
-            transition_ms=float(transition_ms)).astype(np.float32)
+            transition_ms=float(transition_ms))
+        count = int(pcm.size)
+        if count:
+            t = np.linspace(0.0, 1.0, count, dtype=np.float64)
+            env = 1.0 - 0.02 * t
+            pcm = (pcm * env).astype(np.float32)
+        return pcm
 
     def render_plan(self, plan, ms=250.0, **kwargs):
         return self.render_motor(plan["motor"], ms=ms, **kwargs)
@@ -222,18 +234,33 @@ class ArticulatoryBody:
         return V.render_notes(preset, notes, rate=int(rate)).astype(np.float32)
 
     def render_sequence(self, items, body_state=None, rate=SAMPLE_RATE,
-                        coarticulation_ms=30.0, seed=None):
-        """Render [(f1, f2, ms), ...] with motor-to-motor coarticulation."""
+                        coarticulation_ms=30.0, seed=None, burst=True,
+                        gap_ms=35.0, phrase_pitch_drop=0.06):
+        """Render [(f1, f2, ms), ...] as syllables with coarticulation/gaps.
+
+        Burst onsets, short gaps and a small phrase-level pitch declination
+        are what make a sequence read as speech rather than a continuous
+        synth tone; pass burst=False, gap_ms=0, phrase_pitch_drop=0 for raw
+        connected vowels in tests.
+        """
         pieces = []
         previous = None
-        for f1, f2, ms in items:
+        gap = np.zeros(max(0, int(round(rate * gap_ms / 1000.0))),
+                       dtype=np.float32)
+        n = max(1, len(items))
+        for index, (f1, f2, ms) in enumerate(items):
             motor = self.inverse(f1, f2)
+            fraction = index / float(max(1, n - 1)) if n > 1 else 0.0
+            f0_scale = 1.0 - float(phrase_pitch_drop) * fraction
             pcm = self.render_motor(
                 motor, ms=float(ms), body_state=body_state,
                 from_motor=previous,
                 transition_ms=float(coarticulation_ms) if previous else 0.0,
-                burst=False, rate=rate, seed=seed)
+                burst=bool(burst), rate=rate, seed=seed,
+                f0_scale=f0_scale)
             pieces.append(pcm)
+            if gap.size and index < len(items) - 1:
+                pieces.append(gap)
             previous = motor
         return (np.concatenate(pieces) if pieces
                 else np.zeros(0, dtype=np.float32))

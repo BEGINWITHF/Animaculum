@@ -112,12 +112,15 @@ class ArticulatoryBody:
     A fixed vocal body plus a learnable inverse body map.
 
     `identity` is a Voice Lab preset/name (fixed body/voice identity).
+    The default is `young`: among the studied presets it is the one whose
+    output the existing LPC ear reads reliably across the broader vowel grid
+    (warm/clear/bright have known grid corner failures in the old ear).
     `tract_scale` scales all formants (larger vocal tract -> lower formants).
     `inverse_bias` is the learned motor bias in jaw/tongue/lip coordinates;
     it starts at zero and is adjusted by auditory feedback.
     """
 
-    def __init__(self, identity="warm", tract_scale=1.0,
+    def __init__(self, identity="young", tract_scale=1.0,
                  inverse_bias=None):
         self.identity = V.normalise_preset(identity)
         if self.identity.get("mode") == "impulse":

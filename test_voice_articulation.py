@@ -158,3 +158,23 @@ def test_p4_existing_voice_commands_render_through_the_body():
                                 (270, 2290, 150)])
     assert seq.size == int(A.SAMPLE_RATE * 0.45)
     assert np.isfinite(seq).all()
+
+
+def test_p1_default_identity_is_robust_across_broader_vowel_grid():
+    """Before handing to the bot: test the default body over a grid, not
+    only the nine benchmark vowels."""
+    body = A.ArticulatoryBody()
+    failures = []
+    count = 0
+    for f1 in (270, 350, 450, 550, 650, 730):
+        for f2 in (870, 1090, 1300, 1500, 1840, 2200, 2290):
+            count += 1
+            pcm = body.render_motor(body.inverse(f1, f2), ms=220,
+                                    burst=False)
+            est = formants.estimate(pcm, A.SAMPLE_RATE, count=2)
+            err = (9.0 if len(est) < 2 else
+                   abs(est[0][0] - f1) / f1 + abs(est[1][0] - f2) / f2)
+            if err >= 0.30:
+                failures.append((f1, f2, round(err, 3)))
+    assert count == 42
+    assert failures == []

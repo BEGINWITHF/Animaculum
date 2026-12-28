@@ -495,3 +495,13 @@ def test_pointing_arm_produces_a_transient_social_cue(tmp_path):
     assert seeing.social_cue >= 1.0
     # It is transient, not part of persisted seeing state/memory.
     assert "social_cue" not in json.dumps(seeing.known_objects)
+
+
+def test_pointing_cue_keeps_the_pre_cue_scene_as_referent():
+    """The arm points at the scene; it is not the thing being named."""
+    from core.seeing import cue_stable_scene
+
+    assert cue_stable_scene("screen_scene", False, "old_scene") == "screen_scene"
+    assert cue_stable_scene("arm_scene", True, "screen_scene") == "screen_scene"
+    # If no pre-cue scene existed yet, do not discard the only referent.
+    assert cue_stable_scene("arm_scene", True, "") == "arm_scene"

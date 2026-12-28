@@ -261,6 +261,22 @@ def scene_key(seeing):
     return "|".join(keys)
 
 
+def cue_stable_scene(scene, pointed, held_scene=None):
+    """
+    Keep the named referent on the scene seen before a pointing cue.
+
+    The caregiver's pointing arm is a social-orienting cue, not the thing
+    being named (Csibra & Gergely 2009; Kuhl 2004).  If the warm-tone arm
+    draws attention and changes `scene_key`, naming the arm instead of the
+    screen would answer the wrong category.  While the cue is visible the
+    pre-cue scene remains the referent; without the cue the current scene
+    wins and becomes the new held referent.  Only internal keys, no labels.
+    """
+    if not pointed:
+        return str(scene or "")
+    return str(held_scene or scene or "")
+
+
 def _describe_region(gray, hsv, saliency, mask, box, gabors, precision=0.0):
     """
     One region as a flat, ordered list of floats.

@@ -477,3 +477,21 @@ def test_asking_silences_screen_loops_until_the_teacher_answers():
                             "text": "ball"}, CvVoice())
     after = float(np.abs(habitat.audio(0.5)).mean())
     assert after > quiet * 2.0
+
+
+def test_pointing_arm_produces_a_transient_social_cue(tmp_path):
+    import json
+    from core.seeing import SeeingSystem
+
+    habitat = Habitat()
+    habitat.tv_on = True
+    seeing = SeeingSystem(str(tmp_path / "seeing"))
+    seeing.see_frame(habitat.render(), source="world")
+    quiet_cue = seeing.social_cue
+    habitat.teacher_action({"action": "point", "target": "tv"})
+    habitat.tick()
+    seeing.see_frame(habitat.render(), source="world")
+    assert quiet_cue < 1.0
+    assert seeing.social_cue >= 1.0
+    # It is transient, not part of persisted seeing state/memory.
+    assert "social_cue" not in json.dumps(seeing.known_objects)

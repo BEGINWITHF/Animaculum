@@ -446,3 +446,13 @@ def test_three_forms_can_be_said_with_two_word_boundaries():
 def test_a_triple_without_three_forms_says_nothing():
     assert Voice().speak_triple(
         TripleWords(), "red", "cup", "missing", 100.0) == []
+
+
+def test_a_prompted_name_can_repeat_inside_the_social_gap():
+    words = BoundWords([(6.0, 0, 10), (1.0, 1, 5)])
+    voice = Voice()
+    assert voice.name(words, "cup", 100.0)
+    assert voice.name(words, "cup", 101.0) == []
+    prompted = voice.name(words, "cup", 106.0, prompted=True)
+    assert prompted
+    assert units_of(prompted) == [0, 0]

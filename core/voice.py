@@ -202,7 +202,7 @@ class Voice:
         return None
 
     def name(self, words, scene, now, body=None, minimum_lift=2.0,
-             scene_at=None):
+             scene_at=None, prompted=False):
         """
         Say the sound that keeps arriving with what is in front of it, as a
         short canonical phrase rather than one vowel.
@@ -253,7 +253,11 @@ class Voice:
 
         # A phrase is one utterance for the repeat rule, not one per syllable.
         slot = "name:" + "-".join(str(unit) for unit in units)
-        if not self._quiet_long_enough(slot, now):
+        if prompted:
+            if now - self.last_spoken.get(slot, -1e9) < float(
+                    P.VOICE_PROMPTED_REPEAT_S):
+                return []
+        elif not self._quiet_long_enough(slot, now):
             return []
 
         rendered = []

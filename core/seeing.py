@@ -451,6 +451,9 @@ class SeeingSystem:
         # When that induction happened.  A name is about something in front
         # of it, not about the last thing it saw an hour ago (2026-11-02).
         self.last_induction_at = 0.0
+        # Transient social-orienting cue from the current frame (pointing/
+        # ostensive arm), computed from pixels; never persisted in memory.
+        self.social_cue = 0.0
         
         # Visual attention
         self.attention_map = None  # What we're focusing on
@@ -909,6 +912,19 @@ class SeeingSystem:
         except ImportError:
             return {"error": "OpenCV not installed"}
 
+    def _social_point_cue(self, frame):
+        """Pre-attentive social cue: warm-tone arm pixels in the frame."""
+        try:
+            import numpy as np
+            data = frame.astype(np.int16)
+            target = np.array(P.SOCIAL_POINT_CUE_BGR, dtype=np.int16)
+            matches = (np.abs(data - target).max(axis=2)
+                       <= int(P.SOCIAL_POINT_CUE_TOLERANCE))
+            count = int(matches.sum())
+            return min(1.0, count / float(max(1, P.SOCIAL_POINT_CUE_PIXELS)))
+        except Exception:                       # noqa: BLE001
+            return 0.0
+
     def _analyze_frame(self, frame):
         """
         Turn one frame into measurements: attention, then V1 -> V2 -> V4 -> IT.
@@ -927,6 +943,7 @@ class SeeingSystem:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         saliency = _saliency_map(gray)
+        self.social_cue = self._social_point_cue(frame)
 
         # Attention first: it decides which region is on the spot, and IT
         # below measures on those terms.  One map, two uses, computed once.
@@ -953,7 +970,8 @@ class SeeingSystem:
             "what": what,
             "attention": attention,
             "brightness": v1_features.get("brightness", 0),
-            "movement": False
+            "movement": False,
+            "social_cue": self.social_cue,
         }
     
     def see_screenshot(self, screenshot_path):

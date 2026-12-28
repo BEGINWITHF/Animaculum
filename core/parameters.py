@@ -1011,6 +1011,19 @@ TEACHER_VOCAL_RECENT_S = 3.5
 # glance-recent allowance so asks and responses are judged on current gaze.
 # # ASSUMPTION: 0.6 simulated seconds (~one audio step) for a glance.
 TEACHER_LOOK_RECENT_S = 0.6
+# Ostensive/pointing cue as an innate social-orienting prior: a warm-tone
+# elongated arm region in the frame (Csibra & Gergely 2009; Kuhl 2004/2007).
+# Only a transient pre-attentive scalar from pixels, never a word/label in
+# memory.  # ASSUMPTION (engineering): BGR colour tolerance and pixel floor
+# chosen for the virtual caregiver's rendered arm.
+SOCIAL_POINT_CUE_BGR = (198, 158, 126)
+SOCIAL_POINT_CUE_TOLERANCE = 12
+SOCIAL_POINT_CUE_PIXELS = 60
+# When the caregiver is pointing/asking, a single naming response may repeat
+# sooner than the ordinary 5-minute habituation gap, because being addressed
+# is a social turn (Kuhl/Goldstein/Csibra).
+# # ASSUMPTION (engineering): 5 simulated seconds between prompted names.
+VOICE_PROMPTED_REPEAT_S = 5.0
 # Dialogue turn-taking (2026-12-23): after the teacher has presented a
 # scene this many times, and every N teacher turns, point at it in silence
 # and wait for the learner's word; repeat when it vocalises (answer), or

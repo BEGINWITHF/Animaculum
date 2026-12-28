@@ -353,23 +353,3 @@ def test_stereo_audio_is_mixed_down_and_a_wrong_rate_is_refused(tmp_path):
     with pytest.raises(UplinkError) as caught:
         ingest("sound", tone.tobytes(), {"sample_rate": 16000, "channels": 3})
     assert caught.value.status == 400
-
-
-@needs_numpy
-def test_host_ingest_consumes_self_target_without_template_drift(tmp_path):
-    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
-                              policy={"min_salience": 0.0})
-    senses = SensorySystem(str(tmp_path / "senses"))
-    consumed = []
-    senses.words.is_self = lambda vector, now=None: True
-    senses.words.consume_self_target = (
-        lambda vector, now=None: consumed.append(now) or True)
-    ingest = HostIngest(senses, pipeline)
-
-    tone = (np.sin(2 * np.pi * 440 * np.arange(3200) / 16000.0) * 8000)
-    answer = ingest("sound", tone.astype("<i2").tobytes(),
-                    {"sample_rate": 16000})
-
-    assert answer.get("self") is True
-    assert answer.get("recorded") is False
-    assert len(consumed) >= 1

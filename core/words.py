@@ -140,6 +140,14 @@ FORMANT_WEIGHT = 10.0
 #               learning rate the hearing ledger drifts with.
 SELF_TOLERANCE = 0.15
 SELF_FEEDBACK_GAIN = 0.10
+# A two-syllable utterance crosses a 0.5 s microphone chunk boundary: the tail
+# of the second syllable arrives in the next chunk after its armed target was
+# already consumed.  Keep a short trace of the emitted formant pair and treat
+# a short (< SELF_TAIL_MAX_S) residual matching it as self-hearing, not as an
+# external word.  Full teacher repetitions are longer than the residual
+# threshold, so they still get heard as external social feedback.
+SELF_TAIL_WINDOW_S = 2.5
+SELF_TAIL_MAX_S = 0.245
 # Imitation is a sensorimotor correction, not a second vocabulary.  The
 # perceptual template stays the external target; a separate motor offset is
 # what the mouth adds to it.  The feedback loop moves that offset, so the
@@ -367,6 +375,9 @@ class Words:
         # Self-hearing targets still owed a sound: [(f1, f2, at, window)].
         # A phrase arms one per syllable, in playback order (2026-11-02).
         self._expected = []
+        # Recently emitted formant pairs: [(f1_fraction, f2_fraction, at)].
+        # Used only to ignore short own-voice residuals after a chunk boundary.
+        self._recent_self = []
         # M5: the last phrase just spoken, waiting for a contingent answer
         # from the caregiver; ephemeral, never persisted.
         self._expected_understanding = None
@@ -626,6 +637,45 @@ class Words:
                 best, best_distance = index, distance
         return best
 
+    def _remember_self(self, vector, now):
+        fractions = self._formant_fractions(vector)
+        if fractions is None:
+            return
+        now = time.time() if now is None else float(now)
+        self._prune_recent_self(now)
+        self._recent_self.append((float(fractions[0]),
+                                  float(fractions[1]), now))
+        del self._recent_self[:-8]
+
+    def _prune_recent_self(self, now):
+        if not isinstance(self._recent_self, list):
+            self._recent_self = []
+        self._recent_self = [
+            row for row in self._recent_self
+            if now - row[2] <= SELF_TAIL_WINDOW_S]
+
+    def _matches_recent_self(self, vector, duration_s, now):
+        """Is a short residual fragment of our own just-spoken sound?"""
+        if duration_s is None or float(duration_s) > SELF_TAIL_MAX_S:
+            return False
+        fractions = self._formant_fractions(vector)
+        if fractions is None:
+            return False
+        now = time.time() if now is None else float(now)
+        self._prune_recent_self(now)
+        if not self._recent_self:
+            return False
+        heard_f1 = formants.hz_from_fraction(fractions[0])
+        heard_f2 = formants.hz_from_fraction(fractions[1])
+        for f1, f2, _at in self._recent_self:
+            target_f1 = formants.hz_from_fraction(f1)
+            target_f2 = formants.hz_from_fraction(f2)
+            distance = (abs(heard_f1 - target_f1) / max(target_f1, 1.0)
+                        + abs(heard_f2 - target_f2) / max(target_f2, 1.0))
+            if distance <= 2.0 * SELF_TOLERANCE:
+                return True
+        return False
+
     def consume_self_target(self, vector, now=None):
         """
         Consume one armed self-hearing target without drifting templates.
@@ -642,24 +692,32 @@ class Words:
         if matched is None:
             return False
         if self.imitation_target(now) is not None:
-            return self._self_heard(vector, now)
+            result = self._self_heard(vector, now)
+            if result:
+                self._remember_self(vector, now)
+            return result
         del self._expected[matched]
         self.feedback_count += 1
+        self._remember_self(vector, now)
         return True
 
-    def _audio_profiles(self, samples, rate):
-        """Profiles of the syllable units in one raw PCM buffer."""
+    def _audio_units(self, samples, rate):
+        """(profile, duration_s) for each syllable unit in raw PCM."""
         if samples is None:
             return []
         data = np.asarray(samples)
         if data.dtype != np.int16:
             data = data.astype(np.int16)
-        vectors = []
+        units = []
         for start, end in units_in(data, rate):
             vector = profile(data[start:end], rate)
             if vector is not None:
-                vectors.append(vector)
-        return vectors
+                units.append((vector, (end - start) / float(rate)))
+        return units
+
+    def _audio_profiles(self, samples, rate):
+        """Profiles of the syllable units in one raw PCM buffer."""
+        return [vector for vector, _duration in self._audio_units(samples, rate)]
 
     def is_self_audio(self, samples, rate, now=None):
         """
@@ -667,8 +725,9 @@ class Words:
         cut and profile the word learner uses?  Read-only.
         """
         now = time.time() if now is None else now
-        for vector in self._audio_profiles(samples, rate):
-            if self.is_self(vector, now=now):
+        for vector, duration in self._audio_units(samples, rate):
+            if (self.is_self(vector, now=now)
+                    or self._matches_recent_self(vector, duration, now)):
                 return True
         return False
 
@@ -676,14 +735,30 @@ class Words:
         """
         Consume the armed target(s) matched by this raw buffer's syllables.
 
-        Returns how many targets were consumed.  The profile path is used
-        because hearing's frequency streams can split one vowel into
-        several bands and misplace its formants.
+        A buffer can contain the end of syllable 1 and the start of syllable
+        2, while the next 0.5 s buffer contains the residual tail of syllable
+        2 with no armed target left.  Full units are matched to targets
+        first; remaining short fragments that match a recently emitted
+        formant pair are treated as own-voice tails, without touching the
+        pending understanding.  Returns how many self-heard events matched.
         """
         now = time.time() if now is None else now
+        units = self._audio_units(samples, rate)
+        handled = [False] * len(units)
         consumed = 0
-        for vector in self._audio_profiles(samples, rate):
+        # Full syllables first so a short fragment cannot eat the target
+        # that the complete syllable in this buffer still needs.
+        for index, (vector, duration) in enumerate(units):
+            if duration > SELF_TAIL_MAX_S and self.consume_self_target(
+                    vector, now=now):
+                consumed += 1
+                handled[index] = True
+        for index, (vector, duration) in enumerate(units):
+            if handled[index]:
+                continue
             if self.consume_self_target(vector, now=now):
+                consumed += 1
+            elif self._matches_recent_self(vector, duration, now):
                 consumed += 1
         return consumed
 
@@ -702,6 +777,7 @@ class Words:
             # do not also drift the perceptual template toward the output.
             del self._expected[matched]
             self.feedback_count += 1
+            self._remember_self(vector, now)
             return True
         # It is mine: drift the unit toward what actually came out.  The
         # nearest existing unit, never a new one - the mouth is trying to say
@@ -719,6 +795,7 @@ class Words:
                                 + SELF_FEEDBACK_GAIN * vector)
         del self._expected[matched]
         self.feedback_count += 1
+        self._remember_self(vector, now)
         self.last_heard[best] = now
         return True
 
@@ -1411,6 +1488,23 @@ class Words:
             return False
         if self._sequence_matches(heard, expected):
             return True
+        # A caregiver's single-syllable repetition can confirm a reduplicated
+        # or longer learner form if the heard units occur in order inside the
+        # expected form (e.g. teacher /u/ against learner /u u/).
+        if len(heard) <= len(expected):
+            remaining = iter(expected)
+            ordered_subset = True
+            for unit in heard:
+                found = False
+                for candidate in remaining:
+                    if self._units_equivalent(unit, candidate):
+                        found = True
+                        break
+                if not found:
+                    ordered_subset = False
+                    break
+            if ordered_subset:
+                return True
         own = self._form_score(heard, expected)
         if own <= 0.0:
             return False
@@ -1537,6 +1631,13 @@ class Words:
             self._expected_understanding = None
             return False
         if pending.get("first") and pending.get("second"):
+            return False
+        pending_units = [int(unit) for unit in (pending.get("units") or [])]
+        if (units is not None and pending_units
+                and self._units_consistent(units, pending_units)):
+            # A partially heard / misclassified repetition of the same sound
+            # form is not corrective feedback; leave the pending word open
+            # for the real repeat instead of undoing the produced form.
             return False
         if not scene or str(scene) == pending.get("scene"):
             return False

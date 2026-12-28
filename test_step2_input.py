@@ -450,3 +450,56 @@ def test_own_voice_through_host_ingest_still_moves_the_imitation_offset(tmp_path
     assert words.imitation_attempts == 1
     assert words.last_imitation is not None
     assert abs(words.motor.get(unit, [0.0, 0.0])[0]) > 0.0
+
+
+@needs_numpy
+def test_two_syllable_own_voice_tail_is_self_and_teacher_repeat_confirms(tmp_path):
+    import time
+
+    from core.habitat import _vowel
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+    words = senses.words
+
+    def pcm(f1, f2, ms=300):
+        samples = _vowel(f1, f2, ms)
+        return (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
+
+    ball = pcm(700.0, 1200.0, 300)
+    words.observe(ball, 16000, "cup")
+    unit = 0
+    words.scenes["cup"] += 10
+    words.units[unit] += 10
+    words.pairs[(unit, "cup")] += 10
+    words.bind_phrase("cup", [unit, unit], count=2)
+    part = words.render(unit)
+    own = np.concatenate([
+        pcm(part["f1"], part["f2"], 250),
+        np.zeros(int(16000 * 0.09), dtype=np.int16),
+        pcm(part["f1"], part["f2"], 250),
+        np.zeros(int(16000 * 0.25), dtype=np.int16),
+    ])
+    now = time.time()
+    words.expect_self(part["f1"], part["f2"], now=now, window=5.0)
+    words.expect_self(part["f1"], part["f2"], now=now, window=5.0)
+    words.expect_understanding("cup", [unit, unit], now=now)
+    c1 = own[:8000]
+    c2 = np.pad(own[8000:16000], (0, 8000))
+    a1 = ingest("sound", c1.tobytes(), {"sample_rate": 16000})
+    a2 = ingest("sound", c2.tobytes(), {"sample_rate": 16000})
+    assert a1.get("self") is True and a2.get("self") is True
+    assert pipeline.total_recorded == 0
+    assert words.social_confirmed == 0
+    assert words.social_mismatches == 0
+    assert words._expected == []
+    assert words._expected_understanding is not None
+
+    buf = np.zeros(8000, dtype=np.int16)
+    buf[:min(len(buf), len(ball))] = ball[:len(buf)]
+    a3 = ingest("sound", buf.tobytes(), {"sample_rate": 16000})
+    assert not a3.get("self")
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0

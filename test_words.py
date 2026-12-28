@@ -1457,3 +1457,71 @@ def test_consume_self_target_removes_one_target_and_keeps_template():
     assert words.consume_self_target(profile_vector, now=11.1) is True
     assert words._expected == []
     assert words.consume_self_target(profile_vector, now=11.2) is False
+
+
+def test_partial_same_form_repeat_confirms_and_is_not_a_correction():
+    words = Words()
+    words.scenes["red"] = 2
+    words.scenes["blue"] = 2
+    words.bind_phrase("red", [0, 0], count=1)
+    words.bind_phrase("blue", [1, 1], count=1)
+    words.expect_understanding("red", [0, 0], now=10.0)
+    # A single-syllable caregiver repeat of the reduplicated learner form
+    # confirms even if the heard scene is the homophone tie; it must not be
+    # treated as corrective feedback.
+    assert words.acknowledge_correction("blue", now=11.0, units=[0]) is False
+    assert words.acknowledge_hearing("blue", now=11.0, units=[0]) is True
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0
+
+    # A genuinely different form still corrects and does not confirm.
+    words.expect_understanding("red", [0, 0], now=12.0)
+    assert words.acknowledge_hearing("blue", now=13.0, units=[1]) is False
+    assert words.acknowledge_correction("blue", now=13.0, units=[1]) is True
+    assert words.social_mismatches == 1
+
+
+def test_short_self_voice_tail_is_ignored_but_full_repeat_is_external():
+    from core.habitat import _vowel
+
+    words = Words()
+    ball = (np.clip(_vowel(700.0, 1200.0, 300), -1.0, 1.0)
+            * 32767).astype("<i2")
+    words.observe(ball, RATE, "tv")
+    unit = 0
+    words.scenes["tv"] += 10
+    words.units[unit] += 10
+    words.pairs[(unit, "tv")] += 10
+    words.bind_phrase("tv", [unit, unit], count=2)
+    part = words.render(unit)
+
+    def spoken(ms):
+        return (np.clip(_vowel(part["f1"], part["f2"], ms), -1.0, 1.0)
+                * 32767).astype("<i2")
+
+    own = np.concatenate([
+        spoken(250),
+        np.zeros(int(RATE * 0.09), dtype=np.int16),
+        spoken(250),
+        np.zeros(int(RATE * 0.25), dtype=np.int16),
+    ])
+    now = 10.0
+    words.expect_self(part["f1"], part["f2"], now=now, window=5.0)
+    words.expect_self(part["f1"], part["f2"], now=now, window=5.0)
+    words.expect_understanding("tv", [unit, unit], now=now)
+    chunk0 = own[:RATE // 2]
+    chunk1 = np.pad(own[RATE // 2:RATE], (0, RATE // 2))
+    assert words.consume_self_audio(chunk0, RATE, now=now + 0.5) == 2
+    assert words._expected == []
+    # The residual tail in the next chunk is still self, but does not consume
+    # the pending understanding.
+    assert words.consume_self_audio(chunk1, RATE, now=now + 1.0) >= 1
+    assert words._expected == []
+    assert words._expected_understanding is not None
+    # A full teacher repetition is longer than the residual threshold and is
+    # therefore external: confirmation path sees it.
+    teacher = np.pad(ball, (0, RATE // 2 - len(ball)))
+    assert words.consume_self_audio(teacher, RATE, now=now + 1.5) == 0
+    assert words.acknowledge_hearing("tv", now=now + 1.5, units=[unit]) is True
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0

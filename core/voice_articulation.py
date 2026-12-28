@@ -220,6 +220,44 @@ class ArticulatoryBody:
             "body_target_f2": f2,
         }
 
+    # -- unvoiced consonants / aspiration / stops --------------------------
+    def _noise_segment(self, ms=30.0, low_hz=1800.0, high_hz=6500.0,
+                       amplitude=0.30, rate=SAMPLE_RATE, seed=20261228,
+                       attack_ms=3.0, decay=True):
+        """Deterministic vocal-tract-shaped unvoiced frication/burst noise."""
+        count = max(1, int(round(float(rate) * float(ms) / 1000.0)))
+        state = int(seed) & 0x7FFFFFFF or 1
+        raw = np.empty(count, dtype=np.float64)
+        for i in range(count):
+            state = (state * 1103515245 + 12345) & 0x7FFFFFFF
+            raw[i] = (state / 0x7FFFFFFF) * 2.0 - 1.0
+        spec = np.fft.rfft(raw)
+        freqs = np.fft.rfftfreq(count, 1.0 / float(rate))
+        lo = max(80.0, min(float(low_hz), float(high_hz) - 100.0))
+        hi = max(lo + 100.0, min(float(high_hz), 0.48 * float(rate)))
+        edge = max(80.0, min(700.0, (hi - lo) * 0.25))
+        mask = np.zeros_like(freqs)
+        mask[(freqs >= lo) & (freqs <= hi)] = 1.0
+        up = (freqs >= lo) & (freqs < lo + edge)
+        mask[up] = 0.5 - 0.5 * np.cos(np.pi * (freqs[up] - lo) / edge)
+        dn = (freqs > hi - edge) & (freqs <= hi)
+        mask[dn] = 0.5 + 0.5 * np.cos(
+            np.pi * (freqs[dn] - (hi - edge)) / edge)
+        noise = np.fft.irfft(spec * mask, n=count)
+        peak = float(np.max(np.abs(noise))) or 1.0
+        noise = noise / peak
+        attack = max(1, min(count // 2, int(rate * attack_ms / 1000.0)))
+        env = np.ones(count, dtype=np.float64)
+        env[:attack] = np.linspace(0.0, 1.0, attack) ** 0.7
+        if decay:
+            tail = np.linspace(1.0, 0.0, max(1, count - attack)) ** 0.8
+            env[attack:] = tail
+        else:
+            rel = max(1, min(count // 3, int(rate * 0.008)))
+            env[-rel:] *= np.linspace(1.0, 0.0, rel)
+        # Body vowel peak is about 0.55 after voice_identity rendering.
+        return (noise * env * 0.55 * float(amplitude)).astype(np.float32)
+
     # -- effectors ---------------------------------------------------------
     def render_motor(self, motor, ms=250.0, body_state=None,
                      from_motor=None, transition_ms=0.0, burst=True,
@@ -314,6 +352,89 @@ class ArticulatoryBody:
             if gap.size and index < len(items) - 1:
                 pieces.append(gap)
             previous = motor
+        return (np.concatenate(pieces) if pieces
+                else np.zeros(0, dtype=np.float32))
+
+    def render_utterance(self, segments, body_state=None, rate=SAMPLE_RATE,
+                         seed=20261228, coarticulation_ms=50.0,
+                         phrase_pitch_drop=0.20, accent_amount=0.12,
+                         gap_ms=0.0):
+        """
+        Render a sequence of articulatory segments including unvoiced timing.
+
+        Segment dicts (numeric only, no text/phoneme labels):
+          {"kind": "vowel", "f1": Hz, "f2": Hz, "ms": ms, "stress": 1.0}
+          {"kind": "fricative", "ms": ms, "low": Hz, "high": Hz,
+           "amplitude": 0..1}
+          {"kind": "burst", "ms": ms, "f1": Hz, "f2": Hz, "amplitude": ..}
+          {"kind": "aspirate", "ms": ms, "f1": Hz, "f2": Hz, "amplitude": ..}
+          {"kind": "closure" | "pause", "ms": ms}
+          {"kind": "call", "notes": [(Hz, ms), ...]}
+        """
+        items = [dict(seg or {}) for seg in (segments or [])]
+        pieces = []
+        previous_motor = None
+        vowel_count = sum(1 for seg in items
+                          if str(seg.get("kind")) == "vowel")
+        vowel_index = 0
+        for index, seg in enumerate(items):
+            kind = str(seg.get("kind") or "pause").lower()
+            ms = float(seg.get("ms") or 0.0)
+            if kind in ("closure", "pause", "silence"):
+                pieces.append(np.zeros(max(0, int(round(
+                    rate * ms / 1000.0))), dtype=np.float32))
+            elif kind == "vowel":
+                f1 = float(seg.get("f1") or 550.0)
+                f2 = float(seg.get("f2") or 1500.0)
+                motor = self.inverse(f1, f2)
+                fraction = (vowel_index / float(max(1, vowel_count - 1))
+                            if vowel_count > 1 else 0.0)
+                accent = float(accent_amount) * float(
+                    seg.get("stress", 1.0)) * math.sin(
+                    math.pi * (vowel_index % 4) / 2.0)
+                f0_scale = max(0.65, 1.0 - float(phrase_pitch_drop)
+                               * fraction + accent)
+                pcm = self.render_motor(
+                    motor, ms=ms, body_state=body_state,
+                    from_motor=previous_motor,
+                    transition_ms=float(coarticulation_ms)
+                    if previous_motor is not None else 0.0,
+                    burst=bool(seg.get("burst", False)), rate=rate,
+                    seed=seed, f0_scale=f0_scale)
+                pieces.append(pcm)
+                previous_motor = motor
+                vowel_index += 1
+            elif kind == "fricative":
+                low = float(seg.get("low", 2500.0))
+                high = float(seg.get("high", 7000.0))
+                amp = float(seg.get("amplitude", 0.22))
+                pieces.append(self._noise_segment(
+                    ms=ms, low_hz=low, high_hz=high, amplitude=amp,
+                    rate=rate, seed=seed + index * 131, decay=False))
+            elif kind in ("burst", "aspirate"):
+                f1 = float(seg.get("f1") or 500.0)
+                f2 = float(seg.get("f2") or 1800.0)
+                if kind == "burst":
+                    low = max(300.0, f2 * 0.65)
+                    high = min(8000.0, f2 * 2.1 + 600.0)
+                    amp = float(seg.get("amplitude", 0.32))
+                    decay = True
+                else:
+                    low = max(450.0, f1 * 0.7)
+                    high = min(8000.0, f2 * 1.8 + 900.0)
+                    amp = float(seg.get("amplitude", 0.16))
+                    decay = False
+                pieces.append(self._noise_segment(
+                    ms=ms, low_hz=low, high_hz=high, amplitude=amp,
+                    rate=rate, seed=seed + index * 131, decay=decay))
+            elif kind == "call":
+                pieces.append(self.render_call(
+                    seg.get("notes") or [], body_state=body_state,
+                    rate=rate, seed=seed))
+            # A short gap after each segment when requested.
+            if gap_ms and index < len(items) - 1:
+                pieces.append(np.zeros(max(0, int(round(
+                    rate * gap_ms / 1000.0))), dtype=np.float32))
         return (np.concatenate(pieces) if pieces
                 else np.zeros(0, dtype=np.float32))
 

@@ -178,3 +178,36 @@ def test_p1_default_identity_is_robust_across_broader_vowel_grid():
                 failures.append((f1, f2, round(err, 3)))
     assert count == 42
     assert failures == []
+
+
+def test_p4_utterance_has_unvoiced_consonant_and_voiced_segments():
+    body = A.ArticulatoryBody("young")
+    segments = [
+        {"kind": "closure", "ms": 25},
+        {"kind": "burst", "ms": 15, "f1": 700, "f2": 1200,
+         "amplitude": 0.3},
+        {"kind": "aspirate", "ms": 25, "f1": 700, "f2": 1200,
+         "amplitude": 0.15},
+        {"kind": "vowel", "f1": 700, "f2": 1200, "ms": 140},
+        {"kind": "fricative", "ms": 45, "low": 3000, "high": 6500,
+         "amplitude": 0.2},
+        {"kind": "vowel", "f1": 300, "f2": 2200, "ms": 140},
+    ]
+    pcm = body.render_utterance(segments)
+    expected = int(A.SAMPLE_RATE * (25 + 15 + 25 + 140 + 45 + 140) / 1000)
+    assert abs(pcm.size - expected) <= 2
+    assert np.isfinite(pcm).all() and float(np.max(np.abs(pcm))) <= 1.0
+    # closure is genuinely silent; fricative is unvoiced noise; deterministic.
+    closure = int(A.SAMPLE_RATE * 0.025)
+    assert float(np.max(np.abs(pcm[:closure]))) == 0.0
+    fric_start = int(A.SAMPLE_RATE * (25 + 15 + 25 + 140) / 1000)
+    fric_end = fric_start + int(A.SAMPLE_RATE * 0.045)
+    fric = pcm[fric_start:fric_end].astype(np.float64)
+    assert float(np.sqrt(np.mean(fric * fric))) > 0.005
+    # high-frequency share in fricative exceeds the vowel's
+    def hf_share(x):
+        sp = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+        fr = np.fft.rfftfreq(len(x), 1.0 / A.SAMPLE_RATE)
+        return float(sp[fr >= 2500].sum() / (sp.sum() + 1e-12))
+    assert hf_share(fric) > 0.5
+    assert np.array_equal(pcm, body.render_utterance(segments))

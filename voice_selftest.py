@@ -117,11 +117,21 @@ def _state_and_command_check():
 
 
 def _write_demo(body, path):
-    seq = body.render_sequence(
-        [(700, 1200, 250), (700, 1200, 250),
-         (300, 2200, 250), (300, 2200, 250),
-         (730, 1090, 220), (270, 2290, 220), (300, 870, 220)],
-        coarticulation_ms=35)
+    words = [(700, 1200), (700, 1200), (300, 2200), (300, 2200),
+             (730, 1090), (700, 1200), (300, 870)]
+    plan = []
+    for index, (f1, f2) in enumerate(words):
+        plan.extend([
+            {"kind": "closure", "ms": 26},
+            {"kind": "burst", "ms": 16, "f1": f1, "f2": f2,
+             "amplitude": 0.30},
+            {"kind": "aspirate", "ms": 24, "f1": f1, "f2": f2,
+             "amplitude": 0.13},
+            {"kind": "vowel", "f1": f1, "f2": f2, "ms": 185,
+             "stress": 1.0 if index % 2 == 0 else 0.7},
+            {"kind": "pause", "ms": 42 if index < len(words) - 1 else 0},
+        ])
+    seq = body.render_utterance(plan)
     peak = float(np.max(np.abs(seq))) or 1.0
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with wave.open(path, "wb") as handle:

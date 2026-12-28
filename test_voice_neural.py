@@ -42,3 +42,16 @@ def test_hifiglot_backend_if_available():
     pcm = voice.render_features(frames)
     assert pcm.size > 0 and np.isfinite(pcm).all()
     assert float(np.max(np.abs(pcm))) <= 0.81
+
+
+def test_smooth_feature_frames_keeps_shape_and_voicing(monkeypatch):
+    frames = N.utterance_to_feature_frames([
+        {"kind": "vowel", "f1": 700, "f2": 1200, "ms": 60},
+        {"kind": "aspirate", "ms": 20, "f1": 700, "f2": 1200},
+        {"kind": "vowel", "f1": 300, "f2": 2200, "ms": 60},
+    ])
+    smoothed = N.smooth_feature_frames(frames, width=5)
+    assert smoothed.shape == frames.shape
+    assert np.isfinite(smoothed).all()
+    assert np.array_equal(smoothed[:, 7], frames[:, 7])
+    assert not np.array_equal(smoothed, frames)

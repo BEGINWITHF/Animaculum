@@ -103,6 +103,23 @@ def utterance_to_feature_frames(segments, identity="young",
     return np.asarray(frames, dtype=np.float32)
 
 
+def smooth_feature_frames(frames, width=5):
+    """Smooth continuous control trajectories while keeping voicing flags."""
+    arr = np.asarray(frames, dtype=np.float32).copy()
+    if arr.ndim != 2 or arr.shape[1] != 8 or arr.shape[0] < 2:
+        return arr
+    width = max(1, int(width))
+    if width <= 1:
+        return arr
+    half = width // 2
+    pad = np.pad(arr, ((half, half), (0, 0)), mode="edge")
+    for col in range(7):  # F0, F1-F3, tilt, centroid, energy
+        kernel = np.ones(width, dtype=np.float32) / float(width)
+        arr[:, col] = np.convolve(pad[:, col], kernel, mode="valid")
+    # Avoid smoothing the binary voicing flag; keep hard onsets/offsets.
+    return arr
+
+
 class HiFiGlotVoice:
     """Optional HiFi-Glot neural formant renderer (MIT code + weights)."""
 
@@ -187,6 +204,16 @@ class HiFiGlotVoice:
             out = out / peak * 0.8
         return out.astype(np.float32)
 
-    def render_utterance(self, segments, **kwargs):
+    def render_utterance(self, segments, smooth_width=5, **kwargs):
         frames = utterance_to_feature_frames(segments, **kwargs)
-        return self.render_features(frames)
+        if smooth_width and int(smooth_width) > 1:
+            frames = smooth_feature_frames(frames, width=int(smooth_width))
+        pcm = self.render_features(frames)
+        # Tiny edge fades prevent click-like onsets/offsets, but do not chop
+        # the interior of the utterance.
+        if pcm.size > 32:
+            fade = min(pcm.size // 4, int(0.008 * ARTIC_SR))
+            ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+            pcm[:fade] *= ramp
+            pcm[-fade:] *= ramp[::-1]
+        return pcm.astype(np.float32)

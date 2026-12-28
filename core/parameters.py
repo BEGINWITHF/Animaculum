@@ -976,6 +976,14 @@ SOCIAL_VALENCE_GAIN = 0.08
 # real microphone repetitions can be measured.
 PAIR_REPEAT_MIN_UNITS = 3
 PAIR_REPEAT_MAX_EDITS = 1
+# Learned sound categories can accumulate slightly drifted duplicate
+# prototypes for the same vowel (measured on saved rooms 2026-12-28:
+# duplicate prototypes ~0.99 similar, distinct vowels much lower).  Treat
+# two unit ids as the same learned form when their profile similarity is
+# at least this threshold, so multi-word confirmation does not fail just
+# because hearing and speaking used two drifted prototypes.
+# # ASSUMPTION (engineering): 0.95 boundary until a larger room sample fits it.
+WORD_UNIT_EQUIV_SIMILARITY = 0.95
 # A teacher's point is a gesture, not a permanent flag (OPEN-63): if it is
 # not refreshed by another point action it fades after six seconds, roughly
 # two teacher turns at the 3 s turn rate.

@@ -744,20 +744,43 @@ class Words:
         scored.sort(reverse=True)
         return scored
 
-    @staticmethod
-    def _form_score(heard, form):
+    def _units_equivalent(self, left, right):
+        """Are two learned unit ids the same sound form (allowing drift)?"""
+        left, right = int(left), int(right)
+        if left == right:
+            return True
+        if (0 <= left < len(self.templates)
+                and 0 <= right < len(self.templates)):
+            try:
+                return similarity(self.templates[left],
+                                  self.templates[right]) >= float(
+                                      P.WORD_UNIT_EQUIV_SIMILARITY)
+            except Exception:               # noqa: BLE001
+                return False
+        return False
+
+    def _units_all_equivalent(self, heard, expected):
+        if len(heard) != len(expected):
+            return False
+        return all(self._units_equivalent(a, b)
+                   for a, b in zip(heard, expected))
+
+    def _form_score(self, heard, form):
         """How well a heard unit sequence matches a known word form."""
         heard = [int(unit) for unit in heard]
         form = [int(unit) for unit in form]
         if not heard or not form:
             return 0.0
-        if heard == form:
+        if self._units_all_equivalent(heard, form):
             return 1.0
-        shared = len(set(heard) & set(form))
+        shared = sum(1 for unit in set(heard)
+                     if any(self._units_equivalent(unit, other)
+                            for other in set(form)))
         if not shared:
             return 0.0
         overlap = shared / max(len(set(heard)), len(set(form)))
-        positions = sum(1 for a, b in zip(heard, form) if a == b)
+        positions = sum(1 for a, b in zip(heard, form)
+                        if self._units_equivalent(a, b))
         position = positions / max(len(heard), len(form))
         return round(float(0.4 * overlap + 0.6 * position), 4)
 
@@ -1245,23 +1268,51 @@ class Words:
             previous = current
         return previous[-1]
 
+    def _sequence_unit_distance(self, left, right):
+        """Edit distance where drifted duplicate unit ids are equivalent."""
+        a = [int(unit) for unit in left]
+        b = [int(unit) for unit in right]
+        if len(a) < len(b):
+            a, b = b, a
+        previous = list(range(len(b) + 1))
+        for i, unit_a in enumerate(a, 1):
+            current = [i]
+            for j, unit_b in enumerate(b, 1):
+                replace = 0 if self._units_equivalent(unit_a, unit_b) else 1
+                current.append(min(previous[j] + 1,
+                                   current[j - 1] + 1,
+                                   previous[j - 1] + replace))
+            previous = current
+        return previous[-1]
+
+    def _sequence_matches(self, heard, expected):
+        heard = [int(unit) for unit in (heard or [])]
+        expected = [int(unit) for unit in (expected or [])]
+        if not heard or not expected:
+            return False
+        if self._units_all_equivalent(heard, expected):
+            return True
+        if len(expected) >= int(P.PAIR_REPEAT_MIN_UNITS) and \
+                self._sequence_unit_distance(heard, expected) <= int(
+                    P.PAIR_REPEAT_MAX_EDITS):
+            return True
+        return False
+
     def _units_consistent(self, heard, expected):
         """
         Is a heard unit sequence a repetition of the form we produced?
 
-        Exact repetition, the noisy-phrase edit tolerance, or a homophone
-        tie: if the pending form scores at least as high as the best scene
-        `comprehend` ranks for the same heard units, the sound is consistent
-        with the form we meant even when another scene shares its sound.
+        Exact/equivalent repetition, the noisy-phrase edit tolerance, or a
+        homophone tie: if the pending form scores at least as high as the
+        best scene `comprehend` ranks for the same heard units, the sound is
+        consistent with the form we meant even when another scene shares
+        its sound.
         """
         heard = [int(unit) for unit in (heard or [])]
         expected = [int(unit) for unit in (expected or [])]
         if not heard or not expected:
             return False
-        if heard == expected:
-            return True
-        if len(expected) >= int(P.PAIR_REPEAT_MIN_UNITS) and                 self._sequence_edit_distance(heard, expected) <= int(
-                    P.PAIR_REPEAT_MAX_EDITS):
+        if self._sequence_matches(heard, expected):
             return True
         own = self._form_score(heard, expected)
         if own <= 0.0:
@@ -1314,7 +1365,7 @@ class Words:
             expected = [int(unit) for unit in pending.get("units", [])]
             heard = [int(unit) for unit in units]
             ends = boundaries + [len(expected)]
-            if heard != expected:
+            if not self._units_all_equivalent(heard, expected):
                 # The caregiver repeated one component word while the pending
                 # utterance was a multi-word answer: confirm only that word.
                 component = None
@@ -1328,10 +1379,7 @@ class Words:
                     for index, end in enumerate(ends):
                         start = 0 if index == 0 else ends[index - 1]
                         part = expected[start:end]
-                        exact = heard == part or (
-                            len(part) >= int(P.PAIR_REPEAT_MIN_UNITS)
-                            and self._sequence_edit_distance(heard, part)
-                            <= int(P.PAIR_REPEAT_MAX_EDITS))
+                        exact = self._sequence_matches(heard, part)
                         if not exact and not (
                                 scene is not None
                                 and self._units_consistent(heard, part)):
@@ -1350,7 +1398,7 @@ class Words:
                     return True
                 if len(expected) < int(P.PAIR_REPEAT_MIN_UNITS):
                     return False
-                if self._sequence_edit_distance(heard, expected) > int(
+                if self._sequence_unit_distance(heard, expected) > int(
                         P.PAIR_REPEAT_MAX_EDITS):
                     return False
             self._expected_understanding = None

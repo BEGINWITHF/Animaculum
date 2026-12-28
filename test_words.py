@@ -1383,3 +1383,36 @@ def test_a_homophone_scene_confirms_the_matching_component_of_a_pair():
     assert words.phrases[("tv_moon", (7, 7))] == 2
     assert words.phrases[("other", (3,))] == 1
     assert words.social_confirmed == 1
+
+
+def test_drifted_duplicate_units_confirm_a_two_word_repeat():
+    words = Words()
+    base = np.full(19, 0.1, dtype=float)
+    near = base + 0.002
+    far = np.full(19, 0.8, dtype=float)
+    words.templates = [base, np.full(19, 0.5, dtype=float), near, far]
+    words.spreads = [0.0, 0.0, 0.0, 0.0]
+    words.bind_phrase("red", [0, 0], count=1)
+    words.bind_phrase("cup", [1], count=1)
+    words.expect_pair_understanding("red", "cup", [0, 0, 1], 2, now=10.0)
+    # Hearing used a drifted duplicate prototype (unit 2) for the same
+    # sound form as unit 0; the full pair still confirms both components.
+    assert words.acknowledge_hearing(None, now=11.0,
+                                     units=[2, 2, 1]) is True
+    assert words.phrases[("red", (0, 0))] == 2
+    assert words.phrases[("cup", (1,))] == 2
+    assert words.social_confirmed == 1
+
+
+def test_unrelated_units_do_not_confirm_a_pair():
+    words = Words()
+    far_a = np.full(19, 0.1, dtype=float)
+    far_b = np.full(19, 0.9, dtype=float)
+    words.templates = [far_a, far_b]
+    words.spreads = [0.0, 0.0]
+    words.bind_phrase("red", [0, 0], count=1)
+    words.bind_phrase("cup", [1], count=1)
+    words.expect_pair_understanding("red", "cup", [0, 0, 1], 2, now=10.0)
+    assert words.acknowledge_hearing(None, now=11.0,
+                                     units=[1, 1, 1]) is False
+    assert words.social_confirmed == 0

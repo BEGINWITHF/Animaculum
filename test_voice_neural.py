@@ -9,20 +9,58 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core import voice_neural as N
 
 
-def test_utterance_to_features_is_numeric_and_has_voiced_and_unvoiced():
+def test_utterance_to_features_is_numeric_smooth_and_has_pauses():
     segments = [
-        {"kind": "closure", "ms": 2},
-        {"kind": "burst", "ms": 2, "f1": 700, "f2": 1200},
-        {"kind": "aspirate", "ms": 2, "f1": 700, "f2": 1200},
-        {"kind": "vowel", "f1": 700, "f2": 1200, "ms": 20},
-        {"kind": "fricative", "ms": 5, "low": 2500, "high": 6500},
+        {"kind": "closure", "ms": 60},
+        {"kind": "burst", "ms": 16, "f1": 700, "f2": 1200},
+        {"kind": "aspirate", "ms": 28, "f1": 700, "f2": 1200},
+        {"kind": "vowel", "f1": 700, "f2": 1200, "ms": 150},
+        {"kind": "fricative", "ms": 50, "low": 2500, "high": 6500},
     ]
     frames = N.utterance_to_feature_frames(segments)
     assert frames.ndim == 2 and frames.shape[1] == 8
-    assert frames.shape[0] >= 5
+    assert frames.shape[0] >= 10
     assert np.isfinite(frames).all()
     assert (frames[:, 7] == 1).any() and (frames[:, 7] == 0).any()
-    assert "700" in str(float(frames[:, 1].max()))
+    # The F0 contour is one smooth phrase curve, not a per-syllable zigzag.
+    voiced = frames[:, 7] == 1
+    assert np.max(np.abs(np.diff(frames[:, 0]))) < 1.5
+    assert 190.0 <= float(frames[voiced, 1].max()) <= 720.0
+    # Continuous voiced carrier through burst/aspirate: no deep energy drop
+    # that creates 4-5 Hz tremolo.
+    after_pause = frames[frames[:, 7] == 1]
+    assert float(after_pause[:, 6].min()) > 0.0
+
+
+def test_consonant_noise_events_are_deterministic_and_band_limited():
+    segments = [
+        {"kind": "burst", "ms": 12, "f1": 700, "f2": 1200},
+        {"kind": "aspirate", "ms": 30, "f1": 300, "f2": 2200},
+        {"kind": "fricative", "ms": 50, "low": 3000, "high": 6500},
+    ]
+    events = N.consonant_noise_events(segments)
+    assert [event["kind"] for event in events] == [
+        "burst", "aspirate", "fricative"]
+    assert events[0]["start_ms"] == 0.0
+    assert abs(events[1]["start_ms"] - 12.0) < 1e-6
+    assert abs(events[2]["start_ms"] - 42.0) < 1e-6
+    ev = events[0]
+    noise = N.synthesize_consonant_noise(
+        ms=ev["ms"], low_hz=ev["low_hz"], high_hz=ev["high_hz"],
+        amplitude=ev["amplitude"], seed=ev["seed"], decay=ev["decay"],
+        attack_ms=ev["attack_ms"])
+    again = N.synthesize_consonant_noise(
+        ms=ev["ms"], low_hz=ev["low_hz"], high_hz=ev["high_hz"],
+        amplitude=ev["amplitude"], seed=ev["seed"], decay=ev["decay"],
+        attack_ms=ev["attack_ms"])
+    assert noise.size == int(round(44100 * 0.012))
+    assert np.array_equal(noise, again)
+    assert np.isfinite(noise).all()
+    assert float(np.max(np.abs(noise))) <= ev["amplitude"] + 1e-6
+    spectrum = np.abs(np.fft.rfft(noise * np.hanning(noise.size))) ** 2
+    freqs = np.fft.rfftfreq(noise.size, 1.0 / 44100)
+    assert float(spectrum[freqs >= 2000.0].sum()
+                 / (spectrum.sum() + 1e-12)) > 0.5
 
 
 def test_hifiglot_backend_if_available():
@@ -42,9 +80,25 @@ def test_hifiglot_backend_if_available():
     pcm = voice.render_features(frames)
     assert pcm.size > 0 and np.isfinite(pcm).all()
     assert float(np.max(np.abs(pcm))) <= 0.81
+    plan = [
+        {"kind": "burst", "ms": 12, "f1": 700, "f2": 1200},
+        {"kind": "aspirate", "ms": 30, "f1": 700, "f2": 1200},
+        {"kind": "vowel", "f1": 700, "f2": 1200, "ms": 180},
+        {"kind": "burst", "ms": 12, "f1": 300, "f2": 2200},
+        {"kind": "aspirate", "ms": 30, "f1": 300, "f2": 2200},
+        {"kind": "vowel", "f1": 300, "f2": 2200, "ms": 180},
+    ]
+    rendered = voice.render_utterance(plan)
+    assert rendered.size > 0 and np.isfinite(rendered).all()
+    assert float(np.max(np.abs(rendered))) <= 0.81
+    # Continuous active envelope (no chopped gaps).
+    hop = int(44100 * 0.01)
+    rms = np.array([np.sqrt(np.mean(rendered[i:i + hop] ** 2))
+                    for i in range(0, rendered.size - hop, hop)])
+    assert float(np.mean(rms[10:-10] > 0.002)) > 0.95
 
 
-def test_smooth_feature_frames_keeps_shape_and_voicing(monkeypatch):
+def test_smooth_feature_frames_keeps_shape_and_voicing():
     frames = N.utterance_to_feature_frames([
         {"kind": "vowel", "f1": 700, "f2": 1200, "ms": 60},
         {"kind": "aspirate", "ms": 20, "f1": 700, "f2": 1200},

@@ -1435,36 +1435,3 @@ def test_consuming_self_target_keeps_templates_and_frees_teacher_repeat():
     assert words.templates[unit] == pytest.approx(before)
     assert words.acknowledge_hearing("cup", now=2.2, units=[unit]) is True
     assert words.social_confirmed == 1
-
-
-def test_a_single_syllable_teacher_repeat_confirms_a_multi_syllable_form():
-    from core.words import Words
-
-    words = Words()
-    words.scenes["red"] = 2
-    words.scenes["blue"] = 2
-    words.bind_phrase("red", [0, 0], count=1)
-    words.bind_phrase("blue", [1, 1], count=1)
-    words.expect_understanding("red", [0, 0], now=10.0)
-    # The teacher says the word once (single syllable), the learner's bound
-    # form is reduplicated; same unit => confirmation, not correction.
-    assert words.acknowledge_hearing("blue", now=11.0, units=[0]) is True
-    assert words.social_confirmed == 1
-    # A genuinely different form still corrects and does not confirm.
-    words.expect_understanding("red", [0, 0], now=12.0)
-    assert words.acknowledge_hearing("blue", now=13.0, units=[1]) is False
-    assert words.acknowledge_correction("blue", now=13.0, units=[1]) is True
-    assert words.social_mismatches == 1
-
-
-def test_correction_does_not_fire_for_a_partial_same_form():
-    from core.words import Words
-
-    words = Words()
-    words.scenes["red"] = 2
-    words.scenes["blue"] = 2
-    words.bind_phrase("red", [0, 0], count=1)
-    words.bind_phrase("blue", [1, 1], count=1)
-    words.expect_understanding("red", [0, 0], now=10.0)
-    assert words.acknowledge_correction("blue", now=11.0, units=[0]) is False
-    assert words.social_mismatches == 0

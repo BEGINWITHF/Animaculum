@@ -1319,22 +1319,17 @@ class Words:
         """
         Is a heard unit sequence a repetition of the form we produced?
 
-        Exact/equivalent repetition, the noisy-phrase edit tolerance, a
-        partial same-form repeat (a single-syllable caregiver word against a
-        reduplicated/multi-syllable learner form), or a homophone tie: if the
-        pending form scores at least as high as the best scene `comprehend`
-        ranks for the same heard units, the sound is consistent with the form
-        we meant even when another scene shares its sound.
+        Exact/equivalent repetition, the noisy-phrase edit tolerance, or a
+        homophone tie: if the pending form scores at least as high as the
+        best scene `comprehend` ranks for the same heard units, the sound is
+        consistent with the form we meant even when another scene shares
+        its sound.
         """
         heard = [int(unit) for unit in (heard or [])]
         expected = [int(unit) for unit in (expected or [])]
         if not heard or not expected:
             return False
         if self._sequence_matches(heard, expected):
-            return True
-        if (len(heard) <= len(expected)
-                and all(any(self._units_equivalent(a, b) for b in expected)
-                        for a in heard)):
             return True
         own = self._form_score(heard, expected)
         if own <= 0.0:
@@ -1462,9 +1457,6 @@ class Words:
             self._expected_understanding = None
             return False
         if pending.get("first") and pending.get("second"):
-            return False
-        pending_units = [int(unit) for unit in (pending.get("units") or [])]
-        if units is not None and self._units_consistent(units, pending_units):
             return False
         if not scene or str(scene) == pending.get("scene"):
             return False

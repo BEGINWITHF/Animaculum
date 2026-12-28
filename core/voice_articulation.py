@@ -107,6 +107,51 @@ def _modulated_preset(identity, body_state=None, seed=None):
     return preset
 
 
+def _air_noise(pcm, level=0.08, seed=20261228, rate=SAMPLE_RATE,
+               band=(4200.0, 7500.0)):
+    """
+    Add a shaped, envelope-following breath/frication branch.
+
+    Natural speech is not a pure harmonic buzz: quiet broadband air noise
+    above 2 kHz gives the high-frequency breathiness/frication that a pure
+    glottal pulse train lacks.  Deterministic LCG noise is band-limited in
+    the frequency domain and follows the syllable envelope, so it cannot
+    become a constant electrical hiss between syllables.
+    """
+    if not level or len(pcm) < 32:
+        return pcm.astype(np.float32)
+    data = np.asarray(pcm, dtype=np.float64)
+    n = data.size
+    state = int(seed) & 0x7FFFFFFF or 1
+    raw = np.empty(n, dtype=np.float64)
+    for i in range(n):
+        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
+        raw[i] = (state / 0x7FFFFFFF) * 2.0 - 1.0
+    spectrum = np.fft.rfft(raw)
+    freqs = np.fft.rfftfreq(n, 1.0 / float(rate))
+    lo, hi = float(band[0]), float(band[1])
+    edge = max(100.0, min(600.0, (hi - lo) * 0.25))
+    mask = np.zeros_like(freqs)
+    mask[(freqs >= lo) & (freqs <= hi)] = 1.0
+    up = (freqs >= lo) & (freqs < lo + edge)
+    mask[up] = 0.5 - 0.5 * np.cos(np.pi * (freqs[up] - lo) / edge)
+    dn = (freqs > hi - edge) & (freqs <= hi)
+    mask[dn] = 0.5 + 0.5 * np.cos(
+        np.pi * (freqs[dn] - (hi - edge)) / edge)
+    noise = np.fft.irfft(spectrum * mask, n=n)
+    noise_rms = float(np.sqrt(np.mean(noise * noise))) or 1.0
+    # Follow the local syllable envelope, but keep some floor only where
+    # speech is actually sounding (no hiss in digital gaps).
+    env = np.abs(data)
+    env = np.convolve(env, np.ones(400) / 400.0, mode="same")
+    peak_env = float(np.max(env)) or 1.0
+    env = np.clip(env / peak_env, 0.0, 1.0)
+    rms = float(np.sqrt(np.mean(data * data))) or 1.0
+    amplitude = rms * float(level) * 2.0
+    out = data + (noise / noise_rms) * amplitude * env
+    return out.astype(np.float32)
+
+
 class ArticulatoryBody:
     """
     A fixed vocal body plus a learnable inverse body map.
@@ -121,11 +166,12 @@ class ArticulatoryBody:
     """
 
     def __init__(self, identity="young", tract_scale=1.0,
-                 inverse_bias=None):
+                 inverse_bias=None, air_level=0.06):
         self.identity = V.normalise_preset(identity)
         if self.identity.get("mode") == "impulse":
             self.identity = V.normalise_preset(V.WARM)
         self.tract_scale = max(0.7, min(1.4, float(tract_scale)))
+        self.air_level = max(0.0, min(0.15, float(air_level)))
         self.inverse_bias = [float(v) for v in
                              (inverse_bias or [0.0, 0.0, 0.0])][:3]
         while len(self.inverse_bias) < 3:
@@ -199,6 +245,8 @@ class ArticulatoryBody:
             t = np.linspace(0.0, 1.0, count, dtype=np.float64)
             env = 1.0 - 0.02 * t
             pcm = (pcm * env).astype(np.float32)
+        pcm = _air_noise(pcm, level=self.air_level, seed=(seed or 20261228),
+                         rate=rate)
         return pcm
 
     def render_plan(self, plan, ms=250.0, **kwargs):
@@ -235,7 +283,8 @@ class ArticulatoryBody:
 
     def render_sequence(self, items, body_state=None, rate=SAMPLE_RATE,
                         coarticulation_ms=30.0, seed=None, burst=True,
-                        gap_ms=35.0, phrase_pitch_drop=0.06):
+                        gap_ms=35.0, phrase_pitch_drop=0.12,
+                        accent_amount=0.07):
         """Render [(f1, f2, ms), ...] as syllables with coarticulation/gaps.
 
         Burst onsets, short gaps and a small phrase-level pitch declination
@@ -251,7 +300,10 @@ class ArticulatoryBody:
         for index, (f1, f2, ms) in enumerate(items):
             motor = self.inverse(f1, f2)
             fraction = index / float(max(1, n - 1)) if n > 1 else 0.0
-            f0_scale = 1.0 - float(phrase_pitch_drop) * fraction
+            accent = float(accent_amount) * math.sin(
+                math.pi * (index % 4) / 2.0)
+            f0_scale = (1.0 - float(phrase_pitch_drop) * fraction
+                        + accent)
             pcm = self.render_motor(
                 motor, ms=float(ms), body_state=body_state,
                 from_motor=previous,

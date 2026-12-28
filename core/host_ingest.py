@@ -333,11 +333,21 @@ class HostIngest:
             except Exception:                 # noqa: BLE001 - hearing must not kill the host
                 heard_units, heard_scene = [], None
         if words is not None and what:
-            own = any(words.is_self(stream) for stream in what)
+            own = False
+            heard_now = time.time()
+            for stream in what:
+                if not words.is_self(stream, now=heard_now):
+                    continue
+                own = True
+                consume = getattr(words, "acknowledge_self", None)
+                if consume is not None:
+                    consume(stream, now=heard_now)
             if own:
                 # Perception already wrote the ledger to judge salience; take
                 # it back.  No body, no memory, no word: my own voice is not
-                # news about the room.
+                # news about the room.  The armed target was consumed above so
+                # a teacher's later repetition of the same word is heard as
+                # external social feedback instead of being swallowed as self.
                 self.senses.hearing.undo_last()
                 return {"channel": "sound", "recorded": False, "self": True,
                         "heard_f1": heard_f1, "heard_f2": heard_f2,

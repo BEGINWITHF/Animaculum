@@ -572,6 +572,19 @@ class Words:
         """
         return self._match_expected(vector, now) is not None
 
+    def acknowledge_self(self, vector, now=None):
+        """
+        Consume one armed self-hearing target and calibrate its template.
+
+        The host ingest recognises its own voice and drops it from memory,
+        but the armed target must still be consumed: otherwise it stays live
+        for the whole window and a caregiver's contingent repetition of the
+        same word (same formants) is misclassified as self and never heard
+        as social confirmation.  Mirrors `observe`'s self-hearing path.
+        """
+        now = time.time() if now is None else now
+        return self._self_heard(vector, now)
+
     def _match_expected(self, vector, now=None):
         """Index of the armed target this sound matches, or None."""
         if vector is None or len(vector) < 10:

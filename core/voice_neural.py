@@ -519,6 +519,150 @@ def neural_formants(samples, rate=ARTIC_SR, count=2):
     return [(round(float(hz), 1), round(float(bw), 1))
             for hz, bw in found[:int(count)]]
 
+
+# Closed-loop calibration constants for the optional neural body.  The
+# forward model is an efference-copy bias (commanded formants -> predicted
+# self-hearing), and the inverse bias shifts the next command by the heard
+# error.  Rates are deliberately soft because the neural body's formant
+# landscape is nonlinear near close vowels (/a/ can flip root choice if a
+# correction step is too large).
+NEURAL_MOTOR_RATE = 0.30
+NEURAL_FORWARD_RATE = 0.50
+NEURAL_F1_RANGE = (100.0, 1200.0)
+NEURAL_F2_RANGE = (200.0, 3600.0)
+NEURAL_BIAS_FRACTION = 0.35
+
+
+def _clamp_formants(f1, f2):
+    return (min(NEURAL_F1_RANGE[1], max(NEURAL_F1_RANGE[0], float(f1))),
+            min(NEURAL_F2_RANGE[1], max(NEURAL_F2_RANGE[0], float(f2))))
+
+
+def _bounded_bias(bias, target):
+    limit1 = NEURAL_BIAS_FRACTION * max(abs(float(target[0])), 1.0)
+    limit2 = NEURAL_BIAS_FRACTION * max(abs(float(target[1])), 1.0)
+    return [max(-limit1, min(limit1, float(bias[0]))),
+            max(-limit2, min(limit2, float(bias[1])))]
+
+
+def _formant_error(heard, reference):
+    return (abs(float(heard[0]) - float(reference[0]))
+            / max(abs(float(reference[0])), 1.0)
+            + abs(float(heard[1]) - float(reference[1]))
+            / max(abs(float(reference[1])), 1.0))
+
+
+class NeuralForwardModel:
+    """Efference-copy predictor for the optional neural voice body.
+
+    Predicts the self-heard F1/F2 from the numeric control pair and adapts a
+    two-component sensory bias from the neural ear.  No text, labels or
+    external model are involved.
+    """
+
+    def __init__(self, bias=None, rate=NEURAL_FORWARD_RATE):
+        self.bias = [float(v) for v in (bias or [0.0, 0.0])]
+        self.rate = float(rate)
+
+    def predict(self, control_f1, control_f2):
+        return (float(control_f1) + self.bias[0],
+                float(control_f2) + self.bias[1])
+
+    def observe(self, control_f1, control_f2, heard_f1, heard_f2,
+                rate=None):
+        """Update the forward-model bias from one heard feedback sample."""
+        command = [float(control_f1), float(control_f2)]
+        heard = [float(heard_f1), float(heard_f2)]
+        r = max(0.0, min(1.0, self.rate if rate is None else float(rate)))
+        residual = [heard[0] - command[0], heard[1] - command[1]]
+        bias = [self.bias[0] + r * (residual[0] - self.bias[0]),
+                self.bias[1] + r * (residual[1] - self.bias[1])]
+        self.bias = _bounded_bias(bias, command)
+        return self.predict(control_f1, control_f2)
+
+
+class NeuralVoiceLoop:
+    """Closed loop: plan numeric control, render neural PCM, hear, adapt.
+
+    Uses the neural ear (``neural_formants``) as self-hearing and updates both
+    the forward model and a bounded inverse bias on the control pair.  This is
+    the offline calibration path for the optional HiFi-Glot body; it is not
+    wired into the live room loop.
+    """
+
+    def __init__(self, voice, forward=None, motor_rate=NEURAL_MOTOR_RATE,
+                 forward_rate=NEURAL_FORWARD_RATE, ear=None):
+        self.voice = voice
+        self.forward = (forward if forward is not None
+                        else NeuralForwardModel(rate=forward_rate))
+        self.motor_rate = float(motor_rate)
+        self.forward_rate = float(forward_rate)
+        self.ear = ear or neural_formants
+        self.inverse_bias = [0.0, 0.0]
+        self.history = []
+
+    def plan(self, target_f1, target_f2):
+        target = _clamp_formants(target_f1, target_f2)
+        control = _clamp_formants(target[0] + self.inverse_bias[0],
+                                  target[1] + self.inverse_bias[1])
+        predicted = self.forward.predict(control[0], control[1])
+        return {
+            "target_f1": target[0], "target_f2": target[1],
+            "control_f1": control[0], "control_f2": control[1],
+            "motor": [control[0], control[1]],
+            "predicted_heard_f1": predicted[0],
+            "predicted_heard_f2": predicted[1],
+            "inverse_bias": list(self.inverse_bias),
+        }
+
+    def adapt(self, plan, heard_f1, heard_f2):
+        """Update forward model and inverse control bias from hearing."""
+        self.forward.observe(plan["control_f1"], plan["control_f2"],
+                             heard_f1, heard_f2, rate=self.forward_rate)
+        error = [float(heard_f1) - float(plan["target_f1"]),
+                 float(heard_f2) - float(plan["target_f2"])]
+        bias = [self.inverse_bias[0] - self.motor_rate * error[0],
+                self.inverse_bias[1] - self.motor_rate * error[1]]
+        self.inverse_bias = _bounded_bias(
+            bias, (plan["target_f1"], plan["target_f2"]))
+        return self.plan(plan["target_f1"], plan["target_f2"])
+
+    def speak(self, target_f1, target_f2, ms=260.0, identity="young",
+              adapt=True):
+        """Plan, render a steady neural vowel, hear it, and optionally adapt."""
+        plan = self.plan(target_f1, target_f2)
+        pcm = self.voice.render_vowel(
+            plan["control_f1"], plan["control_f2"], ms=float(ms),
+            identity=identity)
+        heard = self.ear(pcm, ARTIC_SR)
+        plan["pcm"] = pcm
+        if len(heard) >= 2:
+            h1, h2 = float(heard[0][0]), float(heard[1][0])
+            plan["heard_f1"] = h1
+            plan["heard_f2"] = h2
+            plan["heard_error"] = _formant_error(
+                (h1, h2), (plan["target_f1"], plan["target_f2"]))
+            plan["forward_error"] = _formant_error(
+                (h1, h2),
+                (plan["predicted_heard_f1"], plan["predicted_heard_f2"]))
+            if adapt:
+                self.adapt(plan, h1, h2)
+        self.history.append(plan)
+        self.history = self.history[-50:]
+        return plan
+
+    def try_target(self, target_f1, target_f2, attempts=6, ms=260.0,
+                   tolerance=0.30, **kwargs):
+        """Repeated babbling-style attempts; returns the last plan."""
+        plan = None
+        for _ in range(max(1, int(attempts))):
+            plan = self.speak(target_f1, target_f2, ms=ms, **kwargs)
+            error = plan.get("heard_error")
+            if error is not None and error < tolerance:
+                break
+        return plan
+
+
 class HiFiGlotVoice:
     """Optional HiFi-Glot neural formant renderer (MIT code + weights)."""
 

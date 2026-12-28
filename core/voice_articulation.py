@@ -282,9 +282,9 @@ class ArticulatoryBody:
         return V.render_notes(preset, notes, rate=int(rate)).astype(np.float32)
 
     def render_sequence(self, items, body_state=None, rate=SAMPLE_RATE,
-                        coarticulation_ms=30.0, seed=None, burst=True,
-                        gap_ms=35.0, phrase_pitch_drop=0.12,
-                        accent_amount=0.07):
+                        coarticulation_ms=50.0, seed=None, burst=True,
+                        gap_ms=35.0, phrase_pitch_drop=0.18,
+                        accent_amount=0.09):
         """Render [(f1, f2, ms), ...] as syllables with coarticulation/gaps.
 
         Burst onsets, short gaps and a small phrase-level pitch declination

@@ -572,6 +572,23 @@ class Words:
         """
         return self._match_expected(vector, now) is not None
 
+    def consume_self_target(self, vector, now=None):
+        """
+        Consume one armed self-hearing target without touching templates.
+
+        Host ingest drops its own voice from memory; the matching target must
+        also be consumed there, or a caregiver's contingent repetition of the
+        same word is swallowed as self for the rest of the window.  Unlike
+        `_self_heard`, this leaves the learned templates alone: host-side
+        self-hearing is already filtered before word learning and must not
+        drift the only prototypes the teacher words map to.
+        """
+        matched = self._match_expected(vector, now)
+        if matched is None:
+            return False
+        del self._expected[matched]
+        return True
+
     def _match_expected(self, vector, now=None):
         """Index of the armed target this sound matches, or None."""
         if vector is None or len(vector) < 10:

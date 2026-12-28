@@ -156,6 +156,15 @@ SELF_TAIL_MAX_S = 0.245
 MOTOR_OFFSET_LIMIT = 0.35
 MIN_F1_HZ = 100.0
 MIN_F2_HZ = 200.0
+# When the caregiver repeatedly answers a produced form with another known
+# sound in the contingency window, treat it as corrective evidence: after
+# this many consistent corrections (within the evidence window) rebind that
+# scene's word form to the heard form instead of only eroding the old habit.
+# # ASSUMPTION (engineering): two consistent corrections; avoids a single
+# noise/room-loop misclassification renaming a settled word.
+REBIND_CORRECTIONS_REQUIRED = 2
+REBIND_UNKNOWN_SCENE_REQUIRED = 3
+REBIND_CORRECTION_WINDOW_S = 300.0
 # Imitation is a sensorimotor correction, not a second vocabulary.  The
 # perceptual template stays the external target; a separate motor offset is
 # what the mouth adds to it.  The feedback loop moves that offset, so the
@@ -394,6 +403,10 @@ class Words:
         # different known form inside the same window.  Counted as corrective
         # evidence, never stored in memory (M5, 2026-12-20).
         self.social_mismatches = 0
+        # Short-lived (scene, heard_form) -> timestamps of corrective replies
+        # used to re-anchor a drifted phrase after repeated evidence.
+        self._correction_evidence = {}
+        self.drift_rebinds = 0
 
     def _unit_for(self, vector):
         """
@@ -1615,6 +1628,80 @@ class Words:
         self._expected_understanding = None
         self.bind_phrase(pending_scene, expected, count=1)
         self.social_confirmed += 1
+        if isinstance(self._correction_evidence, dict):
+            self._correction_evidence = {
+                evidence_key: evidence_stamps
+                for evidence_key, evidence_stamps
+                in self._correction_evidence.items()
+                if evidence_key[0] != str(pending_scene)}
+        return True
+
+    def _prune_correction_evidence(self, now):
+        if not isinstance(self._correction_evidence, dict):
+            self._correction_evidence = {}
+        fresh = {}
+        for key, stamps in self._correction_evidence.items():
+            live = [float(stamp) for stamp in (stamps or [])
+                    if now - float(stamp) <= REBIND_CORRECTION_WINDOW_S]
+            if live:
+                fresh[key] = live[-8:]
+        self._correction_evidence = fresh
+
+    def _record_correction_evidence(self, pending_scene, pending_units,
+                                    heard_scene, heard_units, now):
+        """
+        Accumulate same-form corrective replies and conservatively rebind a
+        drifted scene phrase after repeated consistent replies.
+
+        A heard form that is itself a known form of a scene is strong
+        evidence and needs REBIND_CORRECTIONS_REQUIRED replies.  A heard form
+        of known units whose scene is not yet mapped (heard_scene None) is
+        weaker evidence and needs REBIND_UNKNOWN_SCENE_REQUIRED replies.
+        """
+        if not heard_units:
+            return False
+        try:
+            heard = [int(unit) for unit in heard_units]
+        except (TypeError, ValueError):
+            return False
+        if any(not (0 <= unit < len(self.templates)) for unit in heard):
+            return False
+        if not (1 <= len(heard) <= max(1, int(P.VOICE_SYLLABLES_MAX))):
+            return False
+        if self._units_consistent(heard, pending_units):
+            return False
+        if heard_scene:
+            heard_form = self.phrase_for(str(heard_scene), minimum=1)
+            if not heard_form or not self._units_consistent(heard,
+                                                             heard_form):
+                return False
+            needed = REBIND_CORRECTIONS_REQUIRED
+        else:
+            needed = REBIND_UNKNOWN_SCENE_REQUIRED
+        self._prune_correction_evidence(now)
+        key = (str(pending_scene), tuple(heard))
+        stamps = self._correction_evidence.setdefault(key, [])
+        stamps.append(float(now))
+        if len(stamps) < needed:
+            return False
+        for (scene_key, form) in list(self.phrases):
+            if str(scene_key) == str(pending_scene) \
+                    and tuple(int(u) for u in form) != tuple(heard):
+                self.phrases.pop((scene_key, form), None)
+        key_form = (str(pending_scene), tuple(heard))
+        self.phrases[key_form] = max(
+            2, int(self.phrases.get(key_form, 0)) + 1)
+        for other in [row for row in self.phrase_votes
+                      if str(row[0]) == str(pending_scene)]:
+            self.phrase_votes.pop(other, None)
+        for other in [row for row in self.fast_maps
+                      if str(row[0]) == str(pending_scene)]:
+            self.fast_maps.pop(other, None)
+        self._correction_evidence = {
+            evidence_key: evidence_stamps
+            for evidence_key, evidence_stamps in self._correction_evidence.items()
+            if evidence_key[0] != str(pending_scene)}
+        self.drift_rebinds += 1
         return True
 
     def acknowledge_correction(self, scene=None, now=None, units=None):
@@ -1645,12 +1732,16 @@ class Words:
             # form is not corrective feedback; leave the pending word open
             # for the real repeat instead of undoing the produced form.
             return False
-        if not scene or str(scene) == pending.get("scene"):
+        if scene and str(scene) == pending.get("scene"):
             return False
-        if self.phrase_for(str(scene), minimum=1) is None:
+        if scene:
+            if self.phrase_for(str(scene), minimum=1) is None:
+                return False
+        elif not units:
             return False
         self._expected_understanding = None
-        key = (pending.get("scene"),
+        pending_scene = pending.get("scene")
+        key = (pending_scene,
                tuple(int(unit) for unit in (pending.get("units") or [])))
         count = int(self.phrases.get(key, 0))
         if count <= 1:
@@ -1658,6 +1749,8 @@ class Words:
         else:
             self.phrases[key] = count - 1
         self.social_mismatches += 1
+        self._record_correction_evidence(
+            pending_scene, pending_units, scene, units, now)
         return True
 
     def learn_phrase(self, scene, units, needed=2, now=None):

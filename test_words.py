@@ -1591,3 +1591,75 @@ def test_drift_report_is_a_read_only_repair_signal():
     repaired = words.repair_drift()
     assert repaired == 1
     assert words.drift_report()["invalid_motor"] == []
+
+
+def test_repeated_corrections_rebind_a_drifted_phrase_to_the_heard_form():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "seed")
+    words.observe(vowel(300, 800), RATE, "seed")
+    words.bind_phrase("cup", [0, 0], count=200)
+    words.bind_phrase("table", [1, 1], count=10)
+    words.expect_understanding("cup", [0, 0], now=10.0)
+    assert words.acknowledge_correction("table", now=11.0, units=[1]) is True
+    assert words.phrase_for("cup") == [0, 0]
+    words.expect_understanding("cup", [0, 0], now=12.0)
+    assert words.acknowledge_correction("table", now=13.0, units=[1]) is True
+    assert words.phrase_for("cup") == [1]
+    assert words.drift_rebinds == 1
+    assert words.social_mismatches == 2
+    # The new bound form now confirms the teacher's same repetition.
+    words.expect_understanding("cup", [1], now=14.0)
+    assert words.acknowledge_hearing("table", now=15.0, units=[1]) is True
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 2
+
+
+def test_a_single_or_stale_correction_does_not_rename_a_word():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "seed")
+    words.observe(vowel(300, 800), RATE, "seed")
+    words.bind_phrase("cup", [0, 0], count=20)
+    words.bind_phrase("table", [1, 1], count=5)
+    words.expect_understanding("cup", [0, 0], now=10.0)
+    assert words.acknowledge_correction("table", now=11.0, units=[1]) is True
+    assert words.phrase_for("cup") == [0, 0]
+    # Different heard form does not share the vote.
+    words.expect_understanding("cup", [0, 0], now=12.0)
+    assert words.acknowledge_correction("table", now=13.0, units=[1, 1]) is True
+    assert words.phrase_for("cup") == [0, 0]
+    assert words.drift_rebinds == 0
+    # A confirmation clears stale corrective evidence.
+    words.expect_understanding("cup", [0, 0], now=14.0)
+    assert words.acknowledge_hearing("cup", now=15.0, units=[0]) is True
+    words.expect_understanding("cup", [0, 0], now=16.0)
+    assert words.acknowledge_correction("table", now=17.0, units=[1]) is True
+    assert words.phrase_for("cup") == [0, 0]
+    # Evidence older than the window no longer counts.
+    words.expect_understanding("cup", [0, 0], now=1.0)
+    assert words.acknowledge_correction(
+        "table", now=1.0 + 400.0, units=[1]) is False  # expired pending
+    words._correction_evidence[("cup", (1,))] = [1.0]
+    words.expect_understanding("cup", [0, 0], now=400.0)
+    assert words.acknowledge_correction(
+        "table", now=401.0, units=[1]) is True
+    assert words.phrase_for("cup") == [0, 0]
+
+
+def test_unknown_scene_corrections_rebind_after_three_consistent_replies():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "seed")
+    words.observe(vowel(300, 800), RATE, "seed")
+    words.bind_phrase("cup", [0, 0], count=200)
+    for index in range(2):
+        words.expect_understanding("cup", [0, 0], now=10.0 + 2 * index)
+        assert words.acknowledge_correction(
+            None, now=11.0 + 2 * index, units=[1]) is True
+        assert words.phrase_for("cup") == [0, 0]
+    words.expect_understanding("cup", [0, 0], now=14.0)
+    assert words.acknowledge_correction(None, now=15.0, units=[1]) is True
+    assert words.phrase_for("cup") == [1]
+    assert words.drift_rebinds == 1
+    # Confirmation now works for the new heard form.
+    words.expect_understanding("cup", [1], now=16.0)
+    assert words.acknowledge_hearing("any", now=17.0, units=[1]) is True
+    assert words.social_confirmed == 1

@@ -226,3 +226,33 @@ def test_hifiglot_closed_loop_adaptation_if_available():
         assert first.get("heard_error") is not None, label
         assert last["heard_error"] < 0.30, (label, last["heard_error"])
         assert last["heard_error"] < first["heard_error"], (label, last)
+
+
+class _CliffVoice:
+    """Stub with a root-flip cliff like the real neural body near close vowels."""
+
+    def __init__(self):
+        self.calls = []
+
+    def render_vowel(self, f1, f2, ms=260.0, identity="young"):
+        self.calls.append((float(f1), float(f2)))
+        if float(f2) < 1180.0:
+            return np.array([float(f1) + 700.0, 2600.0],
+                            dtype=np.float32)
+        return np.array([float(f1) + 50.0, float(f2) + 100.0],
+                        dtype=np.float32)
+
+
+def test_neural_voice_loop_trust_region_rolls_back_from_a_cliff():
+    voice = _CliffVoice()
+    loop = N.NeuralVoiceLoop(voice, ear=_stub_ear)
+    first = loop.speak(700.0, 1200.0)
+    for _ in range(14):
+        last = loop.speak(700.0, 1200.0)
+    assert last["heard_error"] < first["heard_error"]
+    assert last["heard_error"] < 0.25
+    assert loop.search_state[(700.0, 1200.0)]["scale"] < 1.0
+    # Once the trust region is exhausted the loop holds its best control
+    # instead of alternating across the cliff on later turns.
+    held = loop.speak(700.0, 1200.0)
+    assert abs(held["heard_error"] - last["heard_error"]) < 1e-9

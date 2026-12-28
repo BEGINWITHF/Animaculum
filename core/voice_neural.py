@@ -531,6 +531,8 @@ NEURAL_FORWARD_RATE = 0.50
 NEURAL_F1_RANGE = (100.0, 1200.0)
 NEURAL_F2_RANGE = (200.0, 3600.0)
 NEURAL_BIAS_FRACTION = 0.35
+NEURAL_TRUST_MIN = 0.125
+NEURAL_TRUST_SHRINK = 0.5
 
 
 def _clamp_formants(f1, f2):
@@ -600,6 +602,7 @@ class NeuralVoiceLoop:
         self.ear = ear or neural_formants
         self.inverse_bias = [0.0, 0.0]
         self.history = []
+        self.search_state = {}
 
     def plan(self, target_f1, target_f2):
         target = _clamp_formants(target_f1, target_f2)
@@ -616,15 +619,48 @@ class NeuralVoiceLoop:
         }
 
     def adapt(self, plan, heard_f1, heard_f2):
-        """Update forward model and inverse control bias from hearing."""
+        """Update forward model and inverse control bias from hearing.
+
+        The inverse step keeps a best-so-far control per target and shrinks
+        its trust region when an attempt makes hearing worse.  This avoids
+        walking across the LPC ear's root-flip boundary near close vowels
+        (e.g. F1/F2 ~650/870) while still converging elsewhere.
+        """
         self.forward.observe(plan["control_f1"], plan["control_f2"],
                              heard_f1, heard_f2, rate=self.forward_rate)
-        error = [float(heard_f1) - float(plan["target_f1"]),
-                 float(heard_f2) - float(plan["target_f2"])]
-        bias = [self.inverse_bias[0] - self.motor_rate * error[0],
-                self.inverse_bias[1] - self.motor_rate * error[1]]
-        self.inverse_bias = _bounded_bias(
-            bias, (plan["target_f1"], plan["target_f2"]))
+        target = (float(plan["target_f1"]), float(plan["target_f2"]))
+        heard = (float(heard_f1), float(heard_f2))
+        error = _formant_error(heard, target)
+        used = list(plan.get("inverse_bias", self.inverse_bias))
+        key = (round(target[0], 1), round(target[1], 1))
+        state = self.search_state.get(key)
+        if state is None:
+            state = {"best_error": None, "best_bias": used,
+                     "best_heard": heard, "scale": 1.0}
+            self.search_state[key] = state
+        best_error = state["best_error"]
+        if best_error is None or error < best_error:
+            state["best_error"] = error
+            state["best_bias"] = used
+            state["best_heard"] = heard
+            scale = state["scale"]
+            bias = [used[0] - self.motor_rate * scale * (heard[0] - target[0]),
+                    used[1] - self.motor_rate * scale * (heard[1] - target[1])]
+        elif state["scale"] <= NEURAL_TRUST_MIN + 1e-12:
+            # Trust region exhausted: hold the best-known control instead
+            # of alternating into a rejected basin.
+            bias = list(state["best_bias"])
+        else:
+            state["scale"] = max(
+                NEURAL_TRUST_MIN, state["scale"] * NEURAL_TRUST_SHRINK)
+            scale = state["scale"]
+            base = state["best_bias"]
+            best_heard = state["best_heard"]
+            bias = [base[0] - self.motor_rate * scale
+                    * (best_heard[0] - target[0]),
+                    base[1] - self.motor_rate * scale
+                    * (best_heard[1] - target[1])]
+        self.inverse_bias = _bounded_bias(bias, target)
         return self.plan(plan["target_f1"], plan["target_f2"])
 
     def speak(self, target_f1, target_f2, ms=260.0, identity="young",

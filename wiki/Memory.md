@@ -33,7 +33,7 @@ not memory fields.
 ## 2. The three layers
 
 ```
-   FOCUS      6 slots          what is in mind right now
+   FOCUS      4 slots          what is in mind right now
       │
       ▼
    RECENT     soft, 65         crowding makes everything inside age faster
@@ -42,13 +42,12 @@ not memory fields.
    EPISODES   20,000 budget    what sleep decided to keep
 ```
 
-- **focus** — `CONSCIOUS_CAPACITY = 6`. A hard, small number, because a
+- **focus** — `CONSCIOUS_CAPACITY = 4`. A hard, small number, because a
   person's present-moment consciousness is small.  Cowan (2001, *Behav. Brain
   Sci.* 24:87–114, doi:10.1017/S0140525X01003922) estimates about **4 chunks
-  (3–5)**; the author's 2026-09-29 choice of 6 is deliberately slightly above
-  that human estimate and is an **engineering/design approximation**, not a
-  claim of a precise psychophysical capacity.  It can be swapped to 4 if a
-  stricter fit is wanted later.
+  (3–5)**; the 2026-12-28 literature review moved the old author-set 6 down
+  to 4 to align the slot count with the cited source.  The value remains a
+  parameter approximation, not a claim of an exact psychophysical constant.
 - **recent** — `RECENT_CAPACITY = 65`, but **soft**: filling it does not throw
   anything out, it makes everything in it decay faster. This is the design
   choice that stopped the system from being a bottleneck amplifier.

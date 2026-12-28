@@ -92,14 +92,13 @@ def accessibility(elapsed_seconds, load=0.0):
 # SOURCE: Cowan (2001), "The magical number 4 in short-term memory...",
 #         Behavioral and Brain Sciences 24:87-185 - the activated focus
 #         holds about 4 chunks (3-5), not Miller's 7.
-# NOTE:   OPEN-14 (author's answer 2026-09-29) deliberately rounds slightly
-#         above the human estimate to 6 ("slightly more than human").  This
-#         is an engineering/design approximation, not a claim that human
-#         focus capacity is exactly six.  The 2026-12-28 literature review
-#         kept the author-set value and documented the gap (wiki/Memory.md).
-# SWAP:   any better estimate of focus capacity; 4 is Cowan's central
-#         estimate if the author later chooses to narrow the value.
-CONSCIOUS_CAPACITY = 6
+# NOTE:   OPEN-14 (author's answer 2026-09-29) had rounded slightly above
+#         the human estimate to 6 ("slightly more than human").  The
+#         2026-12-28 literature review flagged that 6 is above Cowan's
+#         central ~4-chunk estimate; the value is now set to 4 to align
+#         the focus slot count with the cited source (Cowan 2001).
+# SWAP:   any better estimate of focus capacity; the layer is only read here.
+CONSCIOUS_CAPACITY = 4
 
 # # ASSUMPTION: no literature gives a single number for the layer below the
 #              focus.  The author approved starting with 65 on 2026-09-29

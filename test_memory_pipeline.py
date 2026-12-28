@@ -1442,3 +1442,10 @@ def test_the_window_still_turns_over_with_nobody_attending(tmp_path):
                      attention=0.0)
 
     assert later["key"] != first["key"]
+
+
+def test_default_focus_capacity_matches_cowan_four_chunks(tmp_path):
+    """Cowan (2001): focus holds about 4 chunks; 2026-12-28 review aligned it."""
+    p = new_pipeline(tmp_path)
+    assert P.CONSCIOUS_CAPACITY == 4
+    assert p.policy["conscious_capacity"] == 4

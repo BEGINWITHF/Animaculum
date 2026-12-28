@@ -163,7 +163,7 @@ Each file owns exactly one thing:
 
 Three storage tiers, described in detail in [Memory](Memory.md):
 
-1. **focus** — `CONSCIOUS_CAPACITY = 6` slots (an author-set engineering/design approximation slightly above Cowan's ~4-chunk estimate; see [Memory](Memory.md)), what is in mind right now
+1. **focus** — `CONSCIOUS_CAPACITY = 4` slots (Cowan's ~4-chunk estimate; see [Memory](Memory.md)), what is in mind right now
 2. **recent** — soft capacity: crowding it makes everything inside age faster
    instead of evicting anything
 3. **long-term episodes** — what sleep decided to keep

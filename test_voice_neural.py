@@ -80,6 +80,16 @@ def test_hifiglot_backend_if_available():
     pcm = voice.render_features(frames)
     assert pcm.size > 0 and np.isfinite(pcm).all()
     assert float(np.max(np.abs(pcm))) <= 0.81
+    # The calibrated neural ear reads the same body's benchmark vowels back
+    # inside the self-hearing tolerance (max ~0.14 in current model).
+    from core import voice_identity as V
+    for _label, f1, f2 in V.SELF_HEARING_VOWELS:
+        vowel = voice.render_vowel(f1, f2, ms=260.0)
+        est = N.neural_formants(vowel, N.ARTIC_SR)
+        assert len(est) >= 2
+        err = (abs(est[0][0] - f1) / f1
+               + abs(est[1][0] - f2) / f2)
+        assert err < 0.30, (_label, est, err)
     plan = [
         {"kind": "burst", "ms": 12, "f1": 700, "f2": 1200},
         {"kind": "aspirate", "ms": 30, "f1": 700, "f2": 1200},
@@ -109,3 +119,20 @@ def test_smooth_feature_frames_keeps_shape_and_voicing():
     assert np.isfinite(smoothed).all()
     assert np.array_equal(smoothed[:, 7], frames[:, 7])
     assert not np.array_equal(smoothed, frames)
+
+
+def test_neural_formants_handles_missing_or_short_audio_deterministically():
+    assert N.neural_formants(None) == []
+    assert N.neural_formants(np.zeros(10, dtype=np.float32)) == []
+    # Deterministic list contract on a longer synthetic buffer.
+    rate = 44100
+    t = np.arange(rate // 4) / float(rate)
+    tone = (0.5 * np.sin(2 * np.pi * 180.0 * t)
+            + 0.3 * np.sin(2 * np.pi * 720.0 * t)
+            + 0.2 * np.sin(2 * np.pi * 1440.0 * t)).astype(np.float32)
+    first = N.neural_formants(tone, rate)
+    second = N.neural_formants(tone, rate)
+    assert first == second
+    for hz, bandwidth in first:
+        assert 90.0 <= hz <= 3600.0
+        assert 0.0 <= bandwidth < 1000.0

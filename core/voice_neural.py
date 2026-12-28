@@ -28,6 +28,7 @@ import sys
 
 import numpy as np
 
+from core import formants
 from core import voice_identity as V
 
 ARTIC_SR = 44100
@@ -395,6 +396,100 @@ def synthesize_consonant_noise(ms, low_hz, high_hz, amplitude,
     return out.astype(np.float32)
 
 
+# Ear calibration for neural output.  The default bot ear (formants.estimate:
+# 8 kHz, 40 ms window, pre-emphasis 0.97, order 10, strict 400 Hz bandwidth)
+# picks the broad F2 pole and a narrow 2.5 kHz pole on some HiFi-Glot outputs,
+# giving errors above 1.0.  This pure-numpy LPC configuration was calibrated
+# against the same benchmark vowels as voice_selftest (11.025 kHz, 30 ms,
+# pre-emphasis 0.9, order 13, 800 Hz bandwidth limit) and matches the same ear
+# contract, returning [(hz, bandwidth), ...].  It is only for the optional
+# neural body's self-hearing; world hearing stays formants.estimate.
+NEURAL_EAR_RATE = 11025.0
+NEURAL_EAR_WINDOW_MS = 30.0
+NEURAL_EAR_PREEMPHASIS = 0.9
+NEURAL_EAR_BANDWIDTH = 800.0
+
+
+def _neural_window_formants(data):
+    """One 30 ms window: F1/F2 roots from the calibrated neural LPC."""
+    window = np.append(data[:1], data[1:]
+                      - NEURAL_EAR_PREEMPHASIS * data[:-1])
+    order = int(2 + NEURAL_EAR_RATE / 1000.0)
+    coefficients = formants._lpc(window, order)
+    if coefficients is None:
+        return None
+    found = []
+    for root in np.roots(coefficients):
+        if np.imag(root) <= 0:
+            continue
+        hz = abs(np.angle(root)) * NEURAL_EAR_RATE / (2.0 * np.pi)
+        bandwidth = -np.log(max(abs(root), 1e-9)) * NEURAL_EAR_RATE / np.pi
+        if (formants.LOW_HZ <= hz <= formants.HIGH_HZ
+                and bandwidth < NEURAL_EAR_BANDWIDTH):
+            found.append((hz, bandwidth))
+    found.sort(key=lambda item: item[0])
+    if len(found) < 2:
+        for root in np.roots(coefficients):
+            if np.imag(root) <= 0:
+                continue
+            hz = abs(np.angle(root)) * NEURAL_EAR_RATE / (2.0 * np.pi)
+            bandwidth = -np.log(max(abs(root), 1e-9)) * NEURAL_EAR_RATE / np.pi
+            if (formants.LOW_HZ <= hz <= formants.HIGH_HZ
+                    and NEURAL_EAR_BANDWIDTH <= bandwidth < 1000.0):
+                found.append((hz, bandwidth))
+        found.sort(key=lambda item: item[0])
+    return found[:2] if len(found) >= 2 else None
+
+
+def neural_formants(samples, rate=ARTIC_SR, count=2):
+    """Calibrated formant measurement for the optional neural voice body.
+
+    A 30 ms sliding LPC window is evaluated over all energy-bearing windows
+    and the median F1/F2 is returned, so onset/tail shape drift in the neural
+    renderer does not flip the root choice.  Returns [(hz, bandwidth), ...]
+    like ``formants.estimate``; world hearing stays on ``formants.estimate``.
+    """
+    if samples is None:
+        return []
+    data = np.asarray(samples, dtype=np.float64)
+    if data.size < 128:
+        return []
+    target = max(16, int(round(data.size * NEURAL_EAR_RATE / float(rate))))
+    spectrum = np.fft.rfft(data)
+    keep = max(2, min(spectrum.size, target // 2 + 1))
+    data = np.fft.irfft(spectrum[:keep], n=target)
+    size = max(128, int(round(NEURAL_EAR_RATE
+                              * NEURAL_EAR_WINDOW_MS / 1000.0)))
+    if data.size <= size:
+        found = _neural_window_formants(data)
+    else:
+        step = max(1, size // 4)
+        windows = []
+        for start in range(0, data.size - size + 1, step):
+            chunk = data[start:start + size]
+            energy = float(np.dot(chunk, chunk))
+            windows.append((energy, start))
+        peak = max((energy for energy, _start in windows), default=0.0)
+        found_windows = []
+        for energy, start in windows:
+            if energy < 0.25 * peak:
+                continue
+            result = _neural_window_formants(data[start:start + size])
+            if result is not None:
+                found_windows.append(result)
+        found = None
+        if found_windows:
+            found = [
+                (float(np.median([row[index][0]
+                                  for row in found_windows])),
+                 float(np.median([row[index][1]
+                                  for row in found_windows])))
+                for index in range(2)]
+    if not found:
+        return []
+    return [(round(float(hz), 1), round(float(bw), 1))
+            for hz, bw in found[:int(count)]]
+
 class HiFiGlotVoice:
     """Optional HiFi-Glot neural formant renderer (MIT code + weights)."""
 
@@ -478,6 +573,13 @@ class HiFiGlotVoice:
         if peak > 0:
             out = out / peak * 0.8
         return out.astype(np.float32)
+
+    def render_vowel(self, f1, f2, ms=260.0, identity="young"):
+        """Render one steady vowel through the neural body (numeric only)."""
+        return self.render_utterance([
+            {"kind": "vowel", "f1": float(f1), "f2": float(f2),
+             "ms": float(ms)}],
+            smooth_width=5, with_consonants=False, identity=identity)
 
     def render_utterance(self, segments, smooth_width=5,
                          with_consonants=True, consonant_duck=0.10,

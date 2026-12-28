@@ -530,8 +530,10 @@ class Body:
         Arousal lowers it: Tyng 2017 for the consolidation effect, Walker 2009
         for it being expressed during sleep.  Per-entry arousal would be more
         faithful and is not done, because storing a number on a memory is
-        exactly what DATA-5 removed - so the boot is global and this comment
-        is the price of that.
+        exactly what DATA-5 removed - so the boost is global and this comment
+        is the price of that.  The sleep pass itself remains a single
+        simplified SWS-like replay/transfer pass, not a two-stage SWS/REM
+        model (2026-12-28 review).
         """
         value = float(base) - P.AROUSAL_REPLAY_DROP * self.arousal(now)
         return max(0.3, min(0.95, value))

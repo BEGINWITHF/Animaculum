@@ -90,10 +90,15 @@ def accessibility(elapsed_seconds, load=0.0):
 # ---------------------------------------------------------------------------
 
 # SOURCE: Cowan (2001), "The magical number 4 in short-term memory...",
-#         Behavioral and Brain Sciences 24:87-185 - capacity of the activated
-#         focus is 3-5 items; OPEN-14 rounds up to 6 ("slightly more than
-#         human", author's answer 2026-09-29).
-# SWAP:   any better estimate of focus capacity; the layer is only read here.
+#         Behavioral and Brain Sciences 24:87-185 - the activated focus
+#         holds about 4 chunks (3-5), not Miller's 7.
+# NOTE:   OPEN-14 (author's answer 2026-09-29) deliberately rounds slightly
+#         above the human estimate to 6 ("slightly more than human").  This
+#         is an engineering/design approximation, not a claim that human
+#         focus capacity is exactly six.  The 2026-12-28 literature review
+#         kept the author-set value and documented the gap (wiki/Memory.md).
+# SWAP:   any better estimate of focus capacity; 4 is Cowan's central
+#         estimate if the author later chooses to narrow the value.
 CONSCIOUS_CAPACITY = 6
 
 # # ASSUMPTION: no literature gives a single number for the layer below the
@@ -577,6 +582,12 @@ def advance_pressure(pressure, dt, asleep):
 # bot has no sleep-stage measurement, so a fixed two-stage cycle would be
 # invented physiology.  It says how often the existing replay runs, nothing
 # more.  The name is kept because the policy and reports read it.
+# 2026-12-28 literature-review note: sleep() is a single simplified pass
+# (replay / forgetting / selective transfer).  Human SWS and REM have
+# complementary roles (Diekelmann & Born 2010; Rasch & Born 2013); this
+# model does not split them.  PIPE-4 keeps low-level reflex/CPG availability
+# during sleep, with REM atonia and brainstem/cortical arousal gating a
+# full behavioural response (wiki/Architecture.md).
 # # ASSUMPTION: 90 min is the human NREM/REM cycle length; §二 of
 #               parameter-values-with-sources.md lists no such constant
 #               because OPEN-12 only ever specified *when* sleep starts and

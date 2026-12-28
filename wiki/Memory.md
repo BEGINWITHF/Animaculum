@@ -43,7 +43,12 @@ not memory fields.
 ```
 
 - **focus** — `CONSCIOUS_CAPACITY = 6`. A hard, small number, because a
-  person's present-moment consciousness is small.
+  person's present-moment consciousness is small.  Cowan (2001, *Behav. Brain
+  Sci.* 24:87–114, doi:10.1017/S0140525X01003922) estimates about **4 chunks
+  (3–5)**; the author's 2026-09-29 choice of 6 is deliberately slightly above
+  that human estimate and is an **engineering/design approximation**, not a
+  claim of a precise psychophysical capacity.  It can be swapped to 4 if a
+  stricter fit is wanted later.
 - **recent** — `RECENT_CAPACITY = 65`, but **soft**: filling it does not throw
   anything out, it makes everything in it decay faster. This is the design
   choice that stopped the system from being a bottleneck amplifier.
@@ -167,9 +172,24 @@ The shipped constants settle into **one 16 h awake / 8 h asleep day**
 (7.9 / 16.1 measured — exactly 24 h, phase-locked); a test integrates them for
 two weeks to prove it.
 
-While asleep the senses keep running but ordinary observations are not
-memorised; a severe one (**`STARTLE_SALIENCE = 0.8`**) startles the bot awake
-— `PIPE-4`: a sleeping person still reacts.
+While asleep the sensing side stays available and low-level reflex/CPG
+circuits continue, but ordinary observations are not memorised; a severe one
+(**`STARTLE_SALIENCE = 0.8`**) startles the bot awake — `PIPE-4`: a sleeping
+person can still react through the arousal/startle gate.  This model does not
+stage REM atonia separately: human sleep has SWS (slow-wave replay and system
+consolidation) and REM (synaptic consolidation/reorganisation, with muscle
+atonia) with complementary roles (Diekelmann & Born 2010, *Nat. Rev.
+Neurosci.* 11:114–126; Rasch & Born 2013, *Physiol. Rev.*/PMC3768102).
+`sleep()` is **one simplified SWS-like pass** (replay / forgetting / selective
+transfer), repeated each 90-minute sleep cycle, not a two-stage NREM/REM
+simulation (2026-12-28 review).
+
+Replay priority includes a body-state term: `Body.replay_floor()` lowers the
+replay salience threshold with current arousal (Tyng et al. 2017; Walker 2009;
+for the contested effect size see Lipinska et al. 2019, recorded in
+`core/parameters.py`).  Per-entry emotional arousal is deliberately not stored
+on an episode (`DATA-5`); future-plan/relevance prioritisation (`COG-2`)
+remains unimplemented.
 
 Sleep's job is selective transfer into `core/episodes.py` plus real forgetting
 across the stores (`OPEN-15`). The bot sleeps once more before exiting so

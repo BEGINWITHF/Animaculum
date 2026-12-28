@@ -128,9 +128,10 @@ on top of this (`CAP-6`).
 python memory_report.py
 ```
 
-The mind is held in three layers: a **focus** of six slots (what is in mind
-right now), a **recent** cache below it whose capacity is soft - crowding it
-makes everything in it age faster instead of throwing anything out - and the
+The mind is held in three layers: a **focus** of six slots (author-set,
+slightly above Cowan's ~4-chunk estimate; what is in mind right now), a
+**recent** cache below it whose capacity is soft - crowding it makes
+everything in it age faster instead of throwing anything out - and the
 **long-term episodes** sleep transfers into. Everything numeric lives in
 `core/parameters.py`, next to the paper it came from.
 

@@ -103,10 +103,13 @@ See [Perception](Perception.md) for what this means in practice.
 ## 6. The shape of the system
 
 `GOAL-4`: **multi-pipelines**, never a monolith — each pipeline is an analogue
-of a real subsystem (spine, memory, input). `CAP-7`: a device is a **dumb sense
-organ** — raw bytes on the wire, perception and the gate on the host, because
-deciding what is worth remembering is the memory pipeline's job, not the
-sensor's.
+of a real subsystem (spine, memory, input). The spine pipeline is the
+low-level reflex/CPG/effector layer, not high-level action selection — see
+[Architecture](Architecture.md) §2.1 for the 2026-12-28 anatomical refinement
+and the sleep/REM-arousal reading of `PIPE-4`. `CAP-7`: a device is a **dumb
+sense organ** — raw bytes on the wire, perception and the gate on the host,
+because deciding what is worth remembering is the memory pipeline's job, not
+the sensor's.
 
 `CAP-5`: transport is **HTTP/REST over TCP** — the most universal choice, the
 easiest for a user to self-deploy, and unchanged when the implementation

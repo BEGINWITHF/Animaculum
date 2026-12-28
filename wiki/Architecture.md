@@ -8,7 +8,7 @@ Decided 2026-09-29.
 | --- | --- | --- |
 | Orchestration — the main loop, the stores, the gate | **Python** | Most of the system is bookkeeping, not arithmetic |
 | Compute core — neural net, signal-processing hot spots | **Rust**, compiled as a Python extension via PyO3/maturin | Pure-Python nested loops are the known slow layer; `import` and it is there |
-| Vertebral pipeline (the spine, `PIPE-1`, `STEP-3`) | **Rust, its own process** | Hard real time, no GC jitter, must keep running *while the bot sleeps* — a separate process gives that for free |
+| Vertebral pipeline — low-level spinal/CPG/reflex layer (`PIPE-1`, `STEP-3`) | **Rust, its own process** | Hard real time, no GC jitter, low-level reflexes/CPG stay available *while the bot sleeps* under sleep-stage and arousal gating — a separate process gives that for free |
 | MCU firmware / robot body | **C or embedded Rust** | Decided per chip, when there is a chip |
 
 Nothing in that table is implemented yet beyond Python. The transport was
@@ -24,15 +24,58 @@ analogue of a real subsystem:
 
 | Clause | Pipeline | Job |
 | --- | --- | --- |
-| `PIPE-1` | **Vertebral (spine)** | controls motion — human spinal cord |
+| `PIPE-1` | **Vertebral / spinal layer** | low-level sensorimotor execution: reflexes, CPG/rhythm, posture, effector drive. It does **not** contain high-level action selection or motivation (those are cortex/basal-ganglia/cerebellum analogues; see §2.1) |
 | `PIPE-2` | **Memory** | decides *when to memorise* and *when to forget*. Explicitly "might be a non-AI part", because a person cannot choose what to remember either |
 | `PIPE-3` | **Input** | lets the bot *feel the world*; built together with the capability part |
-| `PIPE-4` | — | while asleep the **spine must keep running** — a sleeping person still reacts |
-| `PIPE-5` | — | a virtual-environment stage will be the spine's *big challenge* |
+| `PIPE-4` | — | while asleep low-level reflex/CPG circuits keep running, but sleep-stage gating (REM atonia suppresses movement and polysynaptic reflexes) plus a brainstem/cortical arousal gate is needed for an organised response — the spine alone is not "fully responsive" |
+| `PIPE-5` | — | a virtual-environment body (spider-like shape) is the *big challenge* for the whole embodied action stack: high-level action choice, forward models, and low-level spine/CPG/reflex execution |
 
-Today `PIPE-2` is real, `PIPE-3` is real, and `PIPE-1` does not exist yet —
-`STEP-3` says the vertebral pipeline only truly begins after capability and
-input are finished.
+Today `PIPE-2` is real, `PIPE-3` is real, and `PIPE-1` does not exist as a
+separate layer yet — `STEP-3` says the vertebral pipeline only truly begins
+after capability and input are finished.
+
+### 2.1 What PIPE-1 is — and is not (2026-12-28 literature review)
+
+The original shorthand "vertebral pipeline controls motion" is too broad for
+human motor organisation.  Human action selection is primarily cortical,
+basal-ganglia and cerebellar: competing affordances are biased by
+prefrontal/basal-ganglia loops and refined by cerebellar forward models
+(Cisek 2007, *Phil. Trans. R. Soc. B* 362:1585–1599, doi:10.1098/rstb.2007.2054;
+Cisek & Kalaska 2010, *Annu. Rev. Neurosci.*, doi:10.1146/annurev.neuro.051508.135409).
+The spinal cord is low-level sensorimotor execution: reflexes, CPG/rhythm,
+posture, and integration of descending commands with sensory feedback
+(Nielsen et al. 2016, *Annu. Rev. Neurosci.*, doi:10.1146/annurev-neuro-070815-013913).
+
+What the code actually has today:
+
+- `core/policy.py::ActionChooser` implements affordance competition and a
+  forward-model learning-progress signal (Cisek 2007; Tucker & Ellis 1998;
+  Oudeyer et al. 2007).  This is a **cortex/basal-ganglia/cerebellum-like**
+  action-selection layer, not a spinal one.
+- `core/habitat.py::HabitatEye.act`, `core/body.py`, `core/voice.py` and
+  `core/imitation.py` mix high-level selection with low-level effector/voice
+  execution inside the Python loop.  There is no isolated `PIPE-1` process.
+
+When a virtual/physical body is built (`ROAD-2`, `STEP-3`), split it into:
+
+1. **High-level action choice / motivation** — affordance competition, goals,
+   curiosity; cortex/basal-ganglia-like, may stay in the host/Python.
+2. **Forward models / sensorimotor refinement** — cerebellum-like prediction
+   error and action tuning; can be a hot Rust loop.
+3. **`PIPE-1` low-level spine/CPG/reflex** — fast reflexes, posture, rhythm,
+   effector drive; real-time Rust process receiving descending biases and
+   sensory feedback.
+
+Sleep and `PIPE-4`: the original phrase "sleeping people still react" is right
+only at the low-level/aroused level.  Low-level spinal reflexes and CPG/breathing-
+like functions remain available during sleep (Lijowska et al. 1998,
+*J. Appl. Physiol.* 85:2314), but REM sleep has strong muscle atonia via
+brainstem-spinal inhibition (PMC2579976; PMC3197189) and polysynaptic spinal
+reflexes are suppressed (Sleep 24:13, doi:10.1093/sleep/24.1.13).  An organised
+behavioural response requires brainstem/cortical arousal, not the spine alone.
+The current virtual loop still senses and executes body actions while asleep
+and skips speech generation; it does not model NREM/REM atonia separately —
+its startle/`AROUSAL_S` gate is a coarse stand-in for arousal.
 
 ## 3. The main loop
 
@@ -43,7 +86,7 @@ input are finished.
           ├─ core/sensory.py ───────►│  PIPE-2  core/memory_pipeline │
   mic   ──┘     (front end)          │                              │
                                      │  salience gate               │
-                                     │  focus (6 slots)             │
+                                     │  focus (CONSCIOUS_CAPACITY)  │
                                      │  recent (soft capacity)      │
                                      │  event segmentation          │
   other machines ── HTTP ──► core/uplink.py ──► core/host_ingest.py ┘
@@ -120,7 +163,7 @@ Each file owns exactly one thing:
 
 Three storage tiers, described in detail in [Memory](Memory.md):
 
-1. **focus** — six slots, what is in mind right now
+1. **focus** — `CONSCIOUS_CAPACITY = 6` slots (an author-set engineering/design approximation slightly above Cowan's ~4-chunk estimate; see [Memory](Memory.md)), what is in mind right now
 2. **recent** — soft capacity: crowding it makes everything inside age faster
    instead of evicting anything
 3. **long-term episodes** — what sleep decided to keep

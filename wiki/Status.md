@@ -12,7 +12,8 @@ running for real, long enough for the data to mean anything.
 
 - **Sensory loop** — see → hear → memorise → sleep when due, one cycle a
   second, persisted across restarts.
-- **Three-layer memory** with a soft capacity: focus (6) / recent (65) /
+- **Three-layer memory** with a soft capacity: focus (6, author-set
+  approximation slightly above Cowan's ~4-chunk estimate) / recent (65) /
   long-term episodes (20,000, a disk budget rather than a shelf), availability
   recomputed rather than stored.
 - **Cue-dependent recall** (`OPEN-26`) — a cue of content plus the slowly

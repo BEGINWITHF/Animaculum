@@ -32,14 +32,20 @@ crossing downward is waking - and the two together settle into exactly one
 16 h awake / 8 h asleep day (verified against the shipped constants in the
 test suite, not asserted by hand).
 
-While asleep the senses keep running (PIPE-4) but routine observations are
-not memorised; a severe one startles the bot awake instead (OPEN-18).
+While asleep the sensing side stays available and low-level reflex/CPG
+circuits keep running (PIPE-4), but routine observations are not memorised;
+a severe one startles the bot awake instead (OPEN-18).  A full behavioural
+response needs the arousal/startle gate; this simplified model does not
+stage REM atonia separately (2026-12-28 review; wiki/Architecture.md).
 
 Two invariants kept from the original:
   1. The sensing/behaviour loops are never blocked by sleep. sleep() runs a
-     single pass and returns immediately - a sleeping person still reacts.
-     One sleep period runs several of them: at onset, once per 90-minute
-     sleep cycle, and at waking (OPEN-18a).
+     single simplified pass and returns immediately - a sleeping person can
+     still react through the arousal gate.  One sleep period runs several
+     passes: at onset, once per 90-minute sleep cycle, and at waking
+     (OPEN-18a).  The pass approximates SWS-like replay/transfer/forgetting;
+     it does not split SWS and REM (Diekelmann & Born 2010; Rasch & Born
+     2013).
   2. Forgetting really deletes. Below the threshold the entry is removed,
      instead of being multiplied by 0.9 forever.
 
@@ -1089,10 +1095,13 @@ class MemoryPipeline:
         """
         Run one sleep pass.
 
-        Key constraint: this is a **single non-blocking pass**. The spine and
-        the senses keep running throughout - a sleeping person still reacts
-        (PIPE-4).  One sleep period runs several of these: at onset, once per
-        90-minute sleep cycle, and at waking (OPEN-18a).
+        Key constraint: this is a **single non-blocking pass**.  The low-level
+        reflex/CPG layer and the senses stay available throughout (PIPE-4);
+        a full behavioural response still needs the arousal/startle gate.
+        This is a simplified SWS-like consolidation pass, not a stage-accurate
+        SWS/REM model (2026-12-28 review).  One sleep period runs several of
+        these: at onset, once per 90-minute sleep cycle, and at waking
+        (OPEN-18a).
 
         Phases (OPEN-15):
           1. flush the focus into `recent` - the focus is offline while asleep
@@ -1144,6 +1153,9 @@ class MemoryPipeline:
         #
         # Arousal lowers the bar (OPEN-23): Tyng 2017 for the effect of
         # arousal on consolidation, Walker 2009 for it happening in sleep.
+        # This is the body-state priority term; per-entry emotional arousal
+        # is deliberately not stored on a memory (DATA-5).  Replay itself is
+        # one simplified pass, not separate SWS and REM phases (2026-12-28).
         floor = float(p["replay_salience"])
         if self.body is not None:
             floor = self.body.replay_floor(floor, now)

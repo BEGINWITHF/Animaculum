@@ -31,8 +31,10 @@ the threshold that acts on it (`min_salience = 0.25` by default). Deciding
 remote device never decides for itself.
 
 ### focus, recent, episodes
-The three storage tiers: six slots of present consciousness, a soft-capacity
-cache underneath, and the long-term store sleep writes into (`OPEN-17`).
+The three storage tiers: a small focus of present consciousness
+(`CONSCIOUS_CAPACITY = 6`, an author-set engineering approximation slightly
+above Cowan's ~4-chunk estimate), a soft-capacity cache underneath, and the
+long-term store sleep writes into (`OPEN-17`).
 
 ### event segmentation / episode
 Cutting continuous experience into discrete events, because one unbroken record

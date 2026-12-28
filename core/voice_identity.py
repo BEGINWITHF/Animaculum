@@ -374,11 +374,22 @@ def render_vowel(preset, f1, f2, ms, burst=False, rate=SAMPLE_RATE,
     lead = max(1, int(rate * 0.020))
     out = np.zeros(lead + count, dtype=np.float64)
     out[lead:] = body
+    # A stop release is a short vocal-tract-shaped noise burst, not raw
+    # white hiss: generate deterministic noise, resonate it near the vowel's
+    # F2 locus, then apply a smooth decaying window.  Raw white noise here
+    # was audible as an electrical/static click on every syllable.
     seed = 20261102
+    raw = np.zeros(lead, dtype=np.float64)
     for i in range(lead):
         seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
-        noise = (seed / 0x7FFFFFFF) * 2.0 - 1.0
-        out[i] = noise * 0.18 * (1.0 - i / float(lead))
+        raw[i] = (seed / 0x7FFFFFFF) * 2.0 - 1.0
+    burst = formants.resonator(raw, rate, max(400.0, min(3200.0, f2)),
+                               420.0)
+    peak_burst = float(np.max(np.abs(burst))) if burst.size else 0.0
+    if peak_burst > 1e-12:
+        burst = burst / peak_burst
+    window = np.sin(np.linspace(0.0, math.pi, lead)) ** 0.7
+    out[:lead] = burst * window * 0.085
     return out.astype(np.float32)
 
 

@@ -148,6 +148,14 @@ SELF_FEEDBACK_GAIN = 0.10
 # threshold, so they still get heard as external social feedback.
 SELF_TAIL_WINDOW_S = 2.5
 SELF_TAIL_MAX_S = 0.245
+# Imitation motor corrections are small vocal-tract adjustments, not a new
+# formant target.  A correction beyond 35% of the template or pushing the
+# output outside vowel range is drift (observed live after long runs: offsets
+# of -1000 Hz made render() return None or an unhearable sound); drop it and
+# fall back to the template target.  # ASSUMPTION (engineering)
+MOTOR_OFFSET_LIMIT = 0.35
+MIN_F1_HZ = 100.0
+MIN_F2_HZ = 200.0
 # Imitation is a sensorimotor correction, not a second vocabulary.  The
 # perceptual template stays the external target; a separate motor offset is
 # what the mouth adds to it.  The feedback loop moves that offset, so the
@@ -569,9 +577,7 @@ class Words:
                 offset[1] += IMITATION_GAIN * (target["f2"] - heard_f2)
                 # A motor command has limits; do not let one bad room
                 # reflection push the next attempt outside the formant range.
-                offset[0] = max(-1500.0, min(1500.0, offset[0]))
-                offset[1] = max(-2500.0, min(2500.0, offset[1]))
-                self.motor[unit] = offset
+                self.motor[unit] = self._bounded_motor_offset(unit, offset)
         self._imitation = None
         return float(error)
 
@@ -1710,6 +1716,74 @@ class Words:
             self.fast_maps.pop(other, None)
         return True
 
+    @staticmethod
+    def _template_formants(template):
+        if template is None or len(template) < 10:
+            return None
+        f1 = formants.hz_from_fraction(template[8])
+        f2 = formants.hz_from_fraction(template[9])
+        if not (math.isfinite(f1) and math.isfinite(f2)):
+            return None
+        return float(f1), float(f2)
+
+    def _valid_motor_offset(self, unit, offset):
+        """Return a safe [f1_offset, f2_offset] or None for a drifted motor."""
+        if not (0 <= int(unit) < len(self.templates)):
+            return None
+        target = self._template_formants(self.templates[int(unit)])
+        if target is None or offset is None or len(offset) < 2:
+            return None
+        try:
+            off1, off2 = float(offset[0]), float(offset[1])
+        except (TypeError, ValueError):
+            return None
+        if not (math.isfinite(off1) and math.isfinite(off2)):
+            return None
+        t1, t2 = target
+        if abs(off1) > MOTOR_OFFSET_LIMIT * t1:
+            return None
+        if abs(off2) > MOTOR_OFFSET_LIMIT * t2:
+            return None
+        out1, out2 = t1 + off1, t2 + off2
+        if not (MIN_F1_HZ <= out1 <= formants.MAX_F1_HZ):
+            return None
+        if not (MIN_F2_HZ <= out2 <= formants.HIGH_HZ):
+            return None
+        return [off1, off2]
+
+    def _bounded_motor_offset(self, unit, offset):
+        """Clamp a newly adapted offset to the same safe range as render."""
+        target = self._template_formants(self.templates[int(unit)])
+        if target is None:
+            return [0.0, 0.0]
+        t1, t2 = target
+        off1, off2 = float(offset[0]), float(offset[1])
+        lo1 = max(-MOTOR_OFFSET_LIMIT * t1, MIN_F1_HZ - t1)
+        hi1 = min(MOTOR_OFFSET_LIMIT * t1, formants.MAX_F1_HZ - t1)
+        lo2 = max(-MOTOR_OFFSET_LIMIT * t2, MIN_F2_HZ - t2)
+        hi2 = min(MOTOR_OFFSET_LIMIT * t2, formants.HIGH_HZ - t2)
+        if lo1 > hi1:
+            lo1 = hi1 = 0.0
+        if lo2 > hi2:
+            lo2 = hi2 = 0.0
+        return [max(lo1, min(hi1, off1)), max(lo2, min(hi2, off2))]
+
+    def repair_drift(self):
+        """Drop pathological motor offsets, restoring their template target.
+
+        Healthy small corrections survive.  An offset that exceeds the safe
+        range is cleared to zero; returns how many offsets were repaired.
+        """
+        repaired = 0
+        for unit in list(self.motor):
+            offset = self.motor.get(unit)
+            if self._valid_motor_offset(unit, offset) is None:
+                self.motor.pop(unit, None)
+                repaired += 1
+            else:
+                self.motor[unit] = self._valid_motor_offset(unit, offset)
+        return repaired
+
     def render(self, unit):
         """
         The two resonances of a learned unit - all a mouth needs to say it.
@@ -1725,16 +1799,17 @@ class Words:
         template = self.templates[unit]
         if len(template) < 10:
             return None
-        f1 = formants.hz_from_fraction(template[8])
-        f2 = formants.hz_from_fraction(template[9])
-        offset = self.motor.get(int(unit), [0.0, 0.0])
-        f1 += float(offset[0])
-        f2 += float(offset[1])
-        if f1 <= 0 or f2 <= 0:
+        target = self._template_formants(template)
+        if target is None:
             return None
-        # Keep a motor correction inside the range a vocal tract can make.
-        f1 = min(max(f1, 100.0), 3000.0)
-        f2 = min(max(f2, 200.0), 5000.0)
+        f1, f2 = target
+        offset = self._valid_motor_offset(unit, self.motor.get(int(unit)))
+        if offset is not None:
+            f1 += offset[0]
+            f2 += offset[1]
+        # Keep the output in the range a vowel vocal tract can make.
+        f1 = min(max(f1, MIN_F1_HZ), formants.MAX_F1_HZ)
+        f2 = min(max(f2, MIN_F2_HZ), formants.HIGH_HZ)
         return {"f1": round(f1), "f2": round(f2)}
 
     def forget_pass(self, now=None, capacity=None, threshold=None):
@@ -1930,6 +2005,7 @@ class Words:
                     (first, second): int(count)
                     for first, second, count in state.get("order", [])})
             self.seen = int(state.get("seen", 0))
+            self.repair_drift()
         except (TypeError, ValueError):
             self.templates, self.pairs = [], collections.Counter()
             self.scenes, self.units = (collections.Counter(),

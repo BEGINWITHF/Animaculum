@@ -1525,3 +1525,48 @@ def test_short_self_voice_tail_is_ignored_but_full_repeat_is_external():
     assert words.acknowledge_hearing("tv", now=now + 1.5, units=[unit]) is True
     assert words.social_confirmed == 1
     assert words.social_mismatches == 0
+
+
+def test_pathological_motor_offsets_are_repaired_on_load():
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    words.observe(vowel(300, 800), RATE, "cup")
+    words.bind_phrase("cup", [0, 1])
+    words.motor[0] = [-2000.0, -3000.0]      # runaway drift
+    words.motor[1] = [10.0, -20.0]           # small healthy correction
+
+    restored = Words()
+    restored.load(words.state())
+
+    assert len(restored.templates) == 2
+    assert restored.phrase_for("cup", minimum=1) == [0, 1]
+    assert 0 not in restored.motor
+    assert restored.motor[1] == [10.0, -20.0]
+    rendered = restored.render(0)
+    assert rendered is not None
+    assert 100.0 <= rendered["f1"] <= 1200.0
+    assert 200.0 <= rendered["f2"] <= 3600.0
+
+
+def test_imitation_adaptation_is_bounded_and_render_stays_audible():
+    from core import formants
+
+    words = Words()
+    words.observe(vowel(500, 1500), RATE, "cup")
+    unit = 0
+    target_f1, target_f2 = words.target_formants(unit)
+    heard_f1, heard_f2 = target_f1 - 500.0, target_f2 - 500.0
+    for _ in range(100):
+        words.expect_imitation(unit, target_f1, target_f2, now=100.0)
+        words.expect_self(heard_f1, heard_f2, now=100.0)
+        vector = list(words.templates[unit])
+        vector[8] = formants.erb_fraction(heard_f1)
+        vector[9] = formants.erb_fraction(heard_f2)
+        words._self_heard(np.array(vector, dtype=np.float64), 101.0)
+    offset = words.motor[unit]
+    assert abs(offset[0]) <= 0.35 * target_f1 + 1e-6
+    assert abs(offset[1]) <= 0.35 * target_f2 + 1e-6
+    rendered = words.render(unit)
+    assert rendered is not None
+    assert 100.0 <= rendered["f1"] <= 1200.0
+    assert 200.0 <= rendered["f2"] <= 3600.0

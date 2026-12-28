@@ -1364,3 +1364,22 @@ def test_a_component_slice_confirms_without_a_heard_scene():
     assert words.phrases[("red", (0,))] == 1
     assert words.phrases[("cup", (1, 2))] == 2
     assert words.social_confirmed == 1
+
+
+def test_a_homophone_scene_confirms_the_matching_component_of_a_pair():
+    words = Words()
+    words.bind_phrase("tv_moon", [7, 7], count=1)
+    words.bind_phrase("other", [3], count=1)
+    words.bind_phrase("phone_moon", [7], count=1)
+    words.scenes["tv_moon"] = 2
+    words.scenes["other"] = 2
+    words.scenes["phone_moon"] = 2
+    words.expect_pair_understanding("tv_moon", "other", [7, 7, 3], 2,
+                                    now=10.0)
+    # Heard scene ranks the homophone phone_moon, but the heard units are a
+    # homophone tie with the tv_moon component, so that component confirms.
+    assert words.acknowledge_hearing("phone_moon", now=11.0,
+                                     units=[7, 1]) is True
+    assert words.phrases[("tv_moon", (7, 7))] == 2
+    assert words.phrases[("other", (3,))] == 1
+    assert words.social_confirmed == 1

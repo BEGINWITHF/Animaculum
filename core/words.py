@@ -1321,17 +1321,25 @@ class Words:
                 if scene is not None and str(scene) in scenes:
                     component = scenes.index(str(scene))
                 else:
-                    # A homophone may make the top scene wrong; a heard
-                    # slice that exactly repeats one component still names it.
+                    # A homophone may make the top scene another visual
+                    # scene sharing the sound; a heard slice consistent with
+                    # one pending component still names that component.
+                    best_index, best_score = None, -1.0
                     for index, end in enumerate(ends):
                         start = 0 if index == 0 else ends[index - 1]
                         part = expected[start:end]
-                        if heard == part or (
-                                len(part) >= int(P.PAIR_REPEAT_MIN_UNITS)
-                                and self._sequence_edit_distance(heard, part)
-                                <= int(P.PAIR_REPEAT_MAX_EDITS)):
-                            component = index
-                            break
+                        exact = heard == part or (
+                            len(part) >= int(P.PAIR_REPEAT_MIN_UNITS)
+                            and self._sequence_edit_distance(heard, part)
+                            <= int(P.PAIR_REPEAT_MAX_EDITS))
+                        if not exact and not (
+                                scene is not None
+                                and self._units_consistent(heard, part)):
+                            continue
+                        score = 1.0 if exact else self._form_score(heard, part)
+                        if score > best_score:
+                            best_index, best_score = index, score
+                    component = best_index
                 if component is not None:
                     start = 0 if component == 0 else ends[component - 1]
                     end = ends[component]

@@ -404,18 +404,47 @@ def synthesize_consonant_noise(ms, low_hz, high_hz, amplitude,
 # pre-emphasis 0.9, order 13, 800 Hz bandwidth limit) and matches the same ear
 # contract, returning [(hz, bandwidth), ...].  It is only for the optional
 # neural body's self-hearing; world hearing stays formants.estimate.
-NEURAL_EAR_RATE = 11025.0
-NEURAL_EAR_WINDOW_MS = 30.0
-NEURAL_EAR_PREEMPHASIS = 0.9
-NEURAL_EAR_BANDWIDTH = 800.0
+NEURAL_EAR_RATE = 8000.0
+NEURAL_EAR_WINDOW_MS = 40.0
+NEURAL_EAR_PREEMPHASIS = 0.94
+NEURAL_EAR_ORDER = 8
+NEURAL_EAR_BANDWIDTH = 600.0
+
+
+def _burg_lpc(samples, order):
+    """Burg LPC coefficients (pure numpy, stable on short neural windows)."""
+    data = np.asarray(samples, dtype=np.float64)
+    if data.size <= int(order):
+        return None
+    forward = data.copy()
+    backward = data.copy()
+    coefficients = np.zeros(int(order) + 1, dtype=np.float64)
+    coefficients[0] = 1.0
+    for step in range(1, int(order) + 1):
+        f = forward[1:]
+        b = backward[:-1]
+        denominator = float(np.dot(f, f) + np.dot(b, b))
+        if denominator <= 1e-30:
+            break
+        reflection = -2.0 * float(np.dot(f, b)) / denominator
+        previous = coefficients.copy()
+        updated = np.zeros(step + 1, dtype=np.float64)
+        updated[0] = 1.0
+        for index in range(1, step):
+            updated[index] = (previous[index]
+                              + reflection * previous[step - index])
+        updated[step] = reflection
+        coefficients = updated
+        forward = f + reflection * b
+        backward = b + reflection * f
+    return coefficients
 
 
 def _neural_window_formants(data):
     """One 30 ms window: F1/F2 roots from the calibrated neural LPC."""
     window = np.append(data[:1], data[1:]
                       - NEURAL_EAR_PREEMPHASIS * data[:-1])
-    order = int(2 + NEURAL_EAR_RATE / 1000.0)
-    coefficients = formants._lpc(window, order)
+    coefficients = _burg_lpc(window, NEURAL_EAR_ORDER)
     if coefficients is None:
         return None
     found = []
@@ -444,7 +473,7 @@ def _neural_window_formants(data):
 def neural_formants(samples, rate=ARTIC_SR, count=2):
     """Calibrated formant measurement for the optional neural voice body.
 
-    A 30 ms sliding LPC window is evaluated over all energy-bearing windows
+    A 40 ms sliding Burg LPC window is evaluated over all energy-bearing windows
     and the median F1/F2 is returned, so onset/tail shape drift in the neural
     renderer does not flip the root choice.  Returns [(hz, bandwidth), ...]
     like ``formants.estimate``; world hearing stays on ``formants.estimate``.

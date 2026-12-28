@@ -136,3 +136,20 @@ def test_neural_formants_handles_missing_or_short_audio_deterministically():
     for hz, bandwidth in first:
         assert 90.0 <= hz <= 3600.0
         assert 0.0 <= bandwidth < 1000.0
+
+
+def test_burg_lpc_finds_a_known_pure_tone_pole():
+    rate = 8000.0
+    t = np.arange(1600) / rate
+    tone = np.sin(2.0 * np.pi * 1000.0 * t)
+    coefficients = N._burg_lpc(tone, 8)
+    assert coefficients is not None
+    frequencies = []
+    for root in np.roots(coefficients):
+        if np.imag(root) <= 0:
+            continue
+        hz = abs(np.angle(root)) * rate / (2.0 * np.pi)
+        bandwidth = -np.log(max(abs(root), 1e-9)) * rate / np.pi
+        if bandwidth < 200.0:
+            frequencies.append(hz)
+    assert any(950.0 <= hz <= 1050.0 for hz in frequencies)

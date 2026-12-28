@@ -12,10 +12,23 @@ Four clauses define the term, and they are the ones everything else answers to.
 | `DATA-7` | **The format of consciousness is produced by the agent itself, at runtime.** — *"we must ensure that the format of all memories (i.e. the format of consciousness) is generated autonomously by the bot as it runs."* |
 
 `DATA-7` is the newest and the sharpest. It strikes externally supplied label
-sets (COCO's 80 classes), speech-recognition vocabularies, and the token
-vocabulary in `core/pure_learning.py`. Its follow-up answer made it stronger
-still: *"everything is consciousness, so memory must not contain natural
-language"* — so no words in memory at all, which also rules out ASR.
+sets (COCO's 80 classes), speech-recognition vocabulary tables, and the token
+list in `core/pure_learning.py`. Its follow-up answer made it stronger still:
+*"everything is consciousness, so memory must not contain natural language"* —
+so no externally supplied natural-language strings or amodal word labels in
+memory, which also rules out text ASR output.
+
+**2026-12-28 clarification (literature review):** the ban is on *external
+amodal* formats (text strings, fixed label/vocabulary tables, pretrained
+semantic detectors), not on the agent growing its own multimodal, embodied
+concepts/word forms. Human semantics is distributed across modality-specific
+spokes and a transmodal hub (Patterson et al. 2007; Lambon Ralph et al. 2017;
+Binder & Desai 2011), categories can emerge from perceptual/motor features
+(Tyler et al. 1995), and human memory is a constructive reconstruction rather
+than a literal recording (Schacter & Addis 2007; Schacter 2012). Also, the
+`DATA-4`/`DATA-5` audit governs the conscious memory record, not architecture
+parameters (`core/parameters.py`, body state, motor/synaptic maps), which are
+not memory fields.
 
 ## 2. The three layers
 
@@ -203,5 +216,5 @@ refuses invented values.
 | `IO-5` | **pictures** — a screenshot is not a memory; what lands in the mind is a representation, not a JPEG |
 | `IO-6` | **raw sensor values** — *"the sensory content itself is not stored… perception is a transmission of consciousness, not a hand-off of data"*. What *is* kept is the bot's ability to perceive those body parameters, the way a person feels an injury |
 | `DATA-5` | any field without a native counterpart in the brain |
-| `DATA-7` | natural language, externally supplied label sets, vocabulary structures |
+| `DATA-7` | external natural-language strings, externally supplied label sets/vocabulary tables, pretrained semantic detectors (internally self-generated multimodal concepts/word forms are allowed per the 2026-12-28 clarification) |
 | `OPEN-19` | `human_like` holds no memories at all — mood and personality only |

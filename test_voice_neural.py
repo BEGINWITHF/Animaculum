@@ -320,3 +320,20 @@ def test_lightweight_flag_and_env_parsing():
         os.environ.pop("HIFIGLOT_LIGHTWEIGHT", None)
         if previous is not None:
             os.environ["HIFIGLOT_LIGHTWEIGHT"] = previous
+
+
+def test_neural_profile_has_words_layout_and_rejects_silence():
+    assert N.neural_profile(np.zeros(1024, dtype=np.float32)) is None
+    assert N.neural_profile(np.zeros(10)) is None
+    rate = 44100
+    t = np.arange(rate // 4) / float(rate)
+    tone = (0.5 * np.sin(2 * np.pi * 180.0 * t)
+            + 0.3 * np.sin(2 * np.pi * 720.0 * t)
+            + 0.2 * np.sin(2 * np.pi * 1440.0 * t)).astype(np.float32)
+    first = N.neural_profile(tone, rate)
+    second = N.neural_profile(tone, rate)
+    assert first is not None and second is not None
+    assert first.shape == (10,)
+    assert np.all(np.isfinite(first))
+    assert abs(float(np.sum(first[:8])) - 1.0) < 1e-6
+    assert np.allclose(first, second)

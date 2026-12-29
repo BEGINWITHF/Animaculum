@@ -503,3 +503,61 @@ def test_two_syllable_own_voice_tail_is_self_and_teacher_repeat_confirms(tmp_pat
     assert not a3.get("self")
     assert words.social_confirmed == 1
     assert words.social_mismatches == 0
+
+
+@needs_numpy
+def test_neural_ear_self_target_is_self_without_polluting_templates(tmp_path):
+    import time
+
+    from core.habitat import _vowel
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+    words = senses.words
+
+    def pcm(f1, f2, ms=300):
+        samples = _vowel(f1, f2, ms)
+        return (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
+
+    def buffer(samples):
+        out = np.zeros(8000, dtype=np.int16)
+        take = min(len(out), len(samples))
+        out[:take] = samples[:take]
+        return out.tobytes()
+
+    ball = pcm(700.0, 1200.0, 300)
+    words.observe(ball, 16000, "cup")
+    assert len(words.templates) == 1
+    unit = 0
+    words.scenes["cup"] += 10
+    words.units[unit] += 10
+    words.pairs[(unit, "cup")] += 10
+    words.bind_phrase("cup", [unit], count=2)
+    part = words.render(unit)
+    template_before = [np.array(t, copy=True) for t in words.templates]
+    words.neural_profile = lambda samples, rate: np.array(
+        words.templates[unit], copy=True)
+    now = time.time()
+    words.expect_self(part["f1"], part["f2"], now=now, window=5.0,
+                      ear="neural")
+    words.expect_understanding("cup", [unit], now=now)
+    own = pcm(part["f1"], part["f2"], 250)
+    answer = ingest("sound", buffer(own), {"sample_rate": 16000})
+    assert answer.get("self") is True
+    assert answer.get("recorded") is False
+    assert pipeline.total_recorded == 0
+    assert words.social_confirmed == 0
+    assert words.social_mismatches == 0
+    assert words.expected_self() is None
+    assert len(words.templates) == len(template_before)
+    for before, after in zip(template_before, words.templates):
+        assert np.array_equal(after, before)
+
+    # The caregiver's default-ear repeat is external and confirms the word.
+    answer2 = ingest("sound", buffer(ball), {"sample_rate": 16000})
+    assert not answer2.get("self")
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0
+    assert words._expected_understanding is None

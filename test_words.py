@@ -1663,3 +1663,49 @@ def test_unknown_scene_corrections_rebind_after_three_consistent_replies():
     words.expect_understanding("cup", [1], now=16.0)
     assert words.acknowledge_hearing("any", now=17.0, units=[1]) is True
     assert words.social_confirmed == 1
+
+
+def test_neural_self_ear_targets_are_isolated_and_keep_templates():
+    words = Words()
+    words.observe(vowel(700, 1200), RATE, "cup")
+    unit = 0
+    template_before = words.templates[unit].copy()
+    vector = list(words.templates[unit])
+    pcm = (np.clip(vowel(700, 1200), -1.0, 1.0) * 32767).astype("<i2")
+    words.expect_self(700.0, 1200.0, now=10.0, window=5.0, ear="default")
+    words.expect_self(700.0, 1200.0, now=10.0, window=5.0, ear="neural")
+    assert words._expected_ears == ["default", "neural"]
+    # Explicit neural mode consumes only the neural target; the default
+    # target stays armed for the default ear.
+    words.neural_profile = lambda samples, rate: vector
+    assert words.consume_self_audio(pcm, RATE, now=11.0, ear="neural") == 1
+    assert words._expected_ears == ["default"]
+    assert np.array_equal(words.templates[unit], template_before)
+    # Default ear does not match the neural tail or the neural target mode.
+    assert words._matches_recent_self(vector, 0.10, 11.1, ear="neural") is True
+    assert words._matches_recent_self(vector, 0.10, 11.1, ear="default") is False
+    assert words.consume_self_audio(pcm, RATE, now=11.2, ear="default") == 1
+    assert words._expected == [] and words._expected_ears == []
+    assert np.array_equal(words.templates[unit], template_before)
+    # Even the direct neural self-heard path must not drift templates.
+    words.expect_self(700.0, 1200.0, now=12.0, window=5.0, ear="neural")
+    assert words._self_heard(vector, 12.1, ear="neural") is True
+    assert np.array_equal(words.templates[unit], template_before)
+
+
+def test_auto_self_audio_routes_neural_targets_and_default_unchanged():
+    words = Words()
+    words.observe(vowel(700, 1200), RATE, "cup")
+    unit = 0
+    vector = list(words.templates[unit])
+    template_before = words.templates[unit].copy()
+    pcm = (np.clip(vowel(700, 1200), -1.0, 1.0) * 32767).astype("<i2")
+    words.expect_self(700.0, 1200.0, now=10.0, window=5.0, ear="neural")
+    words.neural_profile = lambda samples, rate: vector
+    assert words.consume_self_audio_auto(pcm, RATE, now=10.5) == 1
+    assert words._expected == []
+    assert np.array_equal(words.templates[unit], template_before)
+    # Default-only state still takes the original source-filter path.
+    words.expect_self(700.0, 1200.0, now=11.0, window=5.0)
+    assert words.consume_self_audio_auto(pcm, RATE, now=11.5) == 1
+    assert words._expected == []

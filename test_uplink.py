@@ -18,6 +18,7 @@ import os
 import socket
 import struct
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -158,7 +159,8 @@ def host(tmp_path):
     ingest.spy = []
     real = pipeline.record
 
-    def spy(kind, payload, salience=0.5, now=None, attention=1.0):
+    def spy(kind, payload, salience=0.5, now=None, attention=1.0,
+            duration_s=None):
         ingest.spy.append((kind, payload, salience))
         return real(kind, payload, salience=salience, now=now,
                     attention=attention)
@@ -220,7 +222,7 @@ def test_a_frame_is_handed_to_deliver_verbatim(base, deliveries):
     assert deliveries == [
         ("vision", frame,
          {"device": DEVICE, "captured_at": 1759250000.5,
-          "sample_rate": None, "channels": None}),
+          "sample_rate": None, "channels": None, "observation_id": ""}),
     ]
 
 
@@ -345,7 +347,10 @@ def test_rejected_requests_are_counted(base, server):
     post(base + OBSERVATION_PATH, b"x", {"Content-Type": "image/jpeg"})
     post(base + OBSERVATION_PATH, b"x", observation_headers("image/jpeg"))
 
-    assert server.stats == {"received": 1, "rejected": 1}
+    stats = server.stats
+    assert stats["received"] == 1
+    assert stats["rejected"] == 1
+    assert set(stats["devices"]) == {"desk-eye"}
 
 
 # ---------------------------------------------------------------------------
@@ -399,6 +404,168 @@ def test_room_tone_from_a_remote_mic_is_not_memorised(host):
 
 
 @needs_numpy
+def test_the_body_answers_even_when_the_gate_refuses(tmp_path):
+    """
+    OPEN-24/25: the body answers to hearing, not to memory.  A sound the
+    gate throws away is still felt - the gate decides what is remembered,
+    not what is perceived.
+    """
+    from core.body import Body
+    from core.host_ingest import HostIngest
+    from core.memory_pipeline import MemoryPipeline
+    from core.sensory import SensorySystem
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.99})
+    pipeline.body = Body()
+    ingest = HostIngest(SensorySystem(str(tmp_path / "senses")), pipeline)
+    samples = 4410
+    half = samples // 2
+    values = []
+    for index in range(samples):
+        # Two halves with different spectral content: the change between
+        # frames is what makes flux, and flux is what raises arousal.
+        period = 5 if index < half else 1
+        values.append(2000 if (index // period) % 2 else -2000)
+    loud = struct.pack("<%dh" % samples, *values)
+
+    result = ingest("sound", loud, {"device": DEVICE})
+
+    assert result["recorded"] is False          # the gate said no
+    assert pipeline.body.arousal() > 0.2         # the body heard it anyway
+
+
+@needs_numpy
+def test_room_tone_reaches_the_ear_and_is_only_the_gate_s_decision(host):
+    """
+    2026-10-31, the author: "杂音也应该是bot所获取的声音的一部分".  A quiet
+    but non-silent buffer is heard - the old SILENCE_FLOOR used to refuse it
+    before perception - and whether it is remembered is the gate's call.
+    """
+    samples = 4410
+    quiet = struct.pack(
+        "<%dh" % samples,
+        *[int(32767 * 0.004 * ((i % 44) - 22) / 22.0) for i in range(samples)])
+
+    result = host("sound", quiet, {"device": DEVICE})
+
+    assert result["recorded"] is True          # permissive gate in this fixture
+    assert host.spy and host.spy[0][1]["what"], "it must have been heard"
+    assert host.spy[0][2] < 0.05               # and it is quiet, by salience
+
+
+@needs_numpy
+def test_the_sound_answer_says_why_the_gate_refused_it(tmp_path):
+    """
+    2026-11-01: the panel showed only "nothing worth keeping", which reads
+    like a dead microphone.  The answer now carries the gate's own two
+    numbers, nothing about the content.
+    """
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.90})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    ingest = HostIngest(senses, pipeline)
+
+    result = ingest("sound", pcm(0.01),
+                    {"device": DEVICE, "sample_rate": 44100})
+
+    assert result["recorded"] is False
+    assert result["salience"] is not None
+    assert result["gate"] == pytest.approx(0.90)
+    assert result["salience"] < result["gate"]
+
+
+@needs_numpy
+def test_a_different_contingent_word_acts_as_correction(tmp_path):
+    """M5: a different known form answering our name undoes one use."""
+    import time
+
+    from core.body import Body
+    from core.memory_pipeline import MemoryPipeline
+    from core.sensory import SensorySystem
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    body = Body(now=time.time())
+    body.heard = lambda *args, **kwargs: None
+    pipeline.body = body
+    senses = SensorySystem(str(tmp_path / "senses"))
+    words = senses.words
+    words.scenes["0"] = 1
+    words.scenes["1"] = 1
+    words.bind_phrase("0", [0], count=2)
+    words.bind_phrase("1", [1], count=1)
+    words.expect_understanding("0", [0], now=time.time())
+    words.recognize = lambda samples, rate: [(1, 1.0)]
+    words.observe = lambda samples, rate, scene: [1]
+    before = body.valence()
+
+    ingest = HostIngest(senses, pipeline)
+    raw_pcm = pcm(0.5)
+    answer = ingest("sound", raw_pcm, {"device": "mic", "sample_rate": 16000})
+
+    assert answer["recorded"] is True
+    assert words.social_mismatches == 1
+    assert words.phrases[("0", (0,))] == 1
+    from core import parameters as P
+    assert body.valence() == pytest.approx(
+        before - P.SOCIAL_VALENCE_GAIN, abs=0.01)
+
+
+@needs_numpy
+def test_a_repeated_pair_from_the_room_confirms_both_forms(tmp_path):
+    """M5: the caregiver repeating a two-word phrase confirms both forms."""
+    import time
+
+    from core.body import Body
+    from core.memory_pipeline import MemoryPipeline
+    from core.sensory import SensorySystem
+
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    body = Body(now=time.time())
+    body.heard = lambda *args, **kwargs: None
+    pipeline.body = body
+    senses = SensorySystem(str(tmp_path / "senses"))
+    words = senses.words
+    words.bind_phrase("red", [0], count=1)
+    words.bind_phrase("cup", [1, 2], count=1)
+    words.expect_pair_understanding("red", "cup", [0, 1, 2], 1,
+                                    now=time.time())
+    words.recognize = lambda samples, rate: [
+        (0, 1.0), (1, 1.0), (2, 1.0)]
+    words.observe = lambda samples, rate, scene: [0, 1, 2]
+    before = body.valence()
+
+    ingest = HostIngest(senses, pipeline)
+    raw_pcm = pcm(0.5)
+    answer = ingest("sound", raw_pcm, {"device": "mic", "sample_rate": 16000})
+
+    assert answer["recorded"] is True
+    assert words.social_confirmed == 1
+    assert words.phrases[("red", (0,))] == 2
+    assert words.phrases[("cup", (1, 2))] == 2
+    from core import parameters as P
+    assert body.valence() == pytest.approx(
+        before + P.SOCIAL_VALENCE_GAIN, abs=0.01)
+
+
+def test_a_phrase_heard_across_chunks_becomes_a_form(host):
+    """
+    2026-11-02: the panel sends half a second per request, so a two-syllable
+    form arrives as two chunks.  The accumulator must join them before
+    cross-situational learning sees a word.
+    """
+    host._accumulate_phrase("1", [0, 1], now=100.0)
+    host._flush_phrase()
+    assert host.senses.words.phrase_votes[("1", (0, 1))] == 1
+
+    host._accumulate_phrase("1", [0, 1], now=101.0)
+    host._flush_phrase()
+    assert host.senses.words.phrase_for("1", minimum=1) == [0, 1]
+
+
+@needs_numpy
 def test_a_loud_remote_sample_is_memorised(host):
     result = host("sound", pcm(0.5), {"device": DEVICE})
 
@@ -412,10 +579,56 @@ def test_a_loud_remote_sample_is_memorised(host):
     descriptors = host.spy[0][1]["what"]
     assert descriptors, "a loud sample must describe at least one stream"
     for descriptor in descriptors:
-        assert len(descriptor) == 4
+        assert len(descriptor) == 11
         for value in descriptor:
             assert 0.0 <= value <= 1.0
     assert host.spy[0][2] == pytest.approx(1.0)
+
+
+@needs_numpy
+def test_a_late_observation_is_stamped_by_when_it_was_seen(tmp_path):
+    """
+    CAP-1 is half a feature without this.  A phone that was offline all day
+    keeps what it saw and ships it when the host is back, so the backlog
+    must be stamped by when it was seen: arriving at 6pm, a frame captured
+    at 8am belongs to the eight-o-clock event, and OPEN-15's "a day old"
+    has to mean a day since it happened rather than a day since it landed.
+    """
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "mem"),
+                              policy={"min_salience": 0.0})
+    senses = SensorySystem(str(tmp_path / "senses"))
+    stamps = []
+    real = pipeline.record
+
+    def spy(kind, payload, salience=0.5, now=None, attention=1.0,
+            duration_s=None):
+        stamps.append(now)
+        return real(kind, payload, salience=salience, now=now,
+                    attention=attention)
+
+    pipeline.record = spy
+    ingest = HostIngest(senses, pipeline)
+
+    an_hour_ago = time.time() - 3600.0
+    ingest("vision", jpeg(), {"device": "cam", "captured_at": an_hour_ago})
+    assert stamps[0] == pytest.approx(an_hour_ago, abs=2.0)
+
+    # A clock claiming the future is wrong, not prophetic.
+    ingest("vision", jpeg(), {"device": "cam",
+                              "captured_at": time.time() + 999999.0})
+    assert stamps[1] == pytest.approx(time.time(), abs=5.0)
+
+    # A week-old observation comes in at the edge rather than from whenever:
+    # by then it is already past what the working layers call recent.
+    ingest("vision", jpeg(), {"device": "cam",
+                              "captured_at": time.time() - 7 * 86400.0})
+    assert stamps[2] == pytest.approx(time.time() - 86400.0, abs=5.0)
+
+    # And a device that claims nothing is stamped by the pipeline itself:
+    # `record(now=None)` falls back to the wall clock, which is the local
+    # eye's case too.  Nothing here passes a made-up moment for it.
+    ingest("vision", jpeg(), {"device": "cam"})
+    assert stamps[3] is None
 
 
 @needs_cv2
@@ -557,6 +770,37 @@ def test_a_device_reaches_a_live_host_without_any_hardware(tmp_path, server):
                         "--once"]) == 0
 
 
+def test_a_device_ships_both_of_its_channels_to_a_live_host(tmp_path,
+                                                            deliveries,
+                                                            server):
+    """
+    CAP-2, from the sending side.  Every other device test here either
+    turns both senses off or exercises a failure - this is the one that
+    actually sends an observation, once for each channel a device is
+    allowed to use, and checks that what left is what arrived.
+    """
+    import device
+
+    _, port = server.address
+    cfg = dict(uplink_config.DEFAULTS, token=TOKEN, port=port)
+
+    frame = b"\xff\xd8\xff\xe0a-jpeg-a-device-would-read"
+    device.push(cfg, "image/jpeg", frame)
+
+    samples = struct.pack("<1024h", *([9000] * 1024))
+    device.push(cfg, "audio/pcm", samples,
+                extra={"X-Sample-Rate": "16000", "X-Channels": "1"})
+
+    # CAP-2: vision and hearing, and a third channel would be a bug.
+    assert [channel for channel, _, _ in deliveries] == ["vision", "sound"]
+    # CAP-7: the transport carries bytes it never opened, so what arrived is
+    # byte for byte what was sent - the host, not the wire, is what looks.
+    assert deliveries[0][1] == frame
+    assert deliveries[1][1] == samples
+    assert deliveries[1][2]["sample_rate"] == 16000
+    assert deliveries[1][2]["channels"] == 1
+
+
 def test_a_device_refuses_the_placeholder_token(tmp_path):
     import device
 
@@ -610,3 +854,123 @@ def test_a_device_stamps_every_observation_with_when_it_was_taken():
     # The pipeline windows observations on a clock (OPEN-16), so the host
     # must learn when the sample happened, not when it arrived.
     assert float(headers["X-Captured-At"]) > 0
+
+
+# ---------------------------------------------------------------------------
+# 2026-10-31: identity, duplicates, and too much at once
+# ---------------------------------------------------------------------------
+
+def test_a_retried_observation_is_not_counted_twice(server, base, deliveries):
+    """
+    The device keeps an item until it sees a 200.  If the 200 is lost on the
+    way back it sends the same bytes again - the same observation, not a new
+    one (2026-10-31).
+    """
+    body = pcm(0.2)
+    headers = observation_headers("audio/pcm",
+                                  **{"X-Observation-Id": "phone:1:abc"})
+
+    first = post(base + OBSERVATION_PATH, body, headers)
+    second = post(base + OBSERVATION_PATH, body, headers)
+
+    assert first[0] == 200 and second[0] == 200
+    assert len(deliveries) == 1
+    assert json.loads(second[2])["duplicate"] is True
+
+
+def test_a_failed_delivery_lets_the_retry_through(base):
+    """An id claimed by a delivery that then failed must not block the retry."""
+    calls = []
+
+    def deliver(channel, body, meta):
+        calls.append(meta.get("observation_id"))
+        raise UplinkError(422, "not today")
+
+    instance = ObservationServer(deliver, bind="127.0.0.1", port=0,
+                                 token=TOKEN)
+    instance.start()
+    try:
+        url = "http://127.0.0.1:%s%s" % (instance.address[1], OBSERVATION_PATH)
+        headers = observation_headers("audio/pcm",
+                                      **{"X-Observation-Id": "same-id"})
+        assert post(url, pcm(0.2), headers)[0] == 422
+        assert post(url, pcm(0.2), headers)[0] == 422
+    finally:
+        instance.stop()
+
+    assert calls == ["same-id", "same-id"]      # both attempts reached deliver
+
+
+def test_more_observations_than_slots_is_refused_with_503(deliveries):
+    """One phone sends serially; a burst must not grow a thread per request."""
+    def deliver(channel, body, meta):
+        deliveries.append((channel, body, meta))
+
+    instance = ObservationServer(deliver, bind="127.0.0.1", port=0,
+                                 token=TOKEN, max_concurrent=1)
+    instance.start()
+    base = "http://127.0.0.1:%s" % instance.address[1]
+    slot = instance._httpd.uplink_slots
+    assert slot.acquire(blocking=False)
+    try:
+        code, _headers, body = post(
+            base + OBSERVATION_PATH, pcm(0.2),
+            observation_headers("audio/pcm"))
+    finally:
+        slot.release()
+        instance.stop()
+
+    assert code == 503
+    assert json.loads(body)["error"] == "busy"
+
+
+def test_the_host_keeps_one_record_per_device(server, base):
+    """
+    `received` was global, so two devices looked like one and a silent phone
+    could not be told from a quiet room (found 2026-10-31).
+    """
+    for name in ("phone-a", "phone-b"):
+        post(base + OBSERVATION_PATH, pcm(0.2),
+             observation_headers("audio/pcm", **{"X-Device-Id": name}))
+
+    stats = server.stats
+    assert set(stats["devices"]) == {"phone-a", "phone-b"}
+    assert stats["devices"]["phone-a"]["received"] == 1
+    assert stats["devices"]["phone-b"]["received"] == 1
+    assert stats["devices"]["phone-a"]["last_seen"] > 0
+
+
+def test_a_say_command_arms_the_self_hearing_window_when_taken(server, base):
+    """
+    The window must start when the device takes the command (playback), not
+    when the host queued it - the phone polls every couple of seconds
+    (2026-10-31).
+    """
+    seen = []
+    server.on_commands = lambda commands: seen.extend(commands)
+    server.queue_command({"cmd": "say", "call": "name",
+                          "f1": 500.0, "f2": 1500.0, "ms": 250})
+
+    url = base + "/v1/commands"
+    request = urllib.request.Request(
+        url, method="GET", headers={"Authorization": "Bearer %s" % TOKEN})
+    with urllib.request.urlopen(request, timeout=5) as response:
+        body = response.read()
+
+    assert json.loads(body)["commands"]
+    assert seen and seen[0]["cmd"] == "say"
+    assert seen[0]["f1"] == 500.0
+
+
+def test_a_panel_mouth_does_not_swallow_a_device_command(server):
+    """
+    2026-11-01: the panel takes commands from the same queue.  Taking a
+    `config` command it cannot play would lose it for the phone.
+    """
+    server.queue_command({"cmd": "config", "set": {"interval_s": 2.0}})
+    server.queue_command({"cmd": "say", "f1": 500.0, "f2": 1500.0, "ms": 250})
+
+    taken = server.take_commands(kinds={"say", "tone"})
+
+    assert [c["cmd"] for c in taken] == ["say"]
+    assert [c["cmd"] for c in server.take_commands()] == ["config"]

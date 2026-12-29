@@ -64,11 +64,19 @@ def entry_line(entry, load):
     # every time it is asked for (DATA-4 / DATA-5).
     acc = accessibility(max(0.0, time.time() - entry.get("when_last_rehearsed",
                                                         time.time())), load)
+    # Two clocks, because they answer two different questions: when it was
+    # first met, and when it was last rehearsed.  Printing only the second
+    # (until 2026-10-29) made every entry look freshly seen after a sleep
+    # replay, which is how a ten-minute-old memory read as "14m ago" a whole
+    # evening later.
+    first = age_of(entry.get("when_first", entry.get("when_last_rehearsed",
+                                                     time.time())))
+    last = age_of(entry.get("when_last_rehearsed", time.time()))
     return (f"  {entry.get('salience', 0):.2f}  "
             f"acc {acc:.2f}  "
             f"x{entry.get('hits', 1)}  "
             f"{entry.get('kind', '?'):<8} "
-            f"{age_of(entry.get('when_last_rehearsed', time.time()))}  "
+            f"met {first:>6}  last {last:>6}  "
             f"{payload}")
 
 
@@ -192,11 +200,13 @@ def show_seeing():
         return
     ranked = sorted(known.items(),
                     key=lambda kv: kv[1].get("times_seen", 0), reverse=True)
-    print(f"{len(ranked)} distinct objects, strongest first:")
+    # DATA-5 (2026-10-29): no strength column.  It was an engineering
+    # parameter - episodes.py ruled that name out - and how often a category
+    # has been met is the familiarity a person does have.
+    print(f"{len(ranked)} distinct objects, most often met first:")
     for name, data in ranked[:12]:
         first = str(data.get("first_seen", ""))[:19].replace("T", " ")
         print(f"  {name:<24} seen {data.get('times_seen', 0):>4}x  "
-              f"strength {data.get('memory_strength', 0):.2f}  "
               f"since {first}")
 
 
@@ -235,28 +245,6 @@ def show_hearing():
     if stale:
         print("  on disk, no longer fed (IO-6 / OPEN-22): "
               + ", ".join(stale))
-
-
-def show_human():
-    state = load(f"{DATA}/pure/human/human_state.json")
-    head("HUMAN   (state: mood, personality, preferences - holds no memories)")
-    if not state:
-        print("  no state yet")
-        return
-    context = state.get("social_context", {})
-    print(f"mood {state.get('mood', '?')}  "
-          f"mood energy {state.get('mood_energy', 0):.2f}  "
-          f"energy {state.get('energy_level', 0):.2f}  "
-          f"trust {context.get('trust_level', 0)}")
-    print(f"{context.get('conversation_count', 0)} interactions")
-    # OPEN-19: this store used to keep its own `interaction_memories` /
-    # `long_term_memories` alongside the pipeline's three layers.  The author
-    # had it cut (DATA-5, IO-2, OPEN-10, OPEN-15), so a file that still shows
-    # them has simply not been rewritten yet - the next save drops them.
-    leftovers = [k for k in ("interaction_memories", "long_term_memories")
-                 if state.get(k)]
-    if leftovers:
-        print(f"  legacy keys awaiting the next save: {', '.join(leftovers)}")
 
 
 def show_learning():
@@ -299,7 +287,7 @@ def show_ledger():
               f"{report.get('reason', '?'):<9} "
               f"{report.get('state', '?'):<7} "
               f"{(report.get('transition') or '-'):<11} "
-              f"awake {report.get('awake_seconds', 0):>6.1f}s  "
+              f"since-last {report.get('since_last_pass_s', 0):>6.1f}s  "
               f"events {report.get('events_processed', 0):>3}  "
               f"focus {report.get('focus_in', 0):>2}  "
               f"recent {report.get('recent_in', 0):>3}->{report.get('recent_out', 0):<3} "
@@ -350,12 +338,11 @@ def show_files():
 
 def main():
     print("=" * 68)
-    print("A_Nice_Bot - what the mind currently holds")
+    print("Animaculum - what the mind currently holds")
     print("=" * 68)
     show_pipeline()
     show_seeing()
     show_hearing()
-    show_human()
     show_learning()
     show_sensory()
     show_ledger()

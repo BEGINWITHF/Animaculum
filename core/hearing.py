@@ -9,13 +9,18 @@ Biological auditory processing:
 4. Wernicke's Area: Language comprehension
 """
 
-import random
 import json
 import os
 import math
+import sys
 from datetime import datetime
 
 from core import categories
+from core import formants as formant_tools
+from core import parameters as P
+from core import parameters as P
+from core import statefile
+from core import tonality
 
 # Attention's numbers, imported from vision rather than copied.  The hold
 # and release rates were sourced from studies of attention itself, not of
@@ -45,16 +50,31 @@ from core.seeing import (
 # D2 order of work: segregate first, describe afterwards.  Sussman 2017 L37
 # - "Stream segregation occurs first, and then sound events are detected and
 # identified on the already sorted streams."  So a stream is hearing's
-# region, and the four numbers below are its descriptor.
+# region, and the numbers below are its descriptor.
 #
-# D3 the cue that binds bands into one stream is temporal coherence:
-# Calcus 2024 L12 - "binding together coherent acoustic (spectral, spatial,
-# and/or temporal) features into streams".
+# D3 the cue that binds bands into one stream is spectral distance *and*
+# temporal coherence.  Calcus 2024 L12 - "binding together coherent acoustic
+# (spectral, spatial, and/or temporal) features into streams"; Shamma et al.
+# 2011 and Teki et al. 2013 define the temporal half as the joint modulation
+# of concurrent components, and Polver et al. 2026 shows newborns segregate
+# on it.  Both are implemented now; spatial cues are not, because this ear
+# has one channel.
 #
 # D7 four descriptors, not nineteen, and the reason is Burns 2019 L37's own
 # redundancy rule - 19 objective measures cut to 7 by dropping one of any
 # pair correlating at |r| >= 0.45.  What each of the four is, and the paper
 # that puts it there, sits on `_describe_stream`.
+#
+# D7 revised 2026-10-30 (author's call): four became six, by adding F1 and
+# F2.  Burns 2019 is a study of the timbre of *non-linguistic* sounds, and a
+# centroid is a weighted average - it collapses F1 and F2 into one number,
+# so two vowels with different formants can share a descriptor.  That is
+# what merged two of four taught words into one unit.  Peterson & Barney
+# 1952 (JASA 24:175-184) showed F1 and F2 alone place a vowel; the reason
+# for the revision is that this hearing has to place vowels.  The formants
+# are measured once per stream, on that stream filtered back out of the act
+# (`core/formants.py`, LPC), because a formant belongs to one sound - shared
+# formants made two simultaneous tones look alike.
 #
 # D8 no name for any of it.  A stream gets an index from the shared
 # induction rule (core/categories.py) and nothing else; DATA-7 and IO-7
@@ -87,21 +107,53 @@ STREAM_MIN_SHARE = 0.05
 #
 # # ASSUMPTION: 0.91.  Barsalou offers "similar enough" and no number, so
 # this stays an assumption; what is not assumed is *where the edges are*.
-# Measured on 2026-10-28 against the four cases that matter, using pure
-# tones built by the test file:
+# Re-measured 2026-10-30 after D7 grew to six numbers, pure tones again:
 #
-#   must separate  440 Hz from 3000 Hz, alone and inside a mixture -> 0.9022
-#   must not split the same pitch at two loudnesses (20000 vs 6000) -> 0.9263
+#   must separate  440 Hz from 3000 Hz, alone and inside a mixture -> 0.7488
+#   must not split the same pitch at two loudnesses (20000 vs 6000) -> 0.9509
 #
-# which leaves the window (0.9022, 0.9263], and 0.91 sits in it.  0.90 sat
-# one thousandth below the upper edge and collapsed a mixture's two tones
-# into a single category, which is how the window was found.
-#
-# The window does not stretch to every pair: 3000 Hz against 8000 Hz inside
-# a three-tone mixture reads 0.9565, so those two stay in one category.  The
-# reason is the mean over four components diluting pitch - say so rather
-# than paper over it.
+# which leaves the window (0.7488, 0.9509], and 0.91 sits in it - wider than
+# the four-number window (0.9022, 0.9263] was, because F1 and F2 are per
+# stream now and a stream knows its own pitch.  The old descriptor's
+# documented blind spot is gone with them: 3000 Hz against 8000 Hz used to
+# read 0.9565 and merge, and now reads 0.6578 and separates.
 HEARING_TAU = 0.91
+
+# OPEN-24 (2026-10-30): the pitch range searched for periodicity.  60-500 Hz
+# is the human voice, male to child; a sound outside it can still be a sound,
+# it is just not a voice.
+PITCH_LOW_HZ = 60.0
+PITCH_HIGH_HZ = 500.0
+# # ASSUMPTION: 0.5.  A periodicity peak half as tall as the zero-lag one is
+#               the usual voicing cut in pitch trackers; no paper in the
+#               library measures it for this ear.
+VOICED_MIN = 0.5
+# # ASSUMPTION: an onset counts as a 1.25x rise, and 10 onsets/s is the top
+#               of the scale (Gu 2026 gives the direction, not the units).
+ONSET_RISE = 1.25
+ONSET_RATE_TOP = 10.0
+
+# OPEN-22 D3, completed 2026-10-31.  Temporal coherence: bands whose
+# envelopes rise and fall together belong to one stream even when they are
+# not neighbours (Shamma et al. 2011; Teki et al. 2013 - "the dynamic
+# co-modulation of sounds"; Polver et al. 2026 shows newborns segregate on
+# exactly this cue).  A band that barely modulates carries no coherence to
+# share, and is left to the frequency-distance rule instead.
+# # ASSUMPTION: the two cuts.  No paper gives a correlation coefficient for
+#               a 24-band robot ear; 0.6 is "most of the slow shape agrees",
+#               and 5% modulation is the floor below which an envelope is
+#               flat enough that its correlation is noise.
+COHERENCE_MIN = 0.6
+MIN_MODULATION = 0.05
+
+# D7 revised 2026-10-30, then OPEN-24 the same day: centroid, flatness,
+# level, attack, F1, F2, flux, onset rate, harmonicity, F0, voiced.  The
+# five after F2 are for affect (the body), not for identity - the ledger's
+# simulation is only the first IDENTITY_LENGTH numbers.  A stored simulation
+# of another length was written by an older rule and can no longer be
+# matched; `_load_state` drops it and says how many.
+DESCRIPTOR_LENGTH = 6
+IDENTITY_LENGTH = 6
 
 class HearingSystem:
     """
@@ -123,26 +175,18 @@ class HearingSystem:
         # Hearing state
         self.hearing_sensitivity = 0.3  # 0=deaf, 1=perfect hearing
         self.volume_threshold = 0.2  # Minimum volume to notice
-        self.attention_level = 0.5  # 0=distracted, 1=focused
-        
-        # What has been heard
-        self.sounds_heard = []  # Raw sounds
-        self.words_recognized = []  # Processed words
-        self.patterns_detected = []  # Sound patterns
-        
-        # Learning
-        self.known_sounds = {}  # sound -> meaning
-        self.sound_frequencies = {}  # How often each sound occurs
-        
-        # Current state
-        self.currently_hearing = False
-        self.last_sound = None
-        self.hearing_history = []
-        
-        # Biological auditory processing
-        self.cochlea_filters = self._init_cochlea()  # Frequency decomposition
-        self.frequency_map = {}  # tonotopic map
-        self.auditory_memory = {}  # sound patterns in memory
+
+        # The basilar-membrane model is all that is left of the old
+        # biological stack: `_band_powers` decomposes through it and
+        # `_describe_stream` measures against it.
+        #
+        # IO-6 / DATA-7 (settled 2026-10-29): everything keyed by a word and
+        # everything that kept a raw cochlear pattern is gone.  A person can
+        # hear that a sound is new without keeping the signal, and memory
+        # holds no natural language at all (DATA-7 reading A).  What remains
+        # below is the perceptual state - the category ledger and the `what`
+        # of one act of hearing - and nothing else.
+        self.cochlea_filters = self._init_cochlea()
 
         # OPEN-22: the category ledger, running the very rule vision runs
         # (core/categories.py).  A key is a content-free index - OPEN-21 C -
@@ -151,6 +195,10 @@ class HearingSystem:
         self._next_category = 0
         self.last_induction = []
         self.what = []
+        # The undo record of the act of hearing currently being inducted;
+        # see `undo_last`.  Same rule as vision: a sound the gate throws
+        # away must not leave a category behind (PIPE-4, IO-6).
+        self._last_journal = None
 
         # OPEN-22 D4: attention in hearing, the same three rules vision
         # runs.  Focus belongs to this act of hearing and to no record: it is
@@ -159,46 +207,72 @@ class HearingSystem:
         self.focus_level = 0.0        # 0 spread over everything, 1 held
         self._attention_band = None   # the band attention was last on
         self._attention_at = None
-        
+        self._switch_until = 0.0      # attention-switch cooldown (OPEN-30)
+
+        # OPEN-24: the key.  Chroma is integrated over the same four seconds
+        # the valence axis uses (measured on film dialogue), because a key is
+        # a property of a passage and not of a one-second act.  Kept only in
+        # memory: a key is not part of an episode (DATA-5).
+        self._chroma = [0.0] * 12
+        self._chroma_ts = None
+        self.mode_value = 0.5         # 1 major, 0 minor, 0.5 unknown
+        self.mode_confidence = 0.0
+        self.tonic = None
+
         self._load_state()
     
     def _load_state(self):
-        """Load hearing state"""
+        """Load hearing state; a corrupt file is quarantined, not ignored."""
         state_file = os.path.join(self.data_dir, "hearing_state.json")
-        if os.path.exists(state_file):
-            try:
-                with open(state_file, "r", encoding="utf-8") as f:
-                    state = json.load(f)
-                    self.hearing_sensitivity = state.get("hearing_sensitivity", 0.3)
-                    self.known_sounds = state.get("known_sounds", {})
-                    self.words_recognized = state.get("words_recognized", [])
-                    # 睡眠整理的就是这两样，不落盘的话睡眠等于白做
-                    self.auditory_memory = state.get("auditory_memory", self.auditory_memory)
-                    self.sound_frequencies = state.get("sound_frequencies", self.sound_frequencies)
-                    # OPEN-22: without these, every restart would re-open
-                    # every category and the ledger would grow forever.
-                    self.auditory_ledger = state.get("auditory_ledger", self.auditory_ledger)
-                    self._next_category = int(state.get("next_category", 0))
-            except:
-                pass
+        state = statefile.load(state_file)
+        if not isinstance(state, dict):
+            return
+        try:
+            # IO-6 / DATA-7 (2026-10-29): the word-keyed ledgers
+            # that used to be read back here - known_sounds,
+            # words_recognized, auditory_memory, sound_frequencies -
+            # are neither read nor written now.  A file written
+            # before that date still carries them; the next save
+            # drops them.
+            self.hearing_sensitivity = state.get("hearing_sensitivity", 0.3)
+            # OPEN-22: without these, every restart would re-open
+            # every category and the ledger would grow forever.
+            self.auditory_ledger = state.get("auditory_ledger", self.auditory_ledger)
+            self._next_category = int(state.get("next_category", 0))
+            # D7 revision (2026-10-30): the ledger used to be built
+            # from four numbers and is now built from six.  An old
+            # simulation can never be matched again - `induct`
+            # skips a length mismatch - so keeping it would leave
+            # categories the ear can no longer meet.  Dropped here,
+            # out loud, the same way format-1 pattern rows were.
+            stale = [k for k, entry in self.auditory_ledger.items()
+                     if len(entry.get("simulation") or [])
+                     != DESCRIPTOR_LENGTH]
+            for key in stale:
+                del self.auditory_ledger[key]
+            if stale:
+                print("[hearing] dropping %d categor%s whose "
+                      "simulation is not the %d-number identity "
+                      "vector" % (len(stale),
+                                  "y" if len(stale) == 1 else "ies",
+                                  DESCRIPTOR_LENGTH))
+        except Exception as exc:            # half-migrated state is not fatal
+            sys.stderr.write("[hearing] state ignored: %r\n" % (exc,))
     
     def _save_state(self):
-        """Save hearing state"""
+        """Save hearing state, atomically."""
         state_file = os.path.join(self.data_dir, "hearing_state.json")
         state = {
             "hearing_sensitivity": self.hearing_sensitivity,
-            "known_sounds": self.known_sounds,
-            "words_recognized": self.words_recognized[-500:],
-            "auditory_memory": self.auditory_memory,
-            "sound_frequencies": self.sound_frequencies,
+            # IO-6 / DATA-7: only the perceptual state is written.  The
+            # perceptual state here is the category ledger - simulations with
+            # content-free keys (OPEN-21 C) - and not one signal value and
+            # not one word.
             "auditory_ledger": self.auditory_ledger,
             "next_category": self._next_category,
             "last_updated": datetime.now().isoformat()
         }
-        tmp = state_file + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(state, f, indent=2, ensure_ascii=False)
-        os.replace(tmp, state_file)
+        statefile.save(state_file, state, indent=2)
     
     def _init_cochlea(self):
         """
@@ -226,377 +300,61 @@ class HearingSystem:
             })
         
         return filters
+
+    def _band_masks(self, freqs, nyquist):
+        """
+        One boolean mask per cochlear band, partitioning `freqs`.
+
+        Edges sit at the geometric midpoint between neighbouring centres,
+        which is where two log-spaced bands meet.  Used to lift one stream
+        back out of the mixture for its own formant measurement; the masks
+        together cover 0..Nyquist, so no energy is invented and none lost.
+        """
+        centres = [item["center"] for item in self.cochlea_filters]
+        edges = [0.0]
+        for low, high in zip(centres[:-1], centres[1:]):
+            edges.append(math.sqrt(low * high))
+        edges.append(float(nyquist))
+        return [(freqs >= low) & (freqs < high)
+                for low, high in zip(edges[:-1], edges[1:])]
     
-    def _cochlea_process(self, sound):
-        """
-        Process sound through cochlea-like frequency decomposition
-        Like the basilar membrane vibrating at different locations
-        """
-        # Convert sound to frequency representation
-        # Simple FFT-like analysis using DFT
-        if isinstance(sound, str):
-            # Convert text to frequency pattern
-            freq_pattern = self._text_to_frequency(sound)
-        else:
-            freq_pattern = sound
-        
-        # Apply cochlear filters
-        activations = []
-        for i, filt in enumerate(self.cochlea_filters):
-            # Simple resonance - each filter responds to nearby frequencies
-            activation = 0.0
-            for freq, magnitude in freq_pattern.items():
-                distance = abs(freq - filt["center"])
-                if distance < filt["bandwidth"]:
-                    activation += magnitude * (1 - distance / filt["bandwidth"])
-            
-            activations.append(activation)
-            self.cochlea_filters[i]["activation"] = activation
-        
-        return activations
-    
-    def _text_to_frequency(self, text):
-        """
-        Convert text to frequency pattern
-        Each character maps to a frequency range
-        """
-        freq_map = {}
-        for i, char in enumerate(text):
-            # Map character to frequency based on position and ASCII value
-            base_freq = 100 + (ord(char) % 26) * 100
-            # Add harmonics
-            for harmonic in range(1, 4):
-                freq = base_freq * harmonic
-                if freq not in freq_map:
-                    freq_map[freq] = 0
-                freq_map[freq] += 1.0 / harmonic
-        
-        return freq_map
-    
-    def _brainstem_process(self, cochlea_output):
-        """
-        Brainstem processing: Basic sound analysis
-        Like inferior colliculus processing
-        """
-        processed = {
-            "onset": sum(cochlea_output) > 0.1,  # Sound started
-            "loudness": sum(cochlea_output) / len(cochlea_output),
-            "pitch_centroid": 0,
-            "frequency_spread": 0
-        }
-        
-        # Calculate pitch centroid (average frequency)
-        total_activation = sum(cochlea_output)
-        if total_activation > 0:
-            for i, activation in enumerate(cochlea_output):
-                processed["pitch_centroid"] += activation * self.cochlea_filters[i]["center"]
-            processed["pitch_centroid"] /= total_activation
-        
-        # Calculate frequency spread
-        if total_activation > 0:
-            mean_freq = processed["pitch_centroid"]
-            for i, activation in enumerate(cochlea_output):
-                processed["frequency_spread"] += activation * (self.cochlea_filters[i]["center"] - mean_freq) ** 2
-            processed["frequency_spread"] = math.sqrt(processed["frequency_spread"] / total_activation)
-        
-        return processed
-    
-    def _auditory_cortex_process(self, brainstem_output, cochlea_output):
-        """
-        Auditory cortex processing: Pattern recognition
-        Like superior temporal gyrus
-        """
-        patterns = []
-        
-        # Detect temporal patterns (rhythm)
-        recent_sounds = self.sounds_heard[-10:] if self.sounds_heard else []
-        if len(recent_sounds) > 2:
-            intervals = []
-            for i in range(1, len(recent_sounds)):
-                t1 = datetime.fromisoformat(recent_sounds[i-1]["timestamp"])
-                t2 = datetime.fromisoformat(recent_sounds[i]["timestamp"])
-                intervals.append((t2 - t1).total_seconds())
-            
-            if intervals:
-                avg_interval = sum(intervals) / len(intervals)
-                if avg_interval < 1.0:  # Fast speech
-                    patterns.append("speech")
-                elif avg_interval > 2.0:  # Slow, deliberate
-                    patterns.append("careful_speech")
-        
-        # Detect frequency patterns
-        active_filters = [i for i, a in enumerate(cochlea_output) if a > 0.1]
-        if len(active_filters) > 3:
-            patterns.append("complex_sound")
-        elif len(active_filters) == 1:
-            patterns.append("pure_tone")
-        
-        return patterns
-    
-    def _wernicke_process(self, sound, auditory_memory):
-        """
-        Wernicke's area: Language comprehension
-        Try to match sound to known words
-        """
-        # Clean the sound
-        clean_sound = sound.strip().lower()
-        
-        # Check if we've heard this before
-        if clean_sound in auditory_memory:
-            memory = auditory_memory[clean_sound]
-            return {
-                "word": clean_sound,
-                "confidence": memory.get("strength", 0.5),
-                "meaning": memory.get("meaning"),
-                "times_heard": memory.get("times_heard", 0)
-            }
-        
-        # Try to match to similar sounds (phonological similarity)
-        best_match = None
-        best_similarity = 0
-        
-        for known_word, memory in auditory_memory.items():
-            similarity = self._calculate_phonological_similarity(clean_sound, known_word)
-            if similarity > best_similarity and similarity > 0.6:
-                best_similarity = similarity
-                best_match = known_word
-        
-        if best_match:
-            return {
-                "word": best_match,
-                "confidence": best_similarity * 0.8,
-                "meaning": auditory_memory[best_match].get("meaning"),
-                "similar_to": best_match
-            }
-        
-        return None
-    
-    def _calculate_phonological_similarity(self, word1, word2):
-        """
-        Calculate phonological similarity between two words
-        Based on shared phonemes and sound patterns
-        """
-        if not word1 or not word2:
-            return 0.0
-        
-        # Simple character-based similarity
-        common = 0
-        for i, c in enumerate(word1):
-            if i < len(word2) and c == word2[i]:
-                common += 1
-        
-        max_len = max(len(word1), len(word2))
-        return common / max_len if max_len > 0 else 0.0
-    
-    def hear_sound(self, sound, volume=1.0, source="unknown"):
-        """
-        Process a sound like a human ear with biological processing.
-        The AI hears raw sounds, not structured text.
-        
-        Biological pipeline:
-        1. Cochlea: Frequency decomposition
-        2. Brainstem: Basic processing
-        3. Auditory Cortex: Pattern recognition
-        4. Wernicke's Area: Language comprehension
-        """
-        # Check if sound is loud enough to notice
-        if volume < self.volume_threshold:
-            return None
-        
-        # Adjust by hearing sensitivity
-        effective_volume = volume * self.hearing_sensitivity
-        
-        # 1. Cochlea processing (frequency decomposition)
-        cochlea_output = self._cochlea_process(sound)
-        
-        # 2. Brainstem processing (basic analysis)
-        brainstem_output = self._brainstem_process(cochlea_output)
-        
-        # 3. Auditory cortex processing (pattern recognition)
-        cortex_patterns = self._auditory_cortex_process(brainstem_output, cochlea_output)
-        
-        # 4. Wernicke's area (language comprehension)
-        wernicke_result = self._wernicke_process(sound, self.auditory_memory)
-        
-        # Record the sound
-        sound_record = {
-            "sound": sound,
-            "volume": volume,
-            "effective_volume": effective_volume,
-            "source": source,
-            "timestamp": datetime.now().isoformat(),
-            "attention_level": self.attention_level,
-            "cochlea": cochlea_output,
-            "brainstem": brainstem_output,
-            "cortex_patterns": cortex_patterns,
-            "wernicke": wernicke_result
-        }
-        
-        self.sounds_heard.append(sound_record)
-        self.last_sound = sound
-        
-        # Try to recognize the sound
-        recognized = self._recognize_sound(sound, effective_volume)
-        
-        if recognized:
-            self.words_recognized.append(recognized)
-            
-            # Learn the sound - store in auditory memory
-            clean_sound = sound.strip().lower()
-            if clean_sound not in self.auditory_memory:
-                self.auditory_memory[clean_sound] = {
-                    "first_heard": datetime.now().isoformat(),
-                    "times_heard": 1,
-                    "meaning": None,
-                    "cochlea_pattern": cochlea_output,
-                    "strength": 0.5
-                }
-            else:
-                self.auditory_memory[clean_sound]["times_heard"] += 1
-                # Strengthen memory with each hearing (Hebbian learning)
-                self.auditory_memory[clean_sound]["strength"] = min(1.0,
-                    self.auditory_memory[clean_sound]["strength"] + 0.05)
-            
-            # Also store in known_sounds for compatibility
-            if sound not in self.known_sounds:
-                self.known_sounds[sound] = {
-                    "first_heard": datetime.now().isoformat(),
-                    "times_heard": 1,
-                    "meaning": None
-                }
-            else:
-                self.known_sounds[sound]["times_heard"] += 1
-        
-        # Improve hearing with use
-        self.hearing_sensitivity = min(1.0, self.hearing_sensitivity + 0.001)
-        self._save_state()
-        
-        return sound_record
-    
-    def _recognize_sound(self, sound, volume):
-        """
-        Try to recognize a sound.
-        Like a baby learning to distinguish words from noise.
-        """
-        # Clean the sound
-        sound = sound.strip().lower()
-        
-        # Check if it's a word (simple heuristic)
-        if len(sound) > 0 and sound.isalpha():
-            return {
-                "word": sound,
-                "confidence": min(1.0, volume),
-                "timestamp": datetime.now().isoformat()
-            }
-        
-        # Check if it's a partial word or babble
-        if len(sound) > 0:
-            return {
-                "word": sound,
-                "confidence": volume * 0.5,  # Lower confidence for non-words
-                "timestamp": datetime.now().isoformat()
-            }
-        
-        return None
-    
-    def hear_sentence(self, sentence, speaker="unknown"):
-        """
-        Process a sentence as a stream of sounds.
-        Like hearing someone speak - it's a flow of sounds, not a structured input.
-        """
-        # Split into individual sounds/words
-        sounds = sentence.split()
-        
-        results = []
-        for i, sound in enumerate(sounds):
-            # Each word has slightly different volume (natural speech variation)
-            volume = random.uniform(0.7, 1.0)
-            
-            result = self.hear_sound(sound, volume, speaker)
-            if result:
-                results.append(result)
-        
-        return results
-    
-    def get_attention_level(self):
-        """Get current attention level"""
-        return self.attention_level
-    
-    def set_attention(self, level):
-        """Set attention level (0=distracted, 1=focused)"""
-        self.attention_level = max(0.0, min(1.0, level))
-        self._save_state()
-    
+    def tonality(self):
+        """(mode_value, confidence, tonic): 1 major, 0 minor, 0.5 unknown."""
+        return self.mode_value, self.mode_confidence, self.tonic
+
     def get_stats(self):
         """Get hearing statistics"""
         return {
             "hearing_sensitivity": self.hearing_sensitivity,
-            "total_sounds_heard": len(self.sounds_heard),
-            "words_recognized": len(self.words_recognized),
-            "unique_sounds": len(self.known_sounds),
-            "attention_level": self.attention_level,
-            "auditory_memory_size": len(self.auditory_memory)
+            # IO-6 / DATA-7: hearing counts categories it has met, not words
+            # it has recognised - nothing here could name a sound even if it
+            # wanted to.
+            "sound_categories": len(self.auditory_ledger),
+            "streams_this_act": len(self.what),
+            "focus_level": self.focus_level,
+            # OPEN-24: the key, as a number and a name.  The name is a note
+            # letter, not a word of ours - it is the label the twelve pitch
+            # classes already carry in music notation, and it never reaches
+            # memory (this is a stat, not a record).
+            "mode": ("major" if self.mode_value >= 0.5
+                     else "minor") if self.mode_confidence > 0.0 else None,
+            "mode_confidence": round(self.mode_confidence, 3),
+            "key": tonality.name(self.tonic),
         }
     
-    def consolidate_auditory_memory(self):
-        """
-        Auditory Memory Consolidation
-        Like sleep-dependent memory consolidation
-        Reviews and strengthens important sound memories
-        """
-        consolidated = 0
-        
-        for sound, data in self.auditory_memory.items():
-            times_heard = data.get("times_heard", 0)
-            
-            # Calculate memory importance
-            importance = times_heard / 10.0  # More heard = more important
-            
-            # Strengthen based on importance
-            if importance > 0.3:
-                data["strength"] = min(1.0, data.get("strength", 0.5) + 0.01 * importance)
-                consolidated += 1
-            
-            # Decay weak memories
-            if data.get("strength", 0.5) < 0.1 and times_heard < 3:
-                data["strength"] *= 0.9
-        
-        self._save_state()
-        return consolidated
-
-    def forget_pass(self, max_auditory=400, max_words=500, max_sounds=1000,
-                    forget_threshold=0.05):
+    def forget_pass(self, max_auditory=1000):
         """
         Sleep-time pruning, called by MemoryPipeline.sleep().
 
-        This is where forgetting really happens: weak entries are deleted and
-        every list is held to a budget. consolidate_auditory_memory() only
-        adjusts strength - strength alone never removes anything.
+        IO-6 / DATA-7 (2026-10-29) took most of this method away with the
+        ledgers it used to prune: there are no words left to delete and no
+        raw buffer left to cap, because hearing stopped keeping either.  A
+        person keeps no word list, and keeps no cochlear pattern of a sound
+        either - the signal is spent in the hearing of it.
+
+        What is left to prune is the one thing hearing does keep.
         """
-        dropped = {"auditory_memory": 0, "known_sounds": 0,
-                   "sounds_heard": 0, "words_recognized": 0,
-                   "auditory_ledger": 0}
-
-        # Auditory patterns: delete the weak ones, then cap what is left
-        before = len(self.auditory_memory)
-        weak = [
-            s for s, d in self.auditory_memory.items()
-            if d.get("strength", 0.5) < forget_threshold
-            and d.get("times_heard", 0) < 3
-        ]
-        for s in weak:
-            del self.auditory_memory[s]
-        dropped["auditory_memory"] += before - len(self.auditory_memory)
-
-        if len(self.auditory_memory) > max_auditory:
-            ranked = sorted(
-                self.auditory_memory.items(),
-                key=lambda kv: (kv[1].get("strength", 0.5), kv[1].get("times_heard", 0)),
-                reverse=True,
-            )
-            keep = dict(ranked[:max_auditory])
-            dropped["auditory_memory"] += len(self.auditory_memory) - len(keep)
-            self.auditory_memory = keep
+        dropped = {"auditory_ledger": 0}
 
         # OPEN-22: the category ledger gains a row for every sound shape it
         # has never met, and no other hook prunes it, so without this it
@@ -614,53 +372,10 @@ class HearingSystem:
             dropped["auditory_ledger"] = before - len(keep)
             self.auditory_ledger = keep
 
-        # Known sounds: never heard again -> gone
-        before = len(self.known_sounds)
-        self.known_sounds = {
-            s: d for s, d in self.known_sounds.items()
-            if d.get("times_heard", d.get("count", 1)) >= 2
-            or d.get("strength", 0.5) >= forget_threshold
-        }
-        dropped["known_sounds"] = before - len(self.known_sounds)
-
-        # Raw buffers are capped: hearing is not a recording device
-        if len(self.sounds_heard) > max_sounds:
-            dropped["sounds_heard"] = len(self.sounds_heard) - max_sounds
-            self.sounds_heard = self.sounds_heard[-max_sounds:]
-        if len(self.words_recognized) > max_words:
-            dropped["words_recognized"] = len(self.words_recognized) - max_words
-            self.words_recognized = self.words_recognized[-max_words:]
-        if len(self.patterns_detected) > max_sounds:
-            self.patterns_detected = self.patterns_detected[-max_sounds:]
-
         if any(dropped.values()):
             self._save_state()
         return dropped
 
-    def recognize_sound_pattern(self, cochlea_pattern):
-        """
-        Recognize a sound pattern from cochlea activation
-        Like auditory cortex pattern matching
-        """
-        best_match = None
-        best_similarity = 0
-        
-        for sound, data in self.auditory_memory.items():
-            stored_pattern = data.get("cochlea_pattern")
-            if stored_pattern and len(stored_pattern) == len(cochlea_pattern):
-                # Calculate pattern similarity
-                similarity = 0
-                for i in range(len(cochlea_pattern)):
-                    similarity += 1.0 - abs(cochlea_pattern[i] - stored_pattern[i])
-                similarity /= len(cochlea_pattern)
-                
-                if similarity > best_similarity:
-                    best_similarity = similarity
-                    best_match = sound
-        
-        return best_match, best_similarity
-
-    # ------------------------------------------------------------------
     # OPEN-22: one act of hearing, from PCM to a `what`
     # ------------------------------------------------------------------
 
@@ -680,6 +395,13 @@ class HearingSystem:
         previous, last = self._attention_band, self._attention_at
         holding = (previous is not None and last is not None
                    and band is not None and band == previous)
+        # A new stream costs a fraction of the hold; the cooldown stops a
+        # flickering band from charging every act (OPEN-30).
+        switched = previous is not None and band is not None and not holding
+        stamp = now.timestamp()
+        if switched and stamp >= self._switch_until:
+            self.focus_level *= (1.0 - P.ATTENTION_SWITCH_COST)
+            self._switch_until = stamp + P.ATTENTION_SWITCH_RECOVERY_S
         dt = 0.0 if last is None else max(0.0, (now - last).total_seconds())
         tau = FOCUS_HOLD_TAU_S if holding else FOCUS_RELEASE_TAU_S
         alpha = 1.0 - math.exp(-dt / max(tau, 1e-9))
@@ -695,27 +417,30 @@ class HearingSystem:
 
         D2 fixes the order (Sussman 2017 L37 - segregate first, describe
         after), so a stream is hearing's region and `_describe_stream`
-        gives it the four numbers.  The shape it returns matches what
+        gives it the eleven numbers.  The shape it returns matches what
         seeing hands to memory, which is the point: the one gate downstream
         must not have to know which sense arrived.
 
-        D8 again - `what` is a flat list of four floats per stream, in the
+        D8 again - `what` is a flat list of eleven floats per stream, in the
         order each stream carries the mixture.  Order is priority, the same
         rule vision orders `what` by (OPEN-21 A).
         """
         import numpy as np
 
         if samples is None or len(samples) < FRAME_SAMPLES:
+            self._last_journal = None
             return None
 
         bands = self._band_powers(samples, sample_rate)
         if bands is None:
+            self._last_journal = None
             return None
 
         total = float(bands.sum())
         if total <= 0.0:
             self.what = []
             self.last_induction = []
+            self._last_journal = None
             self._update_attention(None, datetime.now())
             return {"what": [], "streams": 0, "loudness": 0.0}
 
@@ -741,9 +466,26 @@ class HearingSystem:
             1.0 - FOCUS_THRESHOLD_RELAXATION * self.focus_level)
 
         described = []
+        # Formants belong to a sound, and D1/D2 say a stream *is* the sound.
+        # Measuring them once over the mixture would hand every stream the
+        # same F1/F2 - two simultaneous sounds would then look alike in the
+        # two dimensions that were added to tell vowels apart, which is how
+        # 440 Hz and 3000 Hz came back as one category.  So each stream is
+        # filtered back out of the act (the same 24-band partition the
+        # cochlea just made, so the masks add up to the original) and
+        # measured on its own.
+        spectrum = np.fft.rfft(np.asarray(samples, dtype=np.float64))
+        freqs = np.fft.rfftfreq(len(samples), 1.0 / float(sample_rate))
+        band_masks = self._band_masks(freqs, float(sample_rate) / 2.0)
         for stream in self._segregate(bands, bar):
             carried = float(bands[:, list(stream)].sum())
-            descriptor = self._describe_stream(bands, stream, sample_rate)
+            mask = band_masks[0].copy()
+            for index in stream:
+                mask |= band_masks[index]
+            part = np.fft.irfft(spectrum * mask, len(samples))
+            formant_pair = formant_tools.normalised(part, sample_rate)
+            descriptor = self._describe_stream(bands, stream, sample_rate,
+                                               formant_pair, part)
             if descriptor is not None:
                 described.append((carried, descriptor))
 
@@ -752,15 +494,51 @@ class HearingSystem:
 
         keys = []
         next_key = self._next_category
+        journal = categories.begin()
         for descriptor in what:
+            # OPEN-24 refinement (2026-10-31): identity is the first six
+            # numbers - spectral shape, level, attack and the two formants.
+            # The five added for affect (flux, onset rate, harmonicity, F0,
+            # voiced) are prosody, not "what this sound is": a rising
+            # intonation is the same vowel, and a rate of change is not a
+            # kind of object.  Measured on four minutes of film dialogue:
+            # all eleven made 108 categories, the first six make 43.  The
+            # other five still reach the record and the body; they just do
+            # not name the category.
             key, next_key = categories.induct(
-                descriptor, self.auditory_ledger, next_key,
-                tau=HEARING_TAU, first_seen=datetime.now().isoformat())
+                descriptor[:IDENTITY_LENGTH], self.auditory_ledger, next_key,
+                tau=HEARING_TAU, first_seen=datetime.now().isoformat(),
+                journal=journal)
             keys.append(key)
         self._next_category = next_key
+        self._last_journal = journal
 
         self.what = what
         self.last_induction = keys
+        # OPEN-24: where the chroma goes.  A key is a property of the
+        # passage, so it is integrated over the same four seconds as valence
+        # and it is *not* part of any descriptor - a global number repeated
+        # in every stream would make streams look alike, which is the mistake
+        # that once merged two simultaneous tones.
+        vector = tonality.chroma(samples, sample_rate)
+        if vector is not None:
+            if self._chroma_ts is None:
+                self._chroma = list(vector)
+            else:
+                step = 1.0 - math.exp(
+                    -max(0.0, (now - self._chroma_ts).total_seconds())
+                    / P.TONALITY_TAU_S)
+                self._chroma = list(
+                    np.asarray(self._chroma)
+                    + step * (vector - np.asarray(self._chroma)))
+            self._chroma_ts = now
+            (self.mode_value, self.mode_confidence,
+             self.tonic) = tonality.analyse(self._chroma)
+        # No growth here either.  `hearing_sensitivity` is a self-perception
+        # reading (IO-6), not a threshold this ear has measured; +0.001 per
+        # act was an observation counter, not adaptation (review,
+        # 2026-11-01).  It stays at its initial value until a real hearing
+        # measurement exists.
         self._save_state()
 
         frames = max(len(bands), 1)
@@ -773,6 +551,24 @@ class HearingSystem:
             "loudness": float(np.sqrt(total / frames) / FRAME_SAMPLES
                               / 32768.0),
         }
+
+    def undo_last(self):
+        """
+        Take back the induction of the act of hearing that just happened.
+
+        Called only when the memory gate discarded it, and for the same
+        reason vision has an `undo_last`: a bot that is asleep must not grow
+        its category ledger from sound it refuses to remember (PIPE-4, IO-6).
+        """
+        journal = self._last_journal
+        self._last_journal = None
+        if not journal:
+            return False
+        restored = categories.undo(journal, self.auditory_ledger)
+        if restored is not None:
+            self._next_category = restored
+        self._save_state()
+        return True
 
     def _band_powers(self, samples, sample_rate):
         """
@@ -816,24 +612,28 @@ class HearingSystem:
     @staticmethod
     def _segregate(bands, min_share):
         """
-        Which bands belong to which stream: the bands carrying enough of the
-        mixture, grouped by sitting next to each other.
+        Which bands belong to which stream.
 
-        The half of D3 this implements is Calcus 2024 L9 - "the larger the
-        frequency distance between A and B, the more likely participants are
-        to experience stream segregation".  A run of neighbouring bands with
-        energy in them is one stream; a stretch carrying nothing is a
-        frequency distance, and therefore two.
+        Two cues, in the order the literature puts them:
 
-        The other half of D3, temporal coherence (Calcus 2024 L12), is NOT
-        implemented, and the reason is measured rather than principled: on
-        steady sounds the band envelopes are flat, so a correlation between
-        them is answered by where the analysis window happened to land
-        rather than by anything in the scene - two unrelated steady tones
-        came out correlated.  Cutting that off needs a number the literature
-        does not give, so the cue that does not need one is used instead.
-        Recorded as a deviation in articles/2026-10-28-hearing-design.md.
+        * **frequency distance** (Calcus 2024 L9 - "the larger the frequency
+          distance between A and B, the more likely participants are to
+          experience stream segregation"): a run of neighbouring active
+          bands is a stream, and a stretch carrying nothing splits it.
+        * **temporal coherence** (Shamma et al. 2011; Teki et al. 2013;
+          Polver et al. 2026 - newborns segregate on it): bands whose
+          envelopes rise and fall together are one sound even when they are
+          not neighbours.  Harmonic stacks are the common case - a voice's
+          fundamental and its partials sit far apart in frequency but move
+          together.
+
+        A band that barely modulates contributes no coherence, so it is left
+        to the frequency rule: that is the 2026-10-28 failure kept in mind -
+        on steady tones the correlation was answered by where the analysis
+        window landed, not by the scene.
         """
+        import numpy as np
+
         mean_power = bands.mean(axis=0)
         total = float(mean_power.sum())
         if total <= 0.0:
@@ -842,17 +642,49 @@ class HearingSystem:
         active = [index for index, value in enumerate(mean_power)
                   if value / total >= min_share]
 
-        streams = []
+        groups = []
         for index in active:
-            if streams and index == streams[-1][-1] + 1:
-                streams[-1].append(index)
+            if groups and index == groups[-1][-1] + 1:
+                groups[-1].append(index)
             else:
-                streams.append([index])
-        return [tuple(group) for group in streams]
+                groups.append([index])
 
-    def _describe_stream(self, bands, stream, sample_rate):
+        # Envelopes, z-scored, and only where there is something to modulate.
+        envelopes = {}
+        for index in active:
+            envelope = bands[:, index].astype(float)
+            mean = float(envelope.mean())
+            if mean <= 0.0:
+                continue
+            centred = envelope - mean
+            scale = float(centred.std())
+            if scale < MIN_MODULATION * mean:
+                continue
+            envelopes[index] = centred / scale
+
+        # Merge groups whose bands move together.  Repeat until a pass makes
+        # no change, because merging A-B and B-C must also join A-C.
+        merged = True
+        while merged and len(groups) > 1:
+            merged = False
+            for left in range(len(groups)):
+                if merged:
+                    break
+                for right in range(left + 1, len(groups)):
+                    pairs = [float(np.corrcoef(envelopes[a], envelopes[b])[0, 1])
+                             for a in groups[left] if a in envelopes
+                             for b in groups[right] if b in envelopes]
+                    if pairs and float(np.mean(pairs)) >= COHERENCE_MIN:
+                        groups[left] = sorted(groups[left] + groups[right])
+                        del groups[right]
+                        merged = True
+                        break
+
+        return [tuple(group) for group in groups]
+
+    def _describe_stream(self, bands, stream, sample_rate, formant_pair, part):
         """
-        The four numbers (D7), and the paper that put each one there.
+        The eleven numbers (D7 revised, OPEN-24), and the paper behind each.
 
         spectral centroid - Burns 2019 L38, "the best individual descriptor"
             of both naming accuracy and complexity
@@ -865,6 +697,14 @@ class HearingSystem:
             nearer than their raw amplitudes are
         attack - where the envelope peaks inside the window; Ettlinger 2013
             L140 has attack rise-time among the features that track timbre
+        F1, F2 - where the spectral resonances sit, from `core/formants.py`.
+            Burns 2019 is a study of the *timbre of non-linguistic sounds*,
+            and a centroid is a weighted average: it collapses F1 and F2 into
+            one number, so two vowels whose formants differ can land on the
+            same descriptor.  Peterson & Barney 1952 (JASA 24:175-184) found
+            F1 and F2 alone place a vowel, and that is the thing this hearing
+            has to do.  Measured on this stream's own share of the act,
+            because the formants belong to one sound and not to the mixture.
 
         Every one of them is bounded to about 0..1 so that no single
         dimension can swamp the mean absolute difference the induction rule
@@ -928,4 +768,73 @@ class HearingSystem:
         rms = max(0.0, min(1.0, rms))
         level = math.log10(1.0 + 9.0 * rms)
 
-        return [centroid, flatness, level, attack]
+        # OPEN-24: sound is not only words.  Four more numbers, and the
+        # paper behind each:
+        #
+        # flux and onset rate - Gu, Shao, Li & Fan 2026 (Sci Rep,
+        #     PMC12859068) trained on 1,802 music excerpts and found
+        #     *rhythmic regularity* and *spectral flux* the strong predictors
+        #     of arousal (CCC 0.73), while valence answered to harmonic
+        #     complexity and mode.  So the fast half of an emotion is visible
+        #     in how quickly the spectrum changes and how often onsets come.
+        # harmonicity and F0 - Tang, Corballis & Hallum 2026 (Psychophysiology,
+        #     PMC12907613) found intensity, pitch, F1 and F2 explain the
+        #     emotional modulation of early ERPs for *non-linguistic*
+        #     vocalisations.  Pitch is measured here rather than assumed from
+        #     F1, because a scream and a vowel can share a formant.
+        # voiced - F1/F2 exist only where a vocal tract does.  Music has no
+        #     second resonance, and the real Bilibili clip showed what that
+        #     costs: 19 of 1,093 windows had no measurable F2 and each opened
+        #     a category of its own.  A flag says which kind of sound this is
+        #     instead of letting a missing number pretend to be one.
+        frames = column.shape[0]
+        if frames > 1:
+            share = column / np.maximum(column.sum(axis=1, keepdims=True),
+                                        1e-12)
+            flux = float(np.abs(np.diff(share, axis=0)).sum(axis=1).mean())
+        else:
+            flux = 0.0
+        flux = max(0.0, min(1.0, flux))
+
+        # Onsets: rises in the envelope, counted per second of the act.
+        # # ASSUMPTION: a rise counts at 1.25x, and 10 onsets/s is treated
+        #             as the top of the scale - a fast drum roll, not a
+        #             measured psychological ceiling.
+        rises = 0
+        if len(envelope) > 1:
+            previous = envelope[:-1]
+            rising = (envelope[1:] > ONSET_RISE * previous) & \
+                     (envelope[1:] > 0.1 * peak)
+            rises = int(rising.sum())
+        seconds = max(len(envelope) * HOP_SAMPLES / float(sample_rate), 1e-3)
+        onset_rate = min(1.0, (rises / seconds) / ONSET_RATE_TOP)
+
+        harmonicity, f0 = 0.0, 0.0
+        if part is not None and len(part) > 0:
+            data = np.asarray(part, dtype=np.float64)
+            data = data - data.mean()
+            if np.any(data):
+                size = 1 << int(np.ceil(np.log2(len(data) * 2)))
+                spectrum = np.fft.rfft(data, size)
+                correlation = np.fft.irfft(
+                    spectrum * np.conj(spectrum))[:len(data)]
+                if correlation[0] > 0:
+                    correlation = correlation / correlation[0]
+                    lowest = int(sample_rate / PITCH_HIGH_HZ)
+                    highest = int(sample_rate / PITCH_LOW_HZ)
+                    highest = min(highest, len(correlation) - 1)
+                    if highest > lowest:
+                        window = correlation[lowest:highest + 1]
+                        lag = int(np.argmax(window)) + lowest
+                        harmonicity = float(max(0.0, min(1.0,
+                                                        correlation[lag])))
+                        if harmonicity >= VOICED_MIN:
+                            hz = sample_rate / float(lag)
+                            f0 = math.log(hz / PITCH_LOW_HZ) / math.log(
+                                PITCH_HIGH_HZ / PITCH_LOW_HZ)
+                            f0 = max(0.0, min(1.0, f0))
+        voiced = 1.0 if harmonicity >= VOICED_MIN else 0.0
+
+        return [centroid, flatness, level, attack,
+                float(formant_pair[0]), float(formant_pair[1]),
+                flux, onset_rate, harmonicity, f0, voiced]

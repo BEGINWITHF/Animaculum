@@ -6,9 +6,13 @@ The AI sees the world through a camera like human eyes
 import json
 import math
 import os
+import sys
+import time
 from datetime import datetime
 
 from core import categories
+from core import parameters as P
+from core import statefile
 
 # Hue bands over OpenCV's 0-179 hue range, **unnamed**.  A colour NAME is a
 # word, and Q1 (2026-10-02) applied the no-words ban to all three layers at
@@ -52,6 +56,12 @@ def _color_fractions(image):
 # pre-attentive and no cutoffs for them.
 MAX_REGIONS = 8
 MIN_REGION_AREA = 200
+
+# What the nineteen numbers mean.  Format 2 (2026-10-31) is the first one in
+# which *every* dimension is bounded 0..1: `texture` was allowed past 1 and
+# could dominate the mean absolute difference the induction rule uses.  A
+# format-1 simulation is not comparable and is dropped on load, out loud.
+DESCRIPTOR_FORMAT = 2
 
 # The two induction numbers live with the rule they belong to:
 # core/categories.py, which vision and hearing now share (OPEN-22 D8).
@@ -225,6 +235,48 @@ def _attended_region(regions, saliency, center):
     return max(range(len(regions)), key=lambda i: mass(regions[i]))
 
 
+# OPEN-57: a word refers to the thing attention is on, not to the whole frame.
+#
+# Word learning used to key its association by every category
+# in the frame (`sorted(set(last_induction))`), so the same cup on a different
+# table was a different referent and two things present together blurred into
+# one scene key.  The proposal above already decides which region attention
+# is on; its ledger key is the object-level referent, while the whole-frame
+# set remains only a fallback for a seeing object that has no attended key.
+# This is the attention-coupled reference the IO plan named as the next step
+# for M3 (2026-11-02), not a new kind of representation.
+def scene_key(seeing):
+    """
+    The referent key a word heard or spoken right now is about.
+
+    Attention lands on one proposed region; that region's ledger key is the
+    referent.  Falls back to the whole-frame set when there is no attended
+    region, which keeps older state and minimal test doubles working.
+    """
+    attended = getattr(seeing, "last_attended", None)
+    if attended is not None:
+        return str(attended)
+    keys = sorted({str(key) for key in
+                   (getattr(seeing, "last_induction", None) or [])})
+    return "|".join(keys)
+
+
+def cue_stable_scene(scene, pointed, held_scene=None):
+    """
+    Keep the named referent on the scene seen before a pointing cue.
+
+    The caregiver's pointing arm is a social-orienting cue, not the thing
+    being named (Csibra & Gergely 2009; Kuhl 2004).  If the warm-tone arm
+    draws attention and changes `scene_key`, naming the arm instead of the
+    screen would answer the wrong category.  While the cue is visible the
+    pre-cue scene remains the referent; without the cue the current scene
+    wins and becomes the new held referent.  Only internal keys, no labels.
+    """
+    if not pointed:
+        return str(scene or "")
+    return str(held_scene or scene or "")
+
+
 def _describe_region(gray, hsv, saliency, mask, box, gabors, precision=0.0):
     """
     One region as a flat, ordered list of floats.
@@ -321,8 +373,15 @@ def _describe_region(gray, hsv, saliency, mask, box, gabors, precision=0.0):
     laplacian = cv2.Laplacian(roi_gray, cv2.CV_64F)
     lap_region = laplacian[region]
     lap_mean = float(np.sum(weight * lap_region) / count)
-    texture = float(np.sqrt(
-        np.sum(weight * (lap_region - lap_mean) ** 2) / count)) / 64.0
+    # Clamped, like every other dimension.  The induction rule is a mean
+    # absolute difference, so a dimension that can reach 5 while the rest
+    # reach 1 decides the similarity almost alone - and the module's own
+    # docstring promises they are bounded.  Divisive normalisation is the
+    # mechanism behind that promise (Heeger 1992; Carandini & Heeger 2012:
+    # responses are scaled by a local pool); the saturation at 1 is the
+    # engineering half (2026-10-31).
+    texture = min(1.0, float(np.sqrt(
+        np.sum(weight * (lap_region - lap_mean) ** 2) / count)) / 64.0)
     brightness = float(np.sum(weight * pixels) / count) / 255.0
 
     descriptor = list(bands)
@@ -370,16 +429,22 @@ class SeeingSystem:
         
         # What has been seen
         self.things_seen = []  # Visual observations
-        self.objects_recognized = []  # Processed objects
         
         # Learning
-        # Ledger: key -> {first_seen, times_seen, simulation, memory_strength}.
+        # Ledger: key -> {first_seen, times_seen, simulation}.  No
+        # memory_strength (DATA-5): episodes.py calls that name an
+        # engineering parameter, and what a person has instead is
+        # familiarity - which is `times_seen`.
         # The key is an internal index and nothing else (OPEN-21 C): it holds
         # no content, it is never placed in `what`, and it means nothing
         # outside this ledger.  Categories are grown by induction, never
         # issued a name.
         self.known_objects = {}
         self._next_category = 0
+        # The undo record of the observation currently being inducted.  See
+        # `undo_last` - a frame the memory gate throws away must not leave a
+        # category behind (PIPE-4, IO-6).
+        self._last_journal = None
         self.visual_memory = {}  # pattern -> memories
         
         # Camera state
@@ -395,42 +460,70 @@ class SeeingSystem:
         # came.  This is the gate's input: not what was seen but which barely
         # known corner of the ledger it landed in (CAP-7).
         self.last_induction = []
+        # The ledger key of the region attention was on this act of seeing
+        # (OPEN-57); None when no region was described.  This is the key a
+        # word binds to, not the whole-frame set of every category present.
+        self.last_attended = None
+        # When that induction happened.  A name is about something in front
+        # of it, not about the last thing it saw an hour ago (2026-11-02).
+        self.last_induction_at = 0.0
+        # Transient social-orienting cue from the current frame (pointing/
+        # ostensive arm), computed from pixels; never persisted in memory.
+        self.social_cue = 0.0
         
         # Visual attention
         self.attention_map = None  # What we're focusing on
         self.saccades = []  # Eye movements
         self._attention_center = None  # where attention sat last frame
         self._attention_at = None      # and when
+        self._switch_until = 0.0       # attention-switch cooldown (OPEN-30)
 
         self._load_state()
         self._check_camera()
     
     def _load_state(self):
-        """Load seeing state"""
+        """Load seeing state; a corrupt file is quarantined, not ignored."""
         state_file = os.path.join(self.data_dir, "seeing_state.json")
-        if os.path.exists(state_file):
-            try:
-                with open(state_file, "r", encoding="utf-8") as f:
-                    state = json.load(f)
-                    self.visual_acuity = state.get("visual_acuity", 0.2)
-                    self.known_objects = state.get("known_objects", {})
-                    self.objects_recognized = state.get("objects_recognized", [])
-                    self._next_category = state.get("next_category", 0)
-            except:
-                pass
+        state = statefile.load(state_file)
+        if not isinstance(state, dict):
+            return
+        try:
+            format_seen = int(state.get("format", 1))
+            self.visual_acuity = state.get("visual_acuity", 0.2)
+            self.known_objects = state.get("known_objects", {})
+            # A format-1 simulation was built with an unbounded `texture`,
+            # so the same object no longer lands where it did; keeping it
+            # would leave categories the eye can never meet again.  Dropped
+            # here, out loud, the way the ear drops its format-1 rows.
+            if format_seen < DESCRIPTOR_FORMAT and self.known_objects:
+                dropped = len(self.known_objects)
+                self.known_objects = {}
+                print("[seeing] dropping %d categor%s built before the "
+                      "descriptor was bounded" % (
+                          dropped, "y" if dropped == 1 else "ies"))
+            # DATA-5 (2026-10-29): strength went, and a file written
+            # before that date still carries it inside every entry.
+            # Strip it on the way in, so the next save is clean and
+            # nothing downstream can read a number that no longer
+            # means anything.
+            for entry in self.known_objects.values():
+                if isinstance(entry, dict):
+                    entry.pop("memory_strength", None)
+            self._next_category = state.get("next_category", 0)
+        except Exception as exc:            # half-migrated state is not fatal
+            sys.stderr.write("[seeing] state ignored: %r\n" % (exc,))
     
     def _save_state(self):
-        """Save seeing state"""
+        """Save seeing state, atomically."""
         state_file = os.path.join(self.data_dir, "seeing_state.json")
         state = {
+            "format": DESCRIPTOR_FORMAT,
             "visual_acuity": self.visual_acuity,
             "known_objects": self.known_objects,
-            "objects_recognized": self.objects_recognized,
             "next_category": self._next_category,
             "last_updated": datetime.now().isoformat()
         }
-        with open(state_file, "w", encoding="utf-8") as f:
-            json.dump(state, f, indent=2, ensure_ascii=False)
+        statefile.save(state_file, state, indent=2)
     
     def _check_camera(self):
         """Check if camera is available"""
@@ -607,6 +700,9 @@ class SeeingSystem:
                                    float(self.focus_level))
         if not regions:
             self.last_induction = []
+            self.last_attended = None
+            self.last_induction_at = 0.0
+            self._last_journal = None
             self.it_objects = []
             return []
 
@@ -621,19 +717,65 @@ class SeeingSystem:
             got = _describe_region(gray, hsv, saliency, component, box,
                                    gabors, precision)
             if got is not None:
-                described.append(got)
+                described.append((got[0], got[1], index == attended))
 
         # One ordered sequence, order = priority (OPEN-21 A).  "Recognized
         # first, appearance second" has no pre-attentive counterpart -
         # nothing here recognizes anything yet - and salience is what picks
         # first, so what would catch the eye comes first.
         described.sort(key=lambda item: -item[0])
-        what = [descriptor for _salience, descriptor in described[:MAX_REGIONS]]
+        selected = described[:MAX_REGIONS]
+        what = [descriptor for _salience, descriptor, _attended in selected]
 
-        self.last_induction = [self._induct(descriptor) for descriptor in what]
+        # One frame, one journal: everything this induction does can be put
+        # back if the gate discards the frame (see `undo_last`).
+        self._last_journal = categories.begin()
+        self.last_induction = [
+            self._induct(descriptor) for descriptor in what
+        ]
+        # OPEN-57: keep the attended region's key beside the per-frame list.
+        # `last_induction` is ordered by salience; the attended region can sit
+        # anywhere in it, so its identity has to be carried through the sort.
+        self.last_attended = None
+        for (_salience, _descriptor, attended_flag), key in zip(
+                selected, self.last_induction):
+            if attended_flag:
+                self.last_attended = key
+                break
+        self.last_induction_at = time.time()
 
         self.it_objects = what
         return what
+
+    def undo_last(self):
+        """
+        Take back the induction of the observation that was just seen.
+
+        Called when, and only when, the memory gate discarded that
+        observation.  Without this the bot kept minting categories while it
+        slept: perception runs before the gate (a startle needs the salience,
+        and the salience needs the induction), so the ledger was already
+        written by the time the gate said no.  PIPE-4 says a sleeping bot
+        does not memorise, and IO-6 says a category *is* a memory, so a
+        dropped frame has to leave no trace.
+
+        Returns True when something was put back, False when there was
+        nothing to undo.
+        """
+        journal = self._last_journal
+        self._last_journal = None
+        if not journal:
+            return False
+        restored = categories.undo(journal, self.known_objects)
+        if restored is not None:
+            self._next_category = restored
+        # The categories this frame touched are gone again; the referent and
+        # the induction clock must not outlive the frame (OPEN-57).
+        self.last_induction = []
+        self.last_attended = None
+        self.last_induction_at = 0.0
+        self._save_state()
+        return True
 
     def _induct(self, descriptor):
         """
@@ -647,7 +789,8 @@ class SeeingSystem:
         """
         key, self._next_category = categories.induct(
             descriptor, self.known_objects, self._next_category,
-            first_seen=datetime.now().isoformat())
+            first_seen=datetime.now().isoformat(),
+            journal=self._last_journal)
         return key
 
     def _visual_attention(self, saliency, now):
@@ -699,6 +842,15 @@ class SeeingSystem:
             moved = math.hypot(center[0] - previous[0], center[1] - previous[1])
             holding = moved <= tolerance
 
+        # A switch costs a fraction of the hold; the cooldown stops a moving
+        # target from charging every frame (OPEN-30).  This is not a delay:
+        # the new hold starts immediately, one step down.
+        switched = previous is not None and not holding
+        stamp = now.timestamp()
+        if switched and stamp >= self._switch_until:
+            self.focus_level *= (1.0 - P.ATTENTION_SWITCH_COST)
+            self._switch_until = stamp + P.ATTENTION_SWITCH_RECOVERY_S
+
         # R1 and R2 both read this: an exact exponential over real time, so
         # the value means the same thing at any frame rate.
         dt = 0.0 if last is None else max(0.0, (now - last).total_seconds())
@@ -744,8 +896,12 @@ class SeeingSystem:
         # region still had its own descriptor in hand to be matched against.
         # Doing it again here would turn one observation into two memories.
 
-        # Improve vision with use
-        self.visual_acuity = min(1.0, self.visual_acuity + 0.001)
+        # No growth here.  `visual_acuity` is a self-perception reading
+        # (IO-6), and there is no measured rate at which a person's vision
+        # improves per frame.  The old +0.001/frame was a frame counter in
+        # disguise, and a 4 fps camera would have "improved" four times as
+        # fast as a 1 fps one (found in review, 2026-11-01).  It stays at
+        # its initial value until an actual measurement exists.
         self._save_state()
 
         return observation
@@ -772,6 +928,19 @@ class SeeingSystem:
         except ImportError:
             return {"error": "OpenCV not installed"}
 
+    def _social_point_cue(self, frame):
+        """Pre-attentive social cue: warm-tone arm pixels in the frame."""
+        try:
+            import numpy as np
+            data = frame.astype(np.int16)
+            target = np.array(P.SOCIAL_POINT_CUE_BGR, dtype=np.int16)
+            matches = (np.abs(data - target).max(axis=2)
+                       <= int(P.SOCIAL_POINT_CUE_TOLERANCE))
+            count = int(matches.sum())
+            return min(1.0, count / float(max(1, P.SOCIAL_POINT_CUE_PIXELS)))
+        except Exception:                       # noqa: BLE001
+            return 0.0
+
     def _analyze_frame(self, frame):
         """
         Turn one frame into measurements: attention, then V1 -> V2 -> V4 -> IT.
@@ -790,6 +959,7 @@ class SeeingSystem:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         saliency = _saliency_map(gray)
+        self.social_cue = self._social_point_cue(frame)
 
         # Attention first: it decides which region is on the spot, and IT
         # below measures on those terms.  One map, two uses, computed once.
@@ -816,7 +986,8 @@ class SeeingSystem:
             "what": what,
             "attention": attention,
             "brightness": v1_features.get("brightness", 0),
-            "movement": False
+            "movement": False,
+            "social_cue": self.social_cue,
         }
     
     def see_screenshot(self, screenshot_path):
@@ -841,85 +1012,45 @@ class SeeingSystem:
             "visual_acuity": self.visual_acuity,
             "camera_available": self.camera_available,
             "total_things_seen": len(self.things_seen),
-            "objects_recognized": len(self.objects_recognized),
             "unique_objects": len(self.known_objects),
             "focus_level": self.focus_level,
             "visual_memory_size": len(self.visual_memory)
         }
     
-    def consolidate_visual_memory(self):
-        """
-        Visual Memory Consolidation
-        Like sleep-dependent memory consolidation in the brain
-        Reviews and strengthens important visual memories
-        """
-        consolidated = 0
-        
-        for obj_name, obj_data in self.known_objects.items():
-            times_seen = obj_data.get("times_seen", 0)
-            
-            # Calculate memory importance
-            importance = times_seen / 10.0  # More seen = more important
-            
-            # Apply spaced repetition
-            if "memory_strength" not in obj_data:
-                obj_data["memory_strength"] = 0.5
-            
-            # Strengthen based on importance and recency
-            if importance > 0.5:
-                obj_data["memory_strength"] = min(1.0, 
-                    obj_data["memory_strength"] + 0.01 * importance)
-                consolidated += 1
-            
-            # Decay weak memories
-            if obj_data["memory_strength"] < 0.1 and times_seen < 3:
-                # Mark for forgetting (but don't delete immediately)
-                obj_data["memory_strength"] *= 0.9
-        
-        self._save_state()
-        return consolidated
-
-    def forget_pass(self, max_objects=500, max_things=600, max_recognized=600,
-                    forget_threshold=0.05):
+    def forget_pass(self, max_objects=2000, max_things=600):
         """
         Sleep-time pruning, called by MemoryPipeline.sleep().
 
-        consolidate_visual_memory() only lowers memory_strength, and strength
-        multiplied by 0.9 never reaches zero - so it never deletes anything.
-        This method does the actual deleting.
+        DATA-5 (2026-10-29) took the strength number away, and with it the
+        pass that only ever lowered it - episodes.py had already ruled
+        `memory_strength` an engineering parameter, and a store whose whole
+        job is multiplying a score by 0.9 never deletes anything.
+
+        What is left is the shape hearing already uses: a budget, kept by
+        how often a category was met, because familiarity is the part of
+        this a person actually has.
         """
-        dropped = {"known_objects": 0, "things_seen": 0, "objects_recognized": 0,
+        dropped = {"known_objects": 0, "things_seen": 0,
                    "visual_memory": 0}
 
-        # Objects that were seen once, long ago, and never impressed
+        # A budget rather than a threshold: the ledger gains a row for every
+        # distinct shape ever met and nothing else prunes it, so without
+        # this it grows without end.
         before = len(self.known_objects)
-        weak = [
-            name for name, d in self.known_objects.items()
-            if d.get("times_seen", 0) < 3
-            and d.get("memory_strength", 0.5) < forget_threshold
-        ]
-        for name in weak:
-            del self.known_objects[name]
-        dropped["known_objects"] = before - len(self.known_objects)
-
-        if len(self.known_objects) > max_objects:
+        if before > max_objects:
             ranked = sorted(
                 self.known_objects.items(),
-                key=lambda kv: (kv[1].get("memory_strength", 0.5),
-                                kv[1].get("times_seen", 0)),
+                key=lambda kv: kv[1].get("times_seen", 0),
                 reverse=True,
             )
             keep = dict(ranked[:max_objects])
-            dropped["known_objects"] += len(self.known_objects) - len(keep)
+            dropped["known_objects"] = before - len(keep)
             self.known_objects = keep
 
         # Raw observation buffers: vision is not a video recorder
         if len(self.things_seen) > max_things:
             dropped["things_seen"] = len(self.things_seen) - max_things
             self.things_seen = self.things_seen[-max_things:]
-        if len(self.objects_recognized) > max_recognized:
-            dropped["objects_recognized"] = len(self.objects_recognized) - max_recognized
-            self.objects_recognized = self.objects_recognized[-max_recognized:]
 
         if len(self.visual_memory) > max_objects:
             ranked = sorted(

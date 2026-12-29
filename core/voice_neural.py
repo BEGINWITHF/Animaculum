@@ -1,0 +1,531 @@
+"""
+Optional neural-formant rendering of the same articulatory/voice plans.
+
+This is the high-fidelity peripheral body for the human-shaped motor loop in
+`core/voice_articulation.py`: the motor/prosody plan is converted to numeric
+acoustic control frames (F0, F1-F3, spectral tilt, centroid, energy, voicing)
+and rendered by the open-source HiFi-Glot model (MIT code and weights).  It is
+NOT a text/TTS path and is never part of bot memory: it only turns numeric
+speech-control parameters into PCM.
+
+The model needs PyTorch and HiFi-Glot's source/checkpoint paths, so it is an
+optional backend.  Without them, the pure source-filter `ArticulatoryBody`
+remains the offline body.
+
+2026-12-28 tremolo fix:
+- F0 is one smooth phrase contour (gentle declination + a single broad
+  accent) instead of resetting/jumping pitch every syllable;
+- the voiced carrier stays continuous through consonants (no deep energy /
+  pitch steps that produced 4-5 Hz tremolo), while unvoiced bursts/aspiration
+  are overlaid from deterministic band-limited noise;
+- formant/energy trajectories are smoothed across segment boundaries.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+
+import numpy as np
+
+from core import voice_identity as V
+
+ARTIC_SR = 44100
+HOP = 512
+
+# Control values inside the range of natural voiced VCTK frames (the training
+# distribution from which the HiFi-Glot feature map was learned).
+DEFAULT_TILT = -0.96
+DEFAULT_CENTROID = 1150.0
+DEFAULT_ENERGY = 8.0
+DEFAULT_F3 = 2600.0
+
+
+def _normalise_segments(segments):
+    """Return (kind, ms, dict) items and the total planned duration in ms."""
+    items = []
+    for raw in (segments or []):
+        seg = dict(raw or {})
+        kind = str(seg.get("kind") or "pause").lower()
+        ms = float(seg.get("ms") or 0.0)
+        if kind == "call" and not ms:
+            notes = seg.get("notes") or []
+            ms = sum(float(note[1]) for note in notes if len(note) >= 2)
+        items.append((kind, max(0.0, ms), seg))
+    return items
+
+
+def _hann_smooth(values, width):
+    """Smooth columns with a normalised Hann window and edge padding."""
+    arr = np.asarray(values, dtype=np.float32)
+    if arr.ndim == 1:
+        arr = arr[:, None]
+    width = max(1, int(width))
+    if width <= 1 or arr.shape[0] < 2:
+        return arr.copy()
+    if width % 2 == 0:
+        width += 1
+    half = width // 2
+    kernel = np.hanning(width + 2)[1:-1]
+    kernel = (kernel / float(kernel.sum())).astype(np.float32)
+    padded = np.pad(arr, ((half, half), (0, 0)), mode="edge")
+    out = np.empty_like(arr)
+    for col in range(arr.shape[1]):
+        out[:, col] = np.convolve(padded[:, col], kernel, mode="valid")
+    return out
+
+
+def _smooth_runs(values, width, active):
+    """Smooth each contiguous active run separately (no bleed across pauses)."""
+    arr = np.asarray(values, dtype=np.float32)
+    if arr.ndim == 1:
+        arr = arr[:, None]
+    out = arr.copy()
+    active = np.asarray(active, dtype=bool)
+    width = max(1, int(width))
+    if width <= 1:
+        return out
+    index = 0
+    count = arr.shape[0]
+    while index < count:
+        if not active[index]:
+            index += 1
+            continue
+        end = index + 1
+        while end < count and active[end]:
+            end += 1
+        if end - index >= 2:
+            out[index:end] = _hann_smooth(arr[index:end], width)
+        index = end
+    return out
+
+
+def utterance_to_feature_frames(segments, identity="young",
+                                phrase_pitch_drop=0.08,
+                                accent_amount=0.035,
+                                coarticulation_ms=50.0,
+                                stress_db=0.5,
+                                consonant_energy_db=0.0,
+                                rate=ARTIC_SR, hop=HOP):
+    """Turn the numeric segment plan into smooth HiFi-Glot 8-D control rows."""
+    preset = V.normalise_preset(identity)
+    if preset.get("mode") == "impulse":
+        preset = V.normalise_preset(V.YOUNG)
+    base_f0 = float(preset.get("f0", 220.0))
+    f3 = float((preset.get("upper") or [DEFAULT_F3])[0]) or DEFAULT_F3
+    items = _normalise_segments(segments)
+    total_ms = sum(ms for _, ms, _ in items)
+    if not items or total_ms <= 0.0:
+        return np.zeros((0, 8), dtype=np.float32)
+
+    nframes = max(1, int(round(total_ms / 1000.0 * float(rate) / float(hop))))
+    frame_ms = float(hop) / float(rate) * 1000.0
+    t_ms = (np.arange(nframes, dtype=np.float64) + 0.5) * frame_ms
+    frames = np.zeros((nframes, 8), dtype=np.float32)
+    frames[:, 0] = base_f0
+    frames[:, 1] = 550.0
+    frames[:, 2] = 1500.0
+    frames[:, 3] = f3
+    frames[:, 4] = DEFAULT_TILT
+    frames[:, 5] = DEFAULT_CENTROID
+    frames[:, 6] = DEFAULT_ENERGY
+    frames[:, 7] = 1.0
+
+    # Look ahead so consonants without explicit targets sit on the upcoming
+    # vowel's formant tract.
+    next_vowel = [None] * len(items)
+    upcoming = None
+    for index in range(len(items) - 1, -1, -1):
+        kind, _, seg = items[index]
+        if kind == "vowel" and seg.get("f1") and seg.get("f2"):
+            upcoming = (float(seg["f1"]), float(seg["f2"]))
+        next_vowel[index] = upcoming
+
+    custom_f0 = np.zeros(nframes, dtype=bool)
+    silence_mask = np.zeros(nframes, dtype=bool)
+    prev_f1, prev_f2 = 550.0, 1500.0
+    prev_f0 = base_f0
+    t0 = 0.0
+    for index, (kind, ms, seg) in enumerate(items):
+        t1 = t0 + ms
+        is_last = index == len(items) - 1
+        if is_last:
+            mask = t_ms >= t0
+        else:
+            mask = (t_ms >= t0) & (t_ms < t1)
+        nxt = next_vowel[index] or (prev_f1, prev_f2)
+
+        if kind == "vowel":
+            f1 = float(seg.get("f1") or prev_f1)
+            f2 = float(seg.get("f2") or prev_f2)
+            stress = float(seg.get("stress", 1.0))
+            energy = DEFAULT_ENERGY - float(stress_db) * (1.0 - stress)
+            if mask.any():
+                frames[mask, 1] = f1
+                frames[mask, 2] = f2
+                frames[mask, 4] = DEFAULT_TILT
+                frames[mask, 5] = DEFAULT_CENTROID
+                frames[mask, 6] = energy
+                frames[mask, 7] = 1.0
+            prev_f1, prev_f2, prev_f0 = f1, f2, base_f0
+        elif kind in ("burst", "aspirate"):
+            f1 = float(seg.get("f1") or nxt[0])
+            f2 = float(seg.get("f2") or nxt[1])
+            centroid = 2200.0 if kind == "burst" else 1600.0
+            if mask.any():
+                # Keep the neural carrier voiced and nearly level; the actual
+                # unvoiced burst/aspiration is overlaid as noise in
+                # render_utterance().  Dropping energy/voicing here is what
+                # made every syllable pump at ~4-5 Hz (audible tremolo).
+                frames[mask, 1] = f1
+                frames[mask, 2] = f2
+                frames[mask, 4] = -0.90
+                frames[mask, 5] = centroid
+                frames[mask, 6] = DEFAULT_ENERGY + float(consonant_energy_db)
+                frames[mask, 7] = 1.0
+        elif kind == "fricative":
+            low = float(seg.get("low", 2500.0))
+            high = float(seg.get("high", 6500.0))
+            if mask.any():
+                frames[mask, 1] = float(seg.get("f1") or nxt[0])
+                frames[mask, 2] = float(seg.get("f2") or nxt[1])
+                frames[mask, 4] = -0.86
+                frames[mask, 5] = 0.5 * (low + high)
+                frames[mask, 6] = DEFAULT_ENERGY - 1.0
+                frames[mask, 7] = 1.0
+        elif kind == "call":
+            notes = seg.get("notes") or []
+            if notes and mask.any():
+                rel = t_ms - t0
+                offset = 0.0
+                for note_index, note in enumerate(notes):
+                    hz = float(note[0])
+                    note_ms = max(0.0, float(note[1]))
+                    if note_index == len(notes) - 1:
+                        note_mask = mask & (rel >= offset)
+                    else:
+                        note_mask = mask & (rel >= offset) & (rel < offset + note_ms)
+                    if note_mask.any():
+                        if hz > 0.0:
+                            frames[note_mask, 0] = hz
+                            custom_f0[note_mask] = True
+                            frames[note_mask, 1] = prev_f1
+                            frames[note_mask, 2] = prev_f2
+                            frames[note_mask, 4] = DEFAULT_TILT
+                            frames[note_mask, 5] = DEFAULT_CENTROID
+                            frames[note_mask, 6] = DEFAULT_ENERGY
+                            frames[note_mask, 7] = 1.0
+                        else:
+                            custom_f0[note_mask] = True
+                            silence_mask[note_mask] = True
+                            frames[note_mask, 0] = prev_f0
+                            frames[note_mask, 4] = DEFAULT_TILT
+                            frames[note_mask, 5] = 0.0
+                            frames[note_mask, 6] = -40.0
+                            frames[note_mask, 7] = 0.0
+                    offset += note_ms
+            else:
+                # No notes: keep an explicit pause.
+                if mask.any():
+                    silence_mask[mask] = True
+                    frames[mask, 5] = 0.0
+                    frames[mask, 6] = -40.0
+                    frames[mask, 7] = 0.0
+        else:  # closure / pause / silence
+            if mask.any():
+                silence_mask[mask] = True
+                frames[mask, 0] = prev_f0
+                frames[mask, 1] = prev_f1
+                frames[mask, 2] = prev_f2
+                frames[mask, 4] = DEFAULT_TILT
+                frames[mask, 5] = 0.0
+                frames[mask, 6] = -40.0
+                frames[mask, 7] = 0.0
+        t0 = t1
+
+    # One continuous phrase F0 contour: gentle declination and a single broad
+    # early accent, no per-syllable reset/alternation.
+    total_s = max(1e-6, nframes * float(hop) / float(rate))
+    seconds = (np.arange(nframes, dtype=np.float64) + 0.5) * float(hop) / float(rate)
+    x = np.clip(seconds / total_s, 0.0, 1.0)
+    f0_curve = base_f0 * (1.0 - float(phrase_pitch_drop) * x)
+    if float(accent_amount):
+        u = x / 0.22
+        f0_curve = f0_curve * (1.0 + float(accent_amount) * u * np.exp(1.0 - u))
+    active = ~silence_mask
+    frames[~custom_f0, 0] = f0_curve[~custom_f0].astype(np.float32)
+    if nframes >= 2:
+        frames[:, 0:1] = _hann_smooth(frames[:, 0:1], 7)
+
+    # Smooth formants over ~2x coarticulation time; smooth energy/tilt/centroid
+    # so transitions glide instead of stepping.  Runs are smoothed separately
+    # so a pause never drags the following voiced carrier down.
+    coart_width = max(1, int(round(2.2 * float(coarticulation_ms) / 1000.0
+                                   * float(rate) / float(hop))))
+    if coart_width % 2 == 0:
+        coart_width += 1
+    coart_width = min(coart_width, 15)
+    if coart_width > 1:
+        frames[:, 1:3] = _smooth_runs(frames[:, 1:3], coart_width, active)
+    frames[:, 4:6] = _smooth_runs(frames[:, 4:6], 5, active)
+    energy_width = max(3, coart_width if coart_width > 1 else 5)
+    if energy_width % 2 == 0:
+        energy_width += 1
+    frames[:, 6:7] = _smooth_runs(frames[:, 6:7], energy_width, active)
+
+    # Keep explicit pauses/silences silent after smoothing.
+    if silence_mask.any():
+        frames[silence_mask, 4] = DEFAULT_TILT
+        frames[silence_mask, 5] = 0.0
+        frames[silence_mask, 6] = -40.0
+        frames[silence_mask, 7] = 0.0
+    return frames.astype(np.float32)
+
+
+def smooth_feature_frames(frames, width=5):
+    """Smooth continuous control trajectories while keeping voicing flags."""
+    arr = np.asarray(frames, dtype=np.float32).copy()
+    if arr.ndim != 2 or arr.shape[1] != 8 or arr.shape[0] < 2:
+        return arr
+    width = max(1, int(width))
+    if width <= 1:
+        return arr
+    # Smooth inside contiguous same-voicing runs only; never bleed a pause's
+    # energy into a neighboring voiced carrier or smear the binary flag.
+    out = arr.copy()
+    index = 0
+    count = arr.shape[0]
+    while index < count:
+        flag = arr[index, 7]
+        end = index + 1
+        while end < count and arr[end, 7] == flag:
+            end += 1
+        if end - index >= 2:
+            half = width // 2
+            chunk = arr[index:end]
+            pad = np.pad(chunk, ((half, half), (0, 0)), mode="edge")
+            kernel = np.ones(width, dtype=np.float32) / float(width)
+            for col in range(7):  # F0, F1-F3, tilt, centroid, energy
+                out[index:end, col] = np.convolve(
+                    pad[:, col], kernel, mode="valid")
+            out[index:end, 7] = flag
+        index = end
+    return out
+
+
+def consonant_noise_events(segments, seed=20261228):
+    """Numeric unvoiced consonant events for the peripheral noise overlay."""
+    events = []
+    t_ms = 0.0
+    event_index = 0
+    for kind, ms, seg in _normalise_segments(segments):
+        if kind in ("burst", "aspirate", "fricative") and ms > 0.0:
+            f1 = float(seg.get("f1") or 550.0)
+            f2 = float(seg.get("f2") or 1500.0)
+            if kind == "burst":
+                low = float(seg.get("low") or
+                            max(1400.0, min(2600.0, f2 * 0.9)))
+                high = float(seg.get("high") or 7500.0)
+                amplitude = float(seg.get("amplitude", 0.34))
+                decay, attack_ms = True, 1.2
+            elif kind == "aspirate":
+                low = float(seg.get("low") or
+                            max(1000.0, min(2000.0, f1 * 0.9)))
+                high = float(seg.get("high") or 6800.0)
+                amplitude = float(seg.get("amplitude", 0.24))
+                decay, attack_ms = False, 3.0
+            else:
+                low = float(seg.get("low", 2500.0))
+                high = float(seg.get("high", 6500.0))
+                amplitude = float(seg.get("amplitude", 0.22))
+                decay, attack_ms = False, 3.0
+            if amplitude > 0.0:
+                event_seed = ((int(seed) + event_index * 7919) % 2147483647) or 1
+                events.append({
+                    "kind": kind,
+                    "start_ms": t_ms,
+                    "ms": ms,
+                    "low_hz": low,
+                    "high_hz": high,
+                    "amplitude": amplitude,
+                    "decay": decay,
+                    "attack_ms": attack_ms,
+                    "seed": event_seed,
+                })
+                event_index += 1
+        t_ms += ms
+    return events
+
+
+def synthesize_consonant_noise(ms, low_hz, high_hz, amplitude,
+                               seed=20261228, decay=True, attack_ms=2.0,
+                               rate=ARTIC_SR):
+    """Deterministic band-limited unvoiced noise (numeric, no samples)."""
+    count = max(1, int(round(float(rate) * float(ms) / 1000.0)))
+    state = int(seed) & 0x7FFFFFFF or 1
+    raw = np.empty(count, dtype=np.float64)
+    for index in range(count):
+        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
+        raw[index] = (state / 0x7FFFFFFF) * 2.0 - 1.0
+    spec = np.fft.rfft(raw)
+    freqs = np.fft.rfftfreq(count, 1.0 / float(rate))
+    lo = max(80.0, min(float(low_hz), float(high_hz) - 100.0))
+    hi = max(lo + 100.0, min(float(high_hz), 0.48 * float(rate)))
+    edge = max(80.0, min(700.0, (hi - lo) * 0.25))
+    mask = np.zeros_like(freqs)
+    mask[(freqs >= lo) & (freqs <= hi)] = 1.0
+    up = (freqs >= lo) & (freqs < lo + edge)
+    mask[up] = 0.5 - 0.5 * np.cos(np.pi * (freqs[up] - lo) / edge)
+    dn = (freqs > hi - edge) & (freqs <= hi)
+    mask[dn] = 0.5 + 0.5 * np.cos(
+        np.pi * (freqs[dn] - (hi - edge)) / edge)
+    noise = np.fft.irfft(spec * mask, n=count)
+    peak = float(np.max(np.abs(noise))) or 1.0
+    noise = noise / peak
+    attack = max(1, min(count // 2, int(float(rate) * float(attack_ms) / 1000.0)))
+    env = np.ones(count, dtype=np.float64)
+    if attack > 1:
+        env[:attack] = np.linspace(0.0, 1.0, attack) ** 0.7
+    if decay:
+        env[attack:] = np.linspace(1.0, 0.0, max(1, count - attack)) ** 0.8
+    else:
+        release = max(1, min(count // 3, int(float(rate) * 0.008)))
+        env[-release:] *= np.linspace(1.0, 0.0, release)
+    out = noise * env * max(0.0, float(amplitude))
+    return out.astype(np.float32)
+
+
+class HiFiGlotVoice:
+    """Optional HiFi-Glot neural formant renderer (MIT code + weights)."""
+
+    def __init__(self, repo_path=None, checkpoint_path=None, device="cpu"):
+        repo = repo_path or os.environ.get("HIFIGLOT_REPO",
+                                           "/tmp/opencode/HiFi-Glot")
+        ckpt = checkpoint_path or os.environ.get(
+            "HIFIGLOT_CHECKPOINT",
+            "/tmp/opencode/hifiglot_model/model.safetensors")
+        if repo not in sys.path:
+            sys.path.insert(0, os.path.join(repo, "src"))
+        try:
+            import torch
+            from safetensors.torch import load_file
+            from neural_formant_synthesis.third_party.hifi_gan.env import (
+                AttrDict)
+            from neural_formant_synthesis.models import (
+                SourceFilterFormantSynthesisGenerator)
+        except Exception as exc:              # noqa: BLE001
+            raise RuntimeError(
+                "HiFi-Glot dependencies/model are not installed in this "
+                "Python environment: %s" % (exc,))
+        self.torch = torch
+        self.device = device
+        with open(os.path.join(repo, "configs", "hifiglot",
+                               "config_hifigan.json"), encoding="utf-8") as f:
+            h = AttrDict(json.load(f))
+        with open(os.path.join(repo, "configs", "hifiglot",
+                               "config_feature_map.json"), encoding="utf-8") as f:
+            fm = AttrDict(json.load(f))
+        if not os.path.exists(ckpt):
+            raise RuntimeError("HiFi-Glot checkpoint not found: %s" % ckpt)
+        self.generator = SourceFilterFormantSynthesisGenerator(
+            fm_config=fm, g_config=h, pretrained_fm=None, freeze_fm=False)
+        self.generator.load_state_dict(load_file(ckpt))
+        self.generator.eval()
+        self._norm = self._make_normaliser(h)
+
+    def _make_normaliser(self, h):
+        # Same normalisation constants as the official inference script.
+        class _N:
+            pitch_lower = 5.64385618977
+            pitch_upper = 8.96578428466
+            f3_upper = 11.731319031
+            tilt_lower, tilt_upper = -1.0, 1.0
+            centroid_lower, centroid_upper = 0.0, 22050.0
+            energy_lower, energy_upper = -40.0, 0.0
+
+            @staticmethod
+            def scale(value, upper, lower):
+                return (2.0 * (value - lower) / (upper - lower) - 1.0)
+        return _N()
+
+    def render_features(self, frames, rate=ARTIC_SR):
+        """Render [F0, F1, F2, F3, tilt, centroid, energy, voicing] rows."""
+        arr = np.asarray(frames, dtype=np.float32)
+        if arr.ndim != 2 or arr.shape[1] != 8 or arr.shape[0] == 0:
+            return np.zeros(0, dtype=np.float32)
+        torch = self.torch
+        t = torch.tensor(arr, dtype=torch.float32)
+        n = self._norm
+        pitch = n.scale(torch.log2(t[:, 0].clamp(min=20.0)),
+                        n.f3_upper, n.pitch_lower)
+        formants = torch.stack([
+            n.scale(torch.log2(t[:, 1 + j].clamp(min=50.0)),
+                    n.f3_upper, n.pitch_lower)
+            for j in range(3)], dim=-1)
+        tilt = n.scale(t[:, 4], n.tilt_upper, n.tilt_lower)
+        centroid = n.scale(t[:, 5], n.centroid_upper, n.centroid_lower)
+        energy = n.scale(t[:, 6].clamp(min=n.energy_lower),
+                         n.energy_upper, n.energy_lower)
+        voicing = t[:, 7]
+        nf = torch.stack([pitch, formants[:, 0], formants[:, 1],
+                          formants[:, 2], tilt, centroid, energy, voicing],
+                         dim=-1).transpose(0, 1).unsqueeze(0)
+        with torch.no_grad():
+            y, _ = self.generator(nf, t[:, 0].unsqueeze(0))
+        out = y.detach().cpu().squeeze().numpy().astype(np.float64)
+        out = np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
+        peak = float(np.max(np.abs(out))) if out.size else 0.0
+        if peak > 0:
+            out = out / peak * 0.8
+        return out.astype(np.float32)
+
+    def render_utterance(self, segments, smooth_width=5,
+                         with_consonants=True, consonant_duck=0.10,
+                         seed=20261228, **kwargs):
+        frames = utterance_to_feature_frames(segments, **kwargs)
+        if smooth_width and int(smooth_width) > 1:
+            frames = smooth_feature_frames(frames, width=int(smooth_width))
+        pcm = self.render_features(frames).astype(np.float64)
+        if pcm.size == 0:
+            return pcm.astype(np.float32)
+
+        events = (consonant_noise_events(segments, seed=seed)
+                  if with_consonants else [])
+        if events:
+            if consonant_duck and float(consonant_duck) > 0.0:
+                times = np.arange(pcm.size, dtype=np.float64) / float(ARTIC_SR)
+                gain = np.ones(pcm.size, dtype=np.float64)
+                ramp = 0.012
+                for event in events:
+                    t0 = float(event["start_ms"]) / 1000.0
+                    t1 = t0 + float(event["ms"]) / 1000.0
+                    duck = (np.clip((times - (t0 - ramp)) / ramp, 0.0, 1.0)
+                            * np.clip(((t1 + ramp) - times) / ramp, 0.0, 1.0))
+                    duck = 0.5 - 0.5 * np.cos(np.pi * np.clip(duck, 0.0, 1.0))
+                    gain = np.minimum(
+                        gain, 1.0 - float(consonant_duck) * duck)
+                pcm *= gain
+            for event in events:
+                noise = synthesize_consonant_noise(
+                    ms=event["ms"], low_hz=event["low_hz"],
+                    high_hz=event["high_hz"], amplitude=event["amplitude"],
+                    seed=event["seed"], decay=event["decay"],
+                    attack_ms=event["attack_ms"], rate=ARTIC_SR)
+                start = int(round(float(event["start_ms"]) / 1000.0
+                                  * ARTIC_SR))
+                if start >= pcm.size:
+                    continue
+                end = min(pcm.size, start + noise.size)
+                pcm[start:end] += noise[:end - start]
+
+        # Tiny edge fades prevent click-like onsets/offsets, but do not chop
+        # the interior of the utterance.
+        if pcm.size > 32:
+            fade = min(pcm.size // 4, int(0.008 * ARTIC_SR))
+            ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)
+            pcm[:fade] *= ramp
+            pcm[-fade:] *= ramp[::-1]
+        peak = float(np.max(np.abs(pcm))) if pcm.size else 0.0
+        if peak > 0.0:
+            pcm = pcm / peak * 0.8
+        return pcm.astype(np.float32)

@@ -1,4 +1,4 @@
-# A_Nice_Bot
+# Animaculum
 
 An embodied agent that learns the world the way a baby does: through a camera
 and a microphone. **No text input, no text output, no pre-trained chat model.**
@@ -7,6 +7,10 @@ sleeps on a rhythm to consolidate what it learned.
 
 Everything the agent holds counts as one stream of consciousness, so runtime
 state is never committed to this repository — pictures are not memories.
+
+For how the pieces fit together — the architecture, the memory system, the
+perception layer, the design principles, the glossary — see
+**[wiki/](wiki/Home.md)**.
 
 ## Layout
 
@@ -17,42 +21,29 @@ state is never committed to this repository — pictures are not memories.
 | `clean_memories.py` | Wipe all state and start from a blank mind |
 | `device.py` | A **dumb sense organ**: ships raw frames and raw audio at the host (`CAP-7`) |
 | `uplink_config.py` | Loads the deployment file: host address + shared token (`CAP-8`, `OPEN-7`) |
-| `fetch_vision_model.py` | Brings in the vision weights early, if you would rather (`OPEN-10`) |
 | `core/memory_pipeline.py` | The gate: when to memorise, when to forget, when to sleep |
 | `core/uplink.py` | HTTP/REST uplink server, standard library only (`CAP-5`, `CAP-6`) |
 | `core/host_ingest.py` | Where a remote observation is turned into a perception, then gated (`CAP-7`) |
 | `core/parameters.py` | Every number the memory system uses, with its source and how to swap it (`OPEN-13`) |
 | `core/episodes.py` | The long-term episode store sleep transfers into (`OPEN-17`) |
 | `core/sensory.py` | Camera + microphone front end, body state (awareness, load) |
-| `core/vision_model.py` | The detector IT names objects with, and why it sometimes cannot (`OPEN-10`) |
 | `core/seeing.py` / `core/hearing.py` | One store per sense, each with real forgetting |
-| `core/pure_learning.py` | Vocabulary, word patterns and concepts learned from experience |
-| `core/human_like.py` | Mood, personality, preferences, social state - holds no memories (`OPEN-19`) |
-| `core/baby_brain.py` | Developmental stages (birth → sensory → babbling → …) |
-| `core/pure_network.py` | The network itself, written in plain Python |
-| `ui/`, `gui_main.py` | Experimental GUI, will be rebuilt |
+| `core/pure_learning.py` | Sequential pattern learning — the word list, the word->definition table and the word networks are all gone (`DATA-7`) |
+| `android/` | The same device, for a phone: Camera2 frames and raw PCM, **no dependencies at all** (`CAP-1`) |
 | `test_*.py` | Test suite |
 
-There is no chat model and nothing to configure: the learning network lives
-in `core/pure_network.py` and is plain Python, because the model is one we
-train ourselves. The one thing fetched from outside is the **detector** that
-gives IT its vocabulary - NanoDet, Apache-2.0, 3.8MB, pulled into `models/` on
-first use and verified against a pinned hash (`OPEN-10`). Without it, IT falls
-back to colour-and-edge heuristics rather than going blind, and
-`python fetch_vision_model.py` brings it down ahead of time if you would
-rather not wait for it during the bot's first look at the room.
+There is no chat model and nothing to configure, and nothing at all is
+fetched from outside: the detector that used to name the frame has been
+removed (`OPEN-10` a), IT grows its own categories from regions it proposed
+itself, and there is no network file to read either — `STEP-2` writes that
+when it wires perception into learning. How perception works is in
+[wiki/Perception.md](wiki/Perception.md).
 
 ## Requirements
 
 - Python 3.11 or newer
 - `pip install -r requirements.txt` → `numpy`, `opencv-python`, `pyaudio`
 - A camera and a microphone (tests do not need either)
-
-Optional, only if you use them:
-
-```text
-pip install PySide6   # GUI: python gui_main.py
-```
 
 ## Run
 
@@ -137,25 +128,26 @@ on top of this (`CAP-6`).
 python memory_report.py
 ```
 
-The mind is held in three layers: a **focus** of six slots (what is in mind
-right now), a **recent** cache below it whose capacity is soft - crowding it
-makes everything in it age faster instead of throwing anything out - and the
+The mind is held in three layers: a **focus** of four slots (Cowan's ~4-chunk
+estimate; what is in mind right now), a
+**recent** cache below it whose capacity is soft - crowding it makes
+everything in it age faster instead of throwing anything out - and the
 **long-term episodes** sleep transfers into. Everything numeric lives in
 `core/parameters.py`, next to the paper it came from.
 
 ```text
-FOCUS   (0/6 - what is in mind right now)
+FOCUS   (0/4 - what is in mind right now)
 -----------------------------------------
   (empty)
 
 RECENT   (1 entries, soft capacity 65, load 0.02)
 -------------------------------------------------
 soft: crowding makes everything older faster, nothing is evicted
-  0.25  acc 1.00  x14  seeing   0s ago  {"objects": ["red1_object"]}
+  0.25  acc 1.00  x14  seeing   0s ago  {"what": [[0.6462799919349419, 0.0, 0.33772430942939713, ...
 
 EPISODES   (long term: what sleep decided to keep)
 --------------------------------------------------
-  acc 1.00  first 2d ago  last 2d ago  seeing   {"objects": ["red1_object"]}
+  acc 1.00  first 2d ago  last 2d ago  seeing   {"what": [[0.6462799919349419, 0.0, 0.33772430942939713, ...
 
 RHYTHM   (two-process model, OPEN-12)
 -------------------------------------
@@ -165,7 +157,7 @@ RHYTHM   (two-process model, OPEN-12)
   circadian +0.195 (+1 at 18:00, -1 at the 06:00 trough)   sort every 90 min while asleep
 
 SEEING   (long term: what it has ever seen)
-  red1_object              seen   30x  strength 1.00  since 2026-09-29 01:51
+  3                        seen   30x  strength 1.00  since 2026-09-29 01:51
 
 SLEEP LEDGER   (3 passes, newest last)
   2026-09-30 01:27:04  scheduled asleep  fell_asleep  awake  ... recent 7->6 ...
@@ -175,9 +167,11 @@ SLEEP LEDGER   (3 passes, newest last)
 ask - no strength field is stored anywhere **in the pipeline's three layers**,
 because a stored parameter is not part of a memory (`DATA-4`/`DATA-5`). The
 `SEEING` block above still prints one: the sensory ledgers keep theirs until
-`IO-6` rewires them, which `OPEN-17` explicitly parked. `human_like` - the one
-store that also held `strength`/`importance` outside the senses - lost its
-whole memory subsystem instead (`OPEN-19`).
+`IO-6` is applied to them. `human_like` - a store that also held
+`strength`/`importance` outside the senses - had its whole memory subsystem
+removed first (`OPEN-19`), and the module itself was deleted on 2026-10-31:
+with the memories gone it was a second mood next to the body, and no paper
+asked for two.
 
 **There is no sleep schedule.** `RHYTHM` shows sleep pressure against a pair
 of thresholds that the circadian signal moves up and down; crossing upward is
@@ -196,7 +190,7 @@ is safe to run while `main.py` is running.
 python -m pytest -v
 ```
 
-101 tests in about fifteen seconds. They need **only pytest** - `core/` imports
+124 tests in about fifteen seconds. They need **only pytest** - `core/` imports
 nothing outside the standard library at module level, so no camera, no
 microphone, no model weights, and no writes outside a temporary directory.
 The perception tests (`CAP-7`) additionally need `numpy` and `opencv`, both in
@@ -226,18 +220,20 @@ This is a long-running project, built one complete step at a time.
 
 - **Done:** sensory loop, salience gate, three-layer memory (focus / recent /
   long-term episodes) with a soft capacity, event segmentation by window plus
-  content shock, sleep with selective transfer and real forgetting across all
+  a content shock, sleep with selective transfer and real forgetting across all
   five stores, a two-process sleep rhythm with no schedule in it, sleeping-but-
   still-sensing behaviour, persistence across restarts, test suite with CI, and
   the first capability: an HTTP uplink other devices feed vision and hearing
   through (`CAP-5`–`CAP-8`), raw bytes on the wire, perception and the gate
-  on the host, and the first half of `OPEN-10` - perception quality: a real
-  detector names what is in the frame instead of a guess made from colour and
-  edge density, and the same detector runs on the local eye and on every
-  remote one alike.
-- **Next:** the input half of `STEP-2` - wiring what the senses perceive into
-  the learning system, which `OPEN-10` parked for exactly this step. Vision is
-  patched; hearing follows it, one sense at a time as the author asked.
+  on the host. Perception is now the agent's own (`OPEN-10` a): regions are
+  proposed from contours, colour and salience, each is described as a plain
+  vector with no word anywhere in it, and categories are grown by induction
+  instead of handed down by a detector. The early cut in event segmentation
+  is a prediction error running above the event's own baseline rather than a
+  distance from where the event began (`OPEN-21`).
+- **Next:** a day with it. Both senses are wired in, the ledgers hold only
+  what a person would hold, and `STEP-2` learns from what was memorised —
+  but nothing here has run for longer than a test.
 
 ## License
 
@@ -246,7 +242,7 @@ AGPL-3.0 — see [LICENSE](LICENSE).
 This was GPL-3.0 until 2026-10-01. The two are both open source and both
 allow commercial use; what differs is *when* you owe people your changes.
 GPL only asks when you hand out a copy, which means someone could run a
-modified A_Nice_Bot as a closed SaaS and owe nothing — and this bot is
+modified Animaculum as a closed SaaS and owe nothing — and this bot is
 nothing but a long-running networked service (`CAP-5`, `GOAL-1`). AGPL
 closes that: whoever interacts with it over a network gets the source of
 what they are talking to. `OPEN-20` records the change.

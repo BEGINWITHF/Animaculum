@@ -7,12 +7,14 @@ the paper behind each. What these tests hold down:
 D1 hearing segregates rather than merely noticing change: two tones well
 apart in frequency come back as two streams, one tone as one stream.
 
-D2 segregate before describing - the streams are the units, and the four
+D2 segregate before describing - the streams are the units, and the six
 numbers belong to a stream, not to the window.
 
-D7 exactly four descriptors, each bounded, because the induction rule
+D7 six descriptors, each bounded, because the induction rule
 measures a mean absolute difference and one unbounded dimension would
-swamp the other three.
+swamp the others. Four until 2026-10-30; F1 and F2 were added because a
+centroid collapses them into one number and two vowels merged (Peterson &
+Barney 1952).
 
 D8 nothing in a descriptor or a key names anything. `what` is floats; a
 key is a decimal string. That is DATA-7 and OPEN-21 C, and it is the whole
@@ -93,18 +95,135 @@ def test_two_well_separated_tones_come_back_as_two_streams(tmp_path):
 
 
 @needs_numpy
-def test_a_stream_is_described_by_four_bounded_numbers(tmp_path):
-    """D7: four, and bounded - the induction rule divides, not ranks."""
+def test_a_stream_is_described_by_eleven_bounded_numbers(tmp_path):
+    """D7 + OPEN-24: eleven, and bounded - the induction rule divides."""
     hearing = HearingSystem(str(tmp_path))
 
     heard = hearing.hear_samples(_tone((440.0, 1.0), (3000.0, 0.6)), 44100)
 
     assert heard["what"]
     for descriptor in heard["what"]:
-        assert len(descriptor) == 4
+        assert len(descriptor) == 11
         for value in descriptor:
             assert isinstance(value, float)
             assert 0.0 <= value <= 1.0
+
+
+@needs_numpy
+def test_a_major_chord_is_heard_as_major(tmp_path):
+    """OPEN-24: the key comes from chroma against Krumhansl-Kessler."""
+    hearing = HearingSystem(str(tmp_path))
+
+    hearing.hear_samples(_tone((261.63, 1.0), (329.63, 1.0), (392.0, 1.0)),
+                         44100)
+
+    stats = hearing.get_stats()
+    assert stats["mode"] == "major"
+    assert stats["key"] == "C"
+    assert stats["mode_confidence"] > 0.5
+
+
+@needs_numpy
+def test_a_minor_chord_is_heard_as_minor(tmp_path):
+    hearing = HearingSystem(str(tmp_path))
+
+    hearing.hear_samples(_tone((220.0, 1.0), (523.25, 1.0), (659.26, 1.0)),
+                         44100)
+
+    stats = hearing.get_stats()
+    assert stats["mode"] == "minor"
+    assert stats["key"] == "A"
+
+
+@needs_numpy
+def test_a_single_tone_has_no_key(tmp_path):
+    hearing = HearingSystem(str(tmp_path))
+
+    hearing.hear_samples(_tone((440.0, 1.0)), 44100)
+
+    stats = hearing.get_stats()
+    assert stats["mode"] is None
+    assert stats["key"] is None
+
+
+def _am(*parts, seconds=0.5, rate=44100, amplitude=20000):
+    """Tone pairs amplitude-modulated at the given rates (Hz)."""
+    import numpy as np
+    t = np.arange(int(rate * seconds)) / float(rate)
+    out = np.zeros(len(t))
+    for frequency, mod_rate in parts:
+        out += (1.0 + 0.8 * np.sin(2.0 * np.pi * mod_rate * t)) * \
+            np.sin(2.0 * np.pi * frequency * t)
+    peak = float(np.abs(out).max())
+    if peak > 0:
+        out = out / peak * amplitude
+    return out.astype("<i2")
+
+
+@needs_numpy
+def test_bands_that_rise_and_fall_together_are_one_stream(tmp_path):
+    """
+    D3 completed 2026-10-31: temporal coherence binds non-adjacent bands
+    (Shamma 2011; Teki 2013; Polver 2026 - newborns do it).  Two far-apart
+    tones modulated together are one sound, not two.
+    """
+    hearing = HearingSystem(str(tmp_path))
+
+    heard = hearing.hear_samples(_am((440.0, 5.0), (3000.0, 5.0)), 44100)
+
+    assert heard["streams"] == 1
+
+
+@needs_numpy
+def test_bands_that_move_independently_stay_apart(tmp_path):
+    hearing = HearingSystem(str(tmp_path))
+
+    heard = hearing.hear_samples(_am((440.0, 5.0), (3000.0, 9.0)), 44100)
+
+    assert heard["streams"] >= 2
+
+
+@needs_numpy
+def test_steady_tones_are_not_joined_by_coherence(tmp_path):
+    """The 2026-10-28 failure: flat envelopes carry no coherence."""
+    hearing = HearingSystem(str(tmp_path))
+
+    heard = hearing.hear_samples(_tone((440.0, 1.0), (3000.0, 1.0)), 44100)
+
+    assert heard["streams"] >= 2
+
+
+@needs_numpy
+def test_a_tone_is_voiced_and_noise_is_not(tmp_path):
+    """
+    OPEN-24: F1/F2 exist only where a vocal tract does, so the descriptor
+    says which kind of sound it is instead of leaving a missing number to
+    pretend.  Index 10 is the flag.
+    """
+    hearing = HearingSystem(str(tmp_path))
+
+    tone = hearing.hear_samples(_tone((440.0, 1.0)), 44100)
+    noise = hearing.hear_samples(_noise(), 44100)
+
+    assert tone["what"][0][10] == 1.0
+    assert noise["what"][0][10] == 0.0
+
+
+@needs_numpy
+def test_pitch_follows_the_tone(tmp_path):
+    """Index 9 is F0 on a log scale between 60 and 500 Hz (Tang 2026)."""
+    hearing = HearingSystem(str(tmp_path))
+
+    low = hearing.hear_samples(_tone((220.0, 1.0)), 44100)["what"][0][9]
+    high = hearing.hear_samples(_tone((880.0, 1.0)), 44100)["what"][0][9]
+
+    assert high > low
+
+
+def _noise(seconds=0.5, rate=44100, amplitude=8000):
+    rng = __import__("numpy").random.default_rng(3)
+    count = int(rate * seconds)
+    return (rng.normal(0.0, amplitude, count)).astype("<i2")
 
 
 @needs_numpy
@@ -331,7 +450,8 @@ def test_what_the_ear_attends_to_is_what_weighs_the_cut(tmp_path):
     arrivals = []
     real = pipeline.record
 
-    def spy(kind, payload, salience=0.5, now=None, attention=1.0):
+    def spy(kind, payload, salience=0.5, now=None, attention=1.0,
+            duration_s=None):
         arrivals.append((kind, attention))
         return real(kind, payload, salience=salience, now=now,
                     attention=attention)

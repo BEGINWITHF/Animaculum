@@ -5,8 +5,10 @@ No text input, no text output - like a real human baby
 
 import json
 import os
+import sys
 from datetime import datetime
-from core.human_like import HumanLikeSystem
+from core import parameters as P
+from core import statefile
 from core.parameters import FORGET_THRESHOLD, accessibility
 
 
@@ -48,8 +50,9 @@ class PureLearningSystem:
               vocabulary neither can even be constructed
         yes   sequential pattern learning - people do pick up what follows
               what, from experience rather than from a list
-        yes   emotion, personality, preference and social state - HumanLike
-              System, already stripped of its text store by OPEN-19
+        no    emotion, personality and mood - HumanLikeSystem was deleted on
+              2026-10-31: it had no paper behind it and duplicated the body
+              (OPEN-23) and the emotion read-out (OPEN-24), which do
 
     `core/pure_network.py` is gone with them rather than kept empty: nothing
     referenced it, and a network belongs to the day STEP-2 has perception to
@@ -60,8 +63,11 @@ class PureLearningSystem:
         self.data_dir = data_dir
         os.makedirs(data_dir, exist_ok=True)
 
-        # Human-like system
-        self.human = HumanLikeSystem(data_dir=os.path.join(data_dir, "human"))
+        # 2026-10-31: the HumanLikeSystem that used to sit here is gone.
+        # It kept a mood and a personality with no paper behind them, next to
+        # a body (OPEN-23) and an emotion read-out (OPEN-24) that both do -
+        # two answers to "how does it feel", one of them unsourced.  OPEN-9:
+        # a duplicate with no caller of its own goes.
 
         # No sensors of its own: seeing and hearing belong to SensorySystem,
         # which is the store the memory pipeline registers. A second copy here
@@ -75,41 +81,53 @@ class PureLearningSystem:
         self._load_state()
 
     def _load_state(self):
-        """Load learning state from disk"""
+        """Load learning state from disk; a corrupt file is quarantined."""
         state_file = os.path.join(self.data_dir, "learning_state.json")
-        if os.path.exists(state_file):
-            try:
-                with open(state_file, "r", encoding="utf-8") as f:
-                    state = json.load(f)
-                    # An older ledger may still carry word_to_index,
-                    # index_to_word, word_frequency, vocabulary_size and
-                    # concepts.  They are read past and never assigned: the
-                    # language is not migrated in, it is dropped, and the
-                    # next save is what actually erases it from disk.
-                    # DATA-5: no pattern may carry a score.  Older ledgers
-                    # stored `strength`; dropping it here is what migrates them.
-                    self.patterns = [
-                        {"from": p["from"], "to": p["to"],
-                         "learned_at": p.get("learned_at")
-                         or datetime.now().isoformat()}
-                        for p in state.get("patterns", [])
-                        if isinstance(p, dict) and "from" in p and "to" in p
-                    ]
-            except Exception as e:
-                print(f"Error loading state: {e}")
+        state = statefile.load(state_file)
+        if not isinstance(state, dict):
+            return
+        try:
+            # An older ledger may still carry word_to_index,
+            # index_to_word, word_frequency, vocabulary_size and
+            # concepts.  They are read past and never assigned: the
+            # language is not migrated in, it is dropped, and the
+            # next save is what actually erases it from disk.
+            # DATA-5: no pattern may carry a score.  Older ledgers
+            # stored `strength`; dropping it here is what migrates them.
+            #
+            # Format 2 (2026-10-29) prefixes keys with the sense they
+            # belong to.  A format-1 table was written without it, so
+            # its rows cannot be attributed to the eye or the ear;
+            # there is nothing to migrate them into and no honest way
+            # to keep them.  They were 39 rows of "0 -> 1" and
+            # "0 -> 0"; this drops them and says so.
+            format_seen = state.get("format", 1)
+            kept = [
+                {"from": p["from"], "to": p["to"],
+                 "learned_at": p.get("learned_at")
+                 or datetime.now().isoformat()}
+                for p in state.get("patterns", [])
+                if isinstance(p, dict) and "from" in p and "to" in p
+            ]
+            if format_seen < 2:
+                print("[learning] dropping %d pattern row(s) from an "
+                      "older format: they carried no sense" % len(kept))
+                kept = []
+            self.patterns = kept
+        except Exception as exc:            # half-migrated state is not fatal
+            sys.stderr.write("[learning] state ignored: %r\n" % (exc,))
 
     def _save_state(self):
-        """Save learning state to disk"""
+        """Save learning state to disk, atomically."""
         state_file = os.path.join(self.data_dir, "learning_state.json")
         state = {
+            "format": 2,
             "patterns": self.patterns,
             "last_updated": datetime.now().isoformat()
         }
+        statefile.save(state_file, state, indent=2)
 
-        with open(state_file, "w", encoding="utf-8") as f:
-            json.dump(state, f, indent=2, ensure_ascii=False)
-
-    def learn_pattern(self, sequence):
+    def learn_pattern(self, sequence, kind=None):
         """
         Learn a pattern from a sequence of whatever just happened.
 
@@ -117,9 +135,16 @@ class PureLearningSystem:
         `learned_at` forward, and availability is derived from that clock
         (DATA-5 - a memory may not carry a parameter of its own; the curve is
         computed, never stored, per parameter-values section 4).
+
+        `kind` names the sense the keys came from and is put into the stored
+        pair.  It has to be there: a key is an index into one ledger, and
+        vision and hearing both number from zero, so an unprefixed "0 -> 1"
+        could be either.  Until 2026-10-29 the table was exactly that
+        ambiguous, and every row in it was unreadable.
         """
+        prefix = "%s:" % kind if kind else ""
         for i in range(len(sequence) - 1):
-            pair = (sequence[i], sequence[i + 1])
+            pair = (prefix + str(sequence[i]), prefix + str(sequence[i + 1]))
 
             found = False
             for p in self.patterns:
@@ -137,7 +162,7 @@ class PureLearningSystem:
 
         self._save_state()
 
-    def learn_from(self, entry, induction):
+    def learn_from(self, entry, induction, surprise=None):
         """
         The input half of STEP-2 (OPEN-10): learn from an observation that
         was memorised, and from no other.
@@ -155,22 +180,36 @@ class PureLearningSystem:
         regions joined, in the order they caught the eye: internal indices
         that hold no content (OPEN-21 C), which is why they can stand for
         "the same thing met again" without ever naming it.
+
+        `surprise` is the observation's prediction error, when the caller has
+        one (OPEN-23, 2026-10-30).  Schultz, Dayan & Montague 1997: learning
+        is driven by *changes* in expectation, so an outcome that was fully
+        predicted updates nothing (delta = 0).  The floor decides what
+        "fully predicted" means for a 19-number descriptor and is an
+        ASSUMPTION.  Passing None keeps the old behaviour - learn from
+        everything that was memorised - which is what the tests that predate
+        this clause assert.
         """
         if entry is None:
             return
-        self.learn_pattern(induction)
+        if surprise is not None and float(surprise) < P.RPE_FLOOR:
+            # Nothing was unexpected, so there is nothing to learn here.
+            return
+        # The sense goes into the key.  Without it the eye's "0 -> 1" and
+        # the ear's "0 -> 1" became the same row, and a table that cannot
+        # say which sense it is describing cannot describe anything.
+        self.learn_pattern(induction, kind=entry.get("kind"))
 
     def get_stats(self):
         """Get learning statistics"""
         return {
             "patterns_learned": len(self.patterns),
-            "human_like": self.human.get_stats()
         }
 
     # ------------------------------------------------------------------
     # Forgetting during sleep (called by MemoryPipeline.sleep)
     # ------------------------------------------------------------------
-    def forget_pass(self, max_patterns=2000):
+    def forget_pass(self, max_patterns=10000):
         """
         Sleep-time pruning, called by MemoryPipeline.sleep().
 

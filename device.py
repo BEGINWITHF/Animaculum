@@ -25,6 +25,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 import uplink_config
 
@@ -60,6 +61,9 @@ def headers_for(cfg, content_type, extra=None):
 
 def push(cfg, content_type, body, extra=None):
     """POST one raw observation.  Raises PushFailed with a usable message."""
+    extra = dict(extra or {})
+    # A retried upload is the same observation, not a new one (2026-10-31).
+    extra.setdefault("X-Observation-Id", uuid.uuid4().hex)
     request = urllib.request.Request(
         base_url(cfg) + "/v1/observations",
         data=body,

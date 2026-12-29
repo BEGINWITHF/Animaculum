@@ -1,0 +1,8 @@
+{
+  "provider": "local",
+  "model": "bonsai-27b",
+  "endpoint": "http://100.116.52.73:11435",
+  "timeout_s": 60,
+  "think": false,
+  "max_tokens": 128
+}

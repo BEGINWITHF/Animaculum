@@ -11,6 +11,7 @@ Run:
 import json
 import os
 import sys
+import time
 from datetime import datetime
 
 import pytest
@@ -25,12 +26,24 @@ from core.memory_pipeline import (
 )
 from core.parameters import accessibility
 from core import parameters as P
+from core.body import Body
 from core.episodes import LongTermEpisodes
 from core.hearing import HearingSystem
 from core.seeing import SeeingSystem
-from core.human_like import HumanLikeSystem
 from core.pure_learning import PureLearningSystem
 from core.sensory import SensorySystem
+
+
+def local_epoch(hour, minute=0):
+    """
+    An epoch whose *local* wall clock reads hour:minute.
+
+    `mktime` takes a local-time tuple, which is what a chronotype is stated
+    in; `hour * 3600` would be UTC and would quietly test a different hour
+    on every machine east or west of Greenwich.
+    """
+    stamp = time.mktime((2026, 6, 1, hour, minute, 0, 0, 0, -1))
+    return stamp
 
 
 def new_pipeline(tmp_path, **policy):
@@ -253,14 +266,82 @@ def test_pressure_accumulates_slowly_and_recovers_fast(tmp_path):
 
 def test_thresholds_follow_the_circadian_rhythm(tmp_path):
     """H+(t) = H0+ + a*C(t), H-(t) = H0- + a*C(t) - Skeldon 2025 eq. 7/8."""
-    trough = P.thresholds(P.CIRCADIAN_MIN_PHASE_S)
-    peak = P.thresholds(P.CIRCADIAN_MIN_PHASE_S + 12 * 3600)
-    assert P.circadian_signal(P.CIRCADIAN_MIN_PHASE_S) == -1.0
-    assert P.circadian_signal(P.CIRCADIAN_MIN_PHASE_S + 12 * 3600) == 1.0
+    # The trough is at 06:00 *local*, so the epoch is built from the wall
+    # clock, not written as 6*3600 (which is 06:00 UTC - 14:00 in UTC+8).
+    trough_at = local_epoch(6)
+    peak_at = local_epoch(18)
+    trough = P.thresholds(trough_at)
+    peak = P.thresholds(peak_at)
+    assert P.circadian_signal(trough_at) == pytest.approx(-1.0, abs=1e-9)
+    assert P.circadian_signal(peak_at) == pytest.approx(1.0, abs=1e-9)
     assert trough[0] == pytest.approx(P.H_WAKE - P.CIRCADIAN_AMPLITUDE)
     assert peak[0] == pytest.approx(P.H_WAKE + P.CIRCADIAN_AMPLITUDE)
     # the gap never closes: that is what makes "startled awake" possible
     assert all(up > lo for up, lo in (trough, peak))
+
+
+def test_the_trough_is_at_six_in_the_morning_here_not_in_utc():
+    """
+    The chronotype is a local-time statement (2026-10-29).
+
+    Reading the phase straight off the epoch made the trough 06:00 UTC; on
+    this machine that is 14:00, so the bot's biological night landed in the
+    working day and it stayed up until breakfast.  Nothing measured it until
+    somebody looked at the clock and asked why it was awake at midnight.
+    """
+    assert P.circadian_signal(local_epoch(6)) == pytest.approx(-1.0, abs=1e-9)
+    assert P.circadian_signal(local_epoch(14)) != pytest.approx(-1.0, abs=0.1)
+
+
+def test_sleep_pressure_is_charged_per_event_not_per_observation(tmp_path):
+    """
+    Found 2026-10-31.  `record()` runs for every passing frame, and pressure
+    was charged on all of them, so it followed the device's frame rate rather
+    than the day: one frame a second of ever-changing film put the bot to
+    sleep in 5.5 minutes, and the live ledger shows four sleeps and two
+    startle-wakes in the two hours it was fed.
+    """
+    p = new_pipeline(tmp_path)
+    p.body = Body(now=0.0)
+    p.pressure = 0.2
+    p.pressure_ts = 0.0
+
+    before = p.pressure
+    for second in range(10):          # ten observations, one 30 s window
+        p.record("hearing", {"what": [[0.1] * 11]}, salience=1.0,
+                 now=float(second))
+    one_event = p.pressure - before
+    assert one_event == pytest.approx(P.PRESSURE_PER_EVENT * 1.5, rel=0.02)
+
+    # crossing the window opens a second event, and that one is charged
+    p.record("hearing", {"what": [[0.2] * 11]}, salience=1.0, now=31.0)
+    assert p.pressure - before == pytest.approx(
+        2 * P.PRESSURE_PER_EVENT * 1.5, rel=0.02)
+
+
+def test_a_busy_four_hours_do_not_halve_the_day(tmp_path):
+    """
+    Two new events a minute (the 30 s window), every one of them novel, for
+    four hours: pressure must stay in nudge territory rather than saturate.
+    """
+    p = new_pipeline(tmp_path)
+    p.body = Body(now=0.0)
+    p.pressure = P.H_SLEEP
+    p.pressure_ts = 0.0
+    p.last_sleep_ts = 0.0
+    p.state_since = 0.0
+
+    slept = None
+    for event in range(4 * 60 * 2):
+        now = event * 30.0 + 1.0
+        p.record("hearing", {"what": [[0.001 * (event + 1)] * 11]},
+                 salience=1.0, now=now)
+        if p.transition(now) == "fell_asleep":
+            slept = now
+            break
+
+    assert slept is None
+    assert p.pressure < P.H_WAKE
 
 
 def test_it_falls_asleep_when_pressure_passes_the_upper_threshold(tmp_path):
@@ -454,33 +535,35 @@ def test_a_severe_observation_startles_the_bot_awake(tmp_path):
     p = new_pipeline(tmp_path)          # shipped AROUSAL_S, not a test value
     p.asleep = True
     p.pressure = 0.6
-    p.pressure_ts = 21600.0
-    p.last_sleep_ts = 21500.0
+    at = local_epoch(6)                 # 06:00 local, not 06:00 UTC
+    p.pressure_ts = at
+    p.last_sleep_ts = at - 100
 
     entry = p.record("seeing", {"objects": ["intruder"]},
-                     salience=0.95, now=21600.0)
+                     salience=0.95, now=at)
 
     assert entry is not None
     assert p.asleep is False
     assert p.startle_count == 1
-    assert p.aroused_until == 21600.0 + P.AROUSAL_S      # 10 min, author's call
+    assert p.aroused_until == at + P.AROUSAL_S      # 10 min, author's call
 
     # Skeldon's "wake effort": pressure still says sleep, the arousal holds it
-    assert p.due(21630.0) is False
+    assert p.due(at + 30) is False
     # ...and once that expires the model decides again
-    assert p.due(21600.0 + P.AROUSAL_S + 1.0) is True
+    assert p.due(at + P.AROUSAL_S + 1.0) is True
 
 
 def test_startle_wake_effort_can_expire(tmp_path):
+    at = local_epoch(6)
     p = new_pipeline(tmp_path, arousal_s=0.0)
     p.asleep = True
     p.pressure = 1.0
-    p.pressure_ts = 21600.0
+    p.pressure_ts = at
 
-    p.record("seeing", {"objects": ["fire"]}, salience=0.95, now=21600.0)
+    p.record("seeing", {"objects": ["fire"]}, salience=0.95, now=at)
     assert p.asleep is False
     # no wake effort -> the two-process model puts it back to sleep at once
-    assert p.due(21601.0) is True
+    assert p.due(at + 1.0) is True
 
 
 # ---------------------------------------------------------------------------
@@ -544,7 +627,7 @@ def test_long_term_stores_only_the_five_episode_fields(tmp_path):
     ep = p.episodes.find("seeing", {"objects": ["cup"], "where": "desk"})
     assert ep is not None
     assert set(ep) == {"when_first", "when_last_rehearsed",
-                       "where", "what", "kind"}
+                       "where", "what", "kind", "summary", "bound"}
     assert ep["where"] == "desk"
     assert ep["when_first"] == 1000.0
 
@@ -559,6 +642,401 @@ def test_long_term_refreshes_instead_of_duplicating(tmp_path):
     assert store.promote(entry, now=900.0) is True
     assert store.count() == 1
     assert store.find("seeing", {"objects": ["cup"]})["when_last_rehearsed"] == 900.0
+
+
+def test_long_term_is_written_once_per_pass_not_once_per_entry(tmp_path):
+    """
+    Promotion used to rewrite episodes.json for every entry it took: a sleep
+    pass that transferred 300 entries wrote 22 MB and spent 3.1 s holding the
+    lock the senses need (measured 2026-10-31).
+    """
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=500)
+    for i in range(20):
+        store.promote({"kind": "seeing", "payload": {"n": i},
+                       "when_first": 100.0}, now=200.0)
+    assert store.count() == 20
+
+    # nothing is on disk until the pass says so
+    assert not (tmp_path / "mem" / "episodes.json").exists()
+    store.save()
+    assert (tmp_path / "mem" / "episodes.json").exists()
+
+    reloaded = LongTermEpisodes(str(tmp_path / "mem"), budget=500)
+    assert reloaded.count() == 20
+    # a second save with no changes is not a write
+    before = (tmp_path / "mem" / "episodes.json").stat().st_mtime_ns
+    store.save()
+    assert (tmp_path / "mem" / "episodes.json").stat().st_mtime_ns == before
+
+
+def test_an_event_keeps_the_first_frame_and_a_gist(tmp_path):
+    """
+    2026-10-31 / OPEN-17 amendment: `what` is the verbatim trace (the frame
+    the event opened on) and `summary` is the gist (the event model).  A
+    person keeps both, independently (Reyna 2016) - so one must not replace
+    the other.
+    """
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    first = [0.0] * 11
+    # A small change stays inside the event: 0.05 is under SHOCK_FLOOR, so no
+    # early cut reopens it (the baseline starts at zero, so anything at or
+    # above the floor cuts).
+    second = [0.05] * 11
+
+    p.record("hearing", {"what": [first]}, salience=0.9, now=0.0)
+    p.record("hearing", {"what": [second]}, salience=0.9, now=10.0)
+
+    entry = p.consciousness[0]
+    assert entry["payload"]["what"] == [first]          # verbatim: unchanged
+    assert 0.0 < entry["summary"][0] < 0.1              # gist: moved a little
+
+
+def test_the_gist_is_finalised_when_the_event_closes(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    p.record("hearing", {"what": [[0.0] * 11]}, salience=0.9, now=0.0)
+    p.record("hearing", {"what": [[0.05] * 11]}, salience=0.9, now=10.0)
+    gist = list(p.consciousness[0]["summary"])
+    assert 0.0 < gist[0] < 0.1
+
+    p.record("hearing", {"what": [[0.5] * 11]}, salience=0.9, now=31.0)
+    assert p.consciousness[0]["summary"] == gist        # closed: frozen
+    assert p.consciousness[-1]["summary"] == [0.5] * 11  # new event's gist
+
+
+def test_the_episode_carries_both_traces(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0,
+                     promote_min_age=0.0, replay_salience=0.0)
+    p.record("hearing", {"what": [[0.0] * 11]}, salience=0.9, now=0.0)
+    p.record("hearing", {"what": [[0.05] * 11]}, salience=0.9, now=10.0)
+    p.sleep(now=20.0, reason="test")
+
+    episode = p.episodes.episodes[0]
+    assert episode["what"] == {"what": [[0.0] * 11]}
+    assert episode["summary"][0] > 0.0
+    assert "summary" in episode
+
+
+def test_an_old_episode_loads_with_no_summary(tmp_path):
+    root = tmp_path / "mem"
+    root.mkdir()
+    (root / "episodes.json").write_text(json.dumps({"episodes": [{
+        "when_first": 1.0, "when_last_rehearsed": 2.0, "where": None,
+        "what": {"what": [[0.0] * 11]}, "kind": "hearing",
+    }]}), encoding="utf-8")
+
+    store = LongTermEpisodes(str(root), budget=500)
+    assert store.episodes[0]["summary"] is None      # not fabricated
+
+
+def test_a_cue_finds_a_similar_episode_without_an_exact_key(tmp_path):
+    """
+    OPEN-25: retrieval is cue-dependent, not a byte lookup.  A cue near an
+    episode's content must find it even though `find()` returns None; the
+    exact key is what storage uses, not what recall uses.
+    """
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    episode = {
+        "kind": "hearing", "payload": {"what": [[0.0] * 11]},
+        "when_first": 1000.0, "summary": None,
+    }
+    store.promote(episode, now=1000.0, context=[0.0] * 11)
+
+    cue = {"what": [[0.1] * 11]}
+    assert store.find("hearing", cue) is None
+    hits = store.retrieve("hearing", cue, context=[0.0] * 11, now=1000.0)
+    assert hits
+    assert hits[0]["episode"] is store.episodes[0]
+    assert hits[0]["content"] == pytest.approx(0.9)
+
+
+def test_context_decides_between_two_similar_episodes(tmp_path):
+    """Godden & Baddeley 1975: the same cue lands differently in another place."""
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "seeing", "payload": {"what": [[0.00] * 19]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 19)
+    store.promote({"kind": "seeing", "payload": {"what": [[0.05] * 19]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[1.0] * 19)
+
+    cue = {"what": [[0.02] * 19]}
+    same_place = store.retrieve("seeing", cue, context=[0.0] * 19, now=1000.0)
+    other_place = store.retrieve("seeing", cue, context=[1.0] * 19, now=1000.0)
+
+    assert same_place[0]["episode"]["what"]["what"] == [[0.0] * 19]
+    assert other_place[0]["episode"]["what"]["what"] == [[0.05] * 19]
+
+
+def test_an_episode_without_a_context_is_still_reachable(tmp_path):
+    """Old episodes predate the index; no context is not a mismatch."""
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.0, "summary": None}, now=1000.0)
+
+    hits = store.retrieve("hearing", {"what": [[0.1] * 11]},
+                          context=[1.0] * 11, now=1000.0)
+    assert hits and hits[0]["context"] == 1.0
+
+
+def test_a_retrieved_episode_is_rehearsed(tmp_path):
+    """Roediger & Karpicke 2006: a successful retrieval changes what survives."""
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+    episode = store.episodes[0]
+    assert episode["when_last_rehearsed"] == 1000.0
+
+    store.rehearse(episode, now=2000.0)
+    assert episode["when_last_rehearsed"] == 2000.0
+
+
+def test_the_context_index_survives_a_restart(tmp_path):
+    root = str(tmp_path / "mem")
+    store = LongTermEpisodes(root, budget=100)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.25] * 11)
+    store.save()
+
+    again = LongTermEpisodes(root, budget=100)
+    hits = again.retrieve("hearing", {"what": [[0.1] * 11]},
+                          context=[0.25] * 11, now=1000.0)
+    assert hits and hits[0]["context"] == pytest.approx(1.0)
+
+
+def test_a_new_event_retrieves_and_rehearses_an_old_episode(tmp_path):
+    """The retrieval process is wired into recording, not left as an API."""
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    p.episodes.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                        "when_first": 0.0, "summary": None},
+                       now=0.0, context=[0.0] * 11)
+
+    p.record("hearing", {"what": [[0.1] * 11]}, salience=0.9, now=10.0)
+
+    assert p.episodes.episodes[0]["when_last_rehearsed"] == 10.0
+
+
+def test_a_retrieved_winner_suppresses_its_close_rival(tmp_path):
+    """Anderson, Bjork & Bjork 1994: remembering one member hurts the others."""
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.10] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+
+    cue = {"what": [[0.02] * 11]}
+    hits = store.retrieve("hearing", cue, context=[0.0] * 11, now=1000.0)
+    assert len(hits) == 2
+    winner_key, loser_key = hits[0]["key"], hits[1]["key"]
+
+    store.suppress_competitors(hits, now=1000.0)
+    assert store.suppression_of(winner_key, 1000.0) == 0.0
+    assert store.suppression_of(loser_key, 1000.0) == pytest.approx(0.25)
+
+    again = store.retrieve("hearing", cue, context=[0.0] * 11, now=1000.0)
+    assert again[0]["key"] == winner_key
+    assert again[1]["score"] < hits[1]["score"]
+
+
+def test_retrieval_suppression_recovers_and_never_touches_the_episode(tmp_path):
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.10] * 11]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+    cue = {"what": [[0.02] * 11]}
+    hits = store.retrieve("hearing", cue, context=[0.0] * 11, now=1000.0)
+    loser_key = hits[1]["key"]
+    before = dict(hits[1]["episode"])
+
+    store.suppress_competitors(hits, now=1000.0)
+    later = store.suppression_of(loser_key, 1000.0 + 600.0)
+    gone = store.suppression_of(loser_key, 1000.0 + 6000.0)
+    assert 0.0 < later < 0.25
+    assert gone < 0.001
+    assert hits[1]["episode"] == before      # suppression is an index, not a field
+
+
+def test_prediction_is_kept_on_several_horizons(tmp_path):
+    """OPEN-28: the next quarter-second and the next ten seconds are not one window."""
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    for step in range(4):
+        p.record("hearing", {"what": [[0.0] * 11]}, salience=0.9,
+                 now=float(step))
+
+    assert set(p.last_prediction) == set(P.PREDICTION_HORIZONS_S)
+    assert p.last_confidence > 0.9          # a perfectly steady stream
+    assert p.last_novelty == pytest.approx(0.0)
+
+
+def test_a_prediction_failure_lowers_confidence_and_raises_novelty(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    for step in range(6):
+        p.record("hearing", {"what": [[0.0] * 11]}, salience=0.9,
+                 now=float(step))
+    steady = p.last_confidence
+    p.record("hearing", {"what": [[1.0] * 11]}, salience=0.9, now=6.0)
+
+    assert p.last_confidence < steady
+    assert p.last_novelty > 0.0
+
+
+def test_prediction_state_survives_a_restart(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    for step in range(3):
+        p.record("hearing", {"what": [[0.2] * 11]}, salience=0.9,
+                 now=float(step))
+    p.save()
+
+    again = new_pipeline(tmp_path, min_salience=0.0)
+    assert again.predictors
+    assert set(again.predictors["hearing"]) == {
+        str(h) for h in P.PREDICTION_HORIZONS_S}
+
+
+def test_a_sight_and_a_sound_that_coincide_get_a_small_lift(tmp_path):
+    """OPEN-32: a coincident pair is weighted more than either alone."""
+    both = new_pipeline(tmp_path / "both", min_salience=0.0)
+    both.record("seeing", {"what": [[0.0] * 11]}, salience=0.10, now=0.0)
+    entry = both.record("hearing", {"what": [[1.0] * 11]},
+                        salience=0.10, now=0.0, duration_s=1.0)
+
+    alone = new_pipeline(tmp_path / "alone", min_salience=0.0)
+    solo = alone.record("hearing", {"what": [[1.0] * 11]},
+                        salience=0.10, now=0.0, duration_s=1.0)
+
+    assert entry["salience"] == pytest.approx(
+        solo["salience"] + P.MULTISENSORY_SALIENCE_BOOST)
+
+
+def test_a_sight_and_a_sound_far_apart_get_no_lift(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    p.record("seeing", {"what": [[0.0] * 11]}, salience=0.10, now=0.0)
+    entry = p.record("hearing", {"what": [[1.0] * 11]},
+                     salience=0.10, now=5.0, duration_s=1.0)
+
+    assert entry["salience"] == pytest.approx(0.10)
+
+
+def test_a_sound_block_covers_a_sight_that_arrives_during_it(tmp_path):
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    p.record("hearing", {"what": [[1.0] * 11]}, salience=0.10,
+             now=0.0, duration_s=1.0)
+    entry = p.record("seeing", {"what": [[0.0] * 11]},
+                     salience=0.10, now=0.50)
+
+    assert entry["salience"] == pytest.approx(
+        0.10 + P.MULTISENSORY_SALIENCE_BOOST)
+
+
+def test_a_partial_temporal_gap_gets_a_partial_binding(tmp_path):
+    """OPEN-32's posterior is graded, not a binary bound/unbound."""
+    p = new_pipeline(tmp_path, min_salience=0.0)
+    p.record("seeing", {"what": [[0.0] * 11]}, salience=0.10, now=0.0)
+    entry = p.record("hearing", {"what": [[1.0] * 11]},
+                     salience=0.10, now=0.10, duration_s=0.0)
+
+    assert 0.10 < entry["salience"] < 0.10 + P.MULTISENSORY_SALIENCE_BOOST
+
+
+def test_a_retrieved_episode_brings_its_other_modality_with_it(tmp_path):
+    """OPEN-35: temporal binding at recall, without merging the episodes."""
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "seeing", "payload": {"what": [[0.0] * 19]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 19)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.10, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+
+    hits = store.retrieve("seeing", {"what": [[0.01] * 19]},
+                          context=[0.0] * 19, now=1000.0)
+    assert hits
+    assert [e["kind"] for e in hits[0]["bound"]] == ["hearing"]
+
+
+def test_a_sound_far_from_the_sight_is_not_bound(tmp_path):
+    store = LongTermEpisodes(str(tmp_path / "mem"), budget=100)
+    store.promote({"kind": "seeing", "payload": {"what": [[0.0] * 19]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 19)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1005.0, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+
+    hits = store.retrieve("seeing", {"what": [[0.01] * 19]},
+                          context=[0.0] * 19, now=1000.0)
+    assert hits[0]["bound"] == []
+
+
+def test_cross_modal_binding_is_persisted_on_both_episodes(tmp_path):
+    """OPEN-37: the link is durable, not only computed at recall time."""
+    root = str(tmp_path / "mem")
+    store = LongTermEpisodes(root, budget=100)
+    store.promote({"kind": "seeing", "payload": {"what": [[0.0] * 19]},
+                   "when_first": 1000.0, "summary": None},
+                  now=1000.0, context=[0.0] * 19)
+    store.promote({"kind": "hearing", "payload": {"what": [[0.0] * 11]},
+                   "when_first": 1000.10, "summary": None},
+                  now=1000.0, context=[0.0] * 11)
+
+    seeing = store.find("seeing", {"what": [[0.0] * 19]})
+    hearing = store.find("hearing", {"what": [[0.0] * 11]})
+    assert len(seeing["bound"]) == 1
+    assert len(hearing["bound"]) == 1
+    store.save()
+
+    again = LongTermEpisodes(root, budget=100)
+    seeing = again.find("seeing", {"what": [[0.0] * 19]})
+    hearing = again.find("hearing", {"what": [[0.0] * 11]})
+    assert len(seeing["bound"]) == 1
+    assert len(hearing["bound"]) == 1
+
+
+def test_a_corrupt_episode_store_is_quarantined(tmp_path):
+    root = tmp_path / "mem"
+    root.mkdir()
+    (root / "episodes.json").write_text('{"episodes": [', encoding="utf-8")
+
+    store = LongTermEpisodes(str(root), budget=500)
+    assert store.count() == 0
+    assert len(list(root.glob("episodes.json.corrupt-*"))) == 1
+
+
+def test_a_corrupt_hearing_ledger_is_quarantined(tmp_path):
+    """The three sensory ledgers used to swallow a parse error silently."""
+    root = tmp_path / "hearing"
+    root.mkdir()
+    (root / "hearing_state.json").write_text("{", encoding="utf-8")
+
+    hearing = HearingSystem(str(root))
+    assert hearing.get_stats()["sound_categories"] == 0
+    assert len(list(root.glob("hearing_state.json.corrupt-*"))) == 1
+
+
+def test_a_corrupt_seeing_ledger_is_quarantined(tmp_path):
+    root = tmp_path / "seeing"
+    root.mkdir()
+    (root / "seeing_state.json").write_text('{"known_objects": ', encoding="utf-8")
+
+    seeing = SeeingSystem(str(root))
+    assert seeing.get_stats()["unique_objects"] == 0
+    assert len(list(root.glob("seeing_state.json.corrupt-*"))) == 1
+
+
+def test_a_corrupt_learning_ledger_is_quarantined(tmp_path):
+    root = tmp_path / "brain"
+    root.mkdir()
+    (root / "learning_state.json").write_text("[", encoding="utf-8")
+
+    brain = PureLearningSystem(str(root))
+    assert brain.get_stats()["patterns_learned"] == 0
+    assert len(list(root.glob("learning_state.json.corrupt-*"))) == 1
 
 
 def test_long_term_forgets_by_the_curve_and_respects_budget(tmp_path):
@@ -640,80 +1118,56 @@ def test_ledger_survives_a_restart(tmp_path):
 
 def test_hearing_forget_pass_really_deletes(tmp_path):
     h = HearingSystem(str(tmp_path))
-    h.auditory_memory = {
-        "weak": {"strength": 0.01, "times_heard": 1},
-        "strong": {"strength": 0.9, "times_heard": 20},
-    }
-    h.known_sounds = {
-        "rare": {"times_heard": 1, "strength": 0.01},
-        "common": {"times_heard": 5, "strength": 0.5},
-    }
-    h.words_recognized = [str(i) for i in range(1000)]
+    for index in range(600):
+        h.auditory_ledger[str(index)] = {
+            "first_seen": "2026-10-29T00:00:00",
+            "times_seen": index + 1,
+            "simulation": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+        }
 
-    report = h.forget_pass(max_words=100)
+    report = h.forget_pass(max_auditory=10)
 
-    assert "weak" not in h.auditory_memory
-    assert "strong" in h.auditory_memory
-    assert "rare" not in h.known_sounds
-    assert "common" in h.known_sounds
-    assert len(h.words_recognized) == 100
-    assert report["known_sounds"] == 1
+    assert len(h.auditory_ledger) == 10
+    assert report["auditory_ledger"] == 590
+    # What survives is what was met most often: forgetting here is a row
+    # gone, not a score lowered - a store which only lowers strength never
+    # forgets anything (register_stores).
+    assert "599" in h.auditory_ledger
+    assert "0" not in h.auditory_ledger
 
     # and it is written to disk, otherwise sleep was theatre
     reloaded = HearingSystem(str(tmp_path))
-    assert "strong" in reloaded.auditory_memory
+    assert len(reloaded.auditory_ledger) == 10
 
 
 def test_seeing_forget_pass_really_deletes(tmp_path):
     s = SeeingSystem(str(tmp_path))
-    s.known_objects = {
-        "forgettable": {"times_seen": 1, "memory_strength": 0.01},
-        "memorable": {"times_seen": 30, "memory_strength": 0.9},
-    }
+    for index in range(600):
+        s.known_objects[str(index)] = {
+            "first_seen": "2026-10-29T00:00:00",
+            "times_seen": index + 1,
+            "simulation": [0.1] * 19,
+        }
     s.things_seen = [{"n": i} for i in range(1000)]
 
-    report = s.forget_pass(max_things=50)
+    report = s.forget_pass(max_objects=10, max_things=50)
 
-    assert "forgettable" not in s.known_objects
-    assert "memorable" in s.known_objects
+    # A budget, kept by how often a category was met - familiarity, which is
+    # what a person has (DATA-5), and the same shape hearing already uses.
+    assert len(s.known_objects) == 10
+    assert report["known_objects"] == 590
+    assert "599" in s.known_objects
+    assert "0" not in s.known_objects
+
     assert len(s.things_seen) == 50
     assert report["things_seen"] == 950
 
+    # and it is written to disk, otherwise sleep was theatre
     reloaded = SeeingSystem(str(tmp_path))
-    assert "memorable" in reloaded.known_objects
-
-
-def test_human_like_keeps_state_but_holds_no_memories(tmp_path):
-    """OPEN-19 (author 2026-09-30: delete the memory subsystem as a whole)."""
-    h = HumanLikeSystem(str(tmp_path))
-
-    # the four members of a memory subsystem are gone, not just empty
-    assert not hasattr(h, "interaction_memories")
-    assert not hasattr(h, "long_term_memories")
-    assert not hasattr(h, "forget_pass")
-    assert not hasattr(h, "sleep_like_consolidation")
-
-    # ...while state a brain does have still works and still persists
-    h.process_input("hello there", "world")
-    reloaded = HumanLikeSystem(str(tmp_path))
-    assert reloaded.personality == h.personality
-    assert reloaded.emotions["happy"].intensity == h.emotions["happy"].intensity
-    assert reloaded.social_context["conversation_count"] == 1
-
-
-def test_human_state_file_carries_no_parameter_fields(tmp_path):
-    """DATA-5: after a save, no `strength` / `importance` may be on disk."""
-    h = HumanLikeSystem(str(tmp_path))
-    h.process_input("hi", "world")
-
-    path = os.path.join(str(tmp_path), "human_state.json")
-    with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-
-    assert "interaction_memories" not in text
-    assert "long_term_memories" not in text
-    assert "emotional_impact" not in text
-    assert '"replay_count"' not in text
+    assert len(reloaded.known_objects) == 10
+    # DATA-5: even a file written before the field was removed comes back
+    # without it, because it is stripped on the way in.
+    assert "memory_strength" not in next(iter(reloaded.known_objects.values()))
 
 
 def test_pure_learning_forgets_by_the_curve_not_by_a_score(tmp_path):
@@ -762,9 +1216,16 @@ def test_rehearsing_a_pattern_only_moves_its_clock(tmp_path):
     assert set(ai.patterns[0]) == {"from", "to", "learned_at"}
 
 
-def test_legacy_patterns_lose_their_strength_on_load(tmp_path):
-    """A file written before OPEN-19 and before DATA-7 must migrate, not keep
-    either the score or the language."""
+def test_a_legacy_table_is_dropped_and_its_vocabulary_is_not_written_back(
+        tmp_path):
+    """
+    A file written before DATA-7 carries words; one written before format 2
+    carries rows that do not say which sense they came from.  Neither can be
+    kept: the first was ruled out by DATA-7 read A, and the second cannot be
+    attributed to the eye or the ear because the information is not in it.
+    What must still hold is that the vocabulary is read past and never
+    written back.
+    """
     ai = PureLearningSystem(str(tmp_path))
     state_file = os.path.join(str(tmp_path), "learning_state.json")
     with open(state_file, "w", encoding="utf-8") as fh:
@@ -778,7 +1239,7 @@ def test_legacy_patterns_lose_their_strength_on_load(tmp_path):
 
     reloaded = PureLearningSystem(str(tmp_path))
 
-    assert set(reloaded.patterns[0]) == {"from", "to", "learned_at"}
+    assert reloaded.patterns == []
 
     # the vocabulary is read past, never assigned - and the next save is what
     # actually erases it from the file (DATA-7 read A)
@@ -788,6 +1249,22 @@ def test_legacy_patterns_lose_their_strength_on_load(tmp_path):
     for banned in ("word_to_index", "index_to_word", "word_frequency",
                    "vocabulary_size", "concepts"):
         assert banned not in saved, f"{banned} was written back"
+
+
+def test_a_score_is_still_stripped_from_a_current_table(tmp_path):
+    """DATA-5 did not go away with the format change: no row carries a score."""
+    state_file = os.path.join(str(tmp_path), "learning_state.json")
+    with open(state_file, "w", encoding="utf-8") as fh:
+        json.dump({
+            "format": 2,
+            "patterns": [{"from": "seeing:1", "to": "seeing:2",
+                          "strength": 7,
+                          "learned_at": datetime.now().isoformat()}],
+        }, fh)
+
+    reloaded = PureLearningSystem(str(tmp_path))
+
+    assert set(reloaded.patterns[0]) == {"from", "to", "learned_at"}
 
 
 def test_pruning_only_ever_touches_patterns(tmp_path):
@@ -800,15 +1277,52 @@ def test_pruning_only_ever_touches_patterns(tmp_path):
     assert set(report) == {"patterns"}
 
 
-def test_sensory_history_is_capped(tmp_path):
+def test_sleep_resets_the_body(tmp_path):
+    """
+    The `sensory_history` buffer is gone with IO-6 (its only writer took a
+    text payload); what sleep still owes the body is the reset, and it has
+    to reach the disk or the night was theatre.
+    """
     s = SensorySystem(str(tmp_path))
-    s.sensory_history = [{"n": i} for i in range(1000)]
     s.sensory_load = 0.9
+    s.fatigue_level = 0.8
 
-    s.forget_pass(max_history=100)
+    s.forget_pass()
 
-    assert len(s.sensory_history) == 100
     assert s.sensory_load == 0.0
+    assert s.fatigue_level == pytest.approx(0.3)
+    assert SensorySystem(str(tmp_path)).sensory_load == 0.0
+
+
+def test_an_old_payload_loses_its_vocabulary_on_the_way_in(tmp_path):
+    """
+    DATA-7: entries written before that clause came in carry a payload field
+    per vocabulary dimension - `concepts`, `word_to_index` and the rest.
+    The name is as forbidden as the word would have been, and nothing will
+    ever rewrite an old observation by itself, so it is dropped on the way
+    in and the next save comes out clean.
+
+    Found by pointing a real run at the state a 2026-09-30 brain left
+    behind: nine of its observations still held a `concepts` field.
+    """
+    data = str(tmp_path)
+    now = datetime.now().timestamp()
+    pipeline = MemoryPipeline(data_dir=data, policy={"min_salience": 0.0})
+    pipeline.consciousness = [{
+        "key": "legacy",
+        "kind": "seeing",
+        "payload": {"what": [[0.1, 0.2]], "concepts": 0,
+                    "word_to_index": 3, "vocabulary_size": 40},
+        "salience": 0.9,
+        "when_first": now,
+        "when_last_rehearsed": now,
+        "hits": 1,
+    }]
+    pipeline._save()
+
+    reloaded = MemoryPipeline(data_dir=data, policy={"min_salience": 0.0})
+
+    assert sorted(reloaded.consciousness[0]["payload"]) == ["what"]
 
 
 # ---------------------------------------------------------------------------
@@ -844,6 +1358,22 @@ def test_quiet_sound_is_not_memorised(tmp_path):
     assert audio_salience(0.02) < p.policy["min_salience"]
     assert p.record("hearing", {"volume_band": 0},
                     salience=audio_salience(0.02)) is None
+
+
+def test_the_gate_leaves_the_two_numbers_the_panel_shows(tmp_path):
+    """The panel explains a refusal; that explanation is not a memory field."""
+    p = new_pipeline(tmp_path)
+    assert p.last_gate == {}
+
+    assert p.record("hearing", {"volume_band": 0}, salience=0.10,
+                    now=1000.0) is None
+    assert p.last_gate["passed"] is False
+    assert p.last_gate["salience"] == pytest.approx(0.10, abs=1e-3)
+    assert p.last_gate["gate"] > p.last_gate["salience"]
+
+    assert p.record("hearing", {"volume_band": 1}, salience=0.90,
+                    now=1001.0) is not None
+    assert p.last_gate["passed"] is True
 
 
 def test_loud_sound_is_memorised_and_louder_is_stronger(tmp_path):
@@ -912,3 +1442,10 @@ def test_the_window_still_turns_over_with_nobody_attending(tmp_path):
                      attention=0.0)
 
     assert later["key"] != first["key"]
+
+
+def test_default_focus_capacity_matches_cowan_four_chunks(tmp_path):
+    """Cowan (2001): focus holds about 4 chunks; 2026-12-28 review aligned it."""
+    p = new_pipeline(tmp_path)
+    assert P.CONSCIOUS_CAPACITY == 4
+    assert p.policy["conscious_capacity"] == 4

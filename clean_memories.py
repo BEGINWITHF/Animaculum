@@ -1,76 +1,102 @@
 """
-Clean All Memories
-One tap to erase everything - fresh start
+Clean all memories - with a look first, a confirmation, and a backup.
+
+The old version asked "yes/no" and then removed data/ (and a list of stale
+paths that no longer exist).  That is not enough for a bot that may be
+running: the process holds the same state in memory and writes it back on its
+next save, so a wipe under a live process is undone ten minutes later.
+
+    python clean_memories.py             show what would go, then ask
+    python clean_memories.py --dry-run   show what would go, change nothing
+    python clean_memories.py --backup    copy data/ to data-backup-<stamp>
+    python clean_memories.py --yes       no prompt (scripts only)
+
+Nothing outside data/ is touched: configs, logs and the code stay.
 """
 
+import argparse
 import os
 import shutil
+from datetime import datetime
 
-def clean_all():
+DATA = "data"
+
+
+def files_under(root=DATA):
+    found = []
+    for base, _dirs, names in os.walk(root):
+        for name in names:
+            found.append(os.path.join(base, name))
+    return sorted(found)
+
+
+def clean_all(dry_run=False, backup=False):
     """
-    Delete all memories and data.
+    Remove data/.  Returns how many files went (0 in a dry run).
 
-    Two steps: the known state files first (so the count is meaningful), then
-    the whole data/ directory, which is a clean slate either way.
+    `dry_run` prints the same list and changes nothing; `backup` copies the
+    tree beside it first, so the wipe is reversible.
     """
-    files_to_clean = [
-        "data/sensory_state.json",
-        "data/senses/sensory_state.json",
-        "data/senses/hearing/hearing_state.json",
-        "data/senses/seeing/seeing_state.json",
-        "data/pure/learning_state.json",
-        "data/pure/human/human_state.json",
-        "data/baby/brain_state.json"
-    ]
-    
-    cleaned = 0
-    
-    # Delete files
-    for filepath in files_to_clean:
-        if os.path.exists(filepath):
-            try:
-                os.remove(filepath)
-                cleaned += 1
-                print(f"Deleted: {filepath}")
-            except:
-                pass
-    
-    # Delete capture images
-    if os.path.exists("data/senses/seeing"):
-        for file in os.listdir("data/senses/seeing"):
-            if file.startswith("capture_") and file.endswith(".jpg"):
-                try:
-                    os.remove(os.path.join("data/senses/seeing", file))
-                    cleaned += 1
-                except:
-                    pass
-    
-    # Delete entire data folder (clean slate)
-    if os.path.exists("data"):
-        try:
-            shutil.rmtree("data")
-            cleaned += 1
-            print("Deleted: data/ folder")
-        except:
-            pass
-    
-    return cleaned
+    if not os.path.isdir(DATA):
+        print("nothing to clean: %s/ does not exist" % DATA)
+        return 0
 
-if __name__ == "__main__":
+    files = files_under()
+    if dry_run:
+        print("would delete %d file(s) under %s/:" % (len(files), DATA))
+        for path in files:
+            print("  " + path)
+        return 0
+
+    if backup:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        dest = "data-backup-%s" % stamp
+        shutil.copytree(DATA, dest)
+        print("backup: %s (%d files)" % (dest, len(files)))
+
+    shutil.rmtree(DATA)
+    return len(files)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Delete every memory under data/ - preview, confirm, "
+                    "or back up first.")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="list what would be deleted and stop")
+    parser.add_argument("--backup", action="store_true",
+                        help="copy data/ to data-backup-<stamp> before deleting")
+    parser.add_argument("--yes", action="store_true",
+                        help="do not ask (for scripts)")
+    args = parser.parse_args(argv)
+
     print("=" * 40)
     print("CLEAN ALL MEMORIES")
     print("=" * 40)
-    print()
-    
-    confirm = input("Delete ALL memories? (yes/no): ")
-    
-    if confirm.lower() == "yes":
-        cleaned = clean_all()
+
+    if args.dry_run:
+        clean_all(dry_run=True)
+        return 0
+
+    if not args.yes:
+        print("This deletes everything under data/ - memories, episodes,")
+        print("the vocabulary and the body's state.  Configs stay.")
         print()
-        print(f"Cleaned {cleaned} items")
-        print("All memories erased.")
-        print("AI starts fresh - like a newborn baby.")
-    else:
-        print("Cancelled.")
-    
+        print("If the bot is running, stop it first: it holds the same state")
+        print("in memory and will write it back on its next save.")
+        print()
+        answer = input("Delete ALL memories? (yes/no): ").strip().lower()
+        if answer not in ("yes", "y"):
+            print("Cancelled.")
+            return 1
+
+    cleaned = clean_all(backup=args.backup)
     print()
+    print("Cleaned %d item(s)" % cleaned)
+    print("All memories erased.")
+    print("AI starts fresh - like a newborn baby.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

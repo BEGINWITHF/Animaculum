@@ -417,3 +417,25 @@ def test_neural_backend_selector_falls_back_when_renderer_raises():
     assert backend == "source_filter"
     assert pcm.size == 4
     assert len(failing.calls) == 1
+
+
+class _ZeroNeuralVoice:
+    def render_features(self, frames):
+        hop = 512
+        return np.zeros(int(len(frames)) * hop, dtype=np.float32)
+
+
+def test_render_utterance_default_has_no_consonant_noise_overlay():
+    voice = _ZeroNeuralVoice()
+    plan = [
+        {"kind": "burst", "ms": 12, "f1": 700.0, "f2": 1200.0},
+        {"kind": "aspirate", "ms": 30, "f1": 700.0, "f2": 1200.0},
+        {"kind": "vowel", "f1": 700.0, "f2": 1200.0, "ms": 80.0},
+    ]
+    clean = N.HiFiGlotVoice.render_utterance(voice, plan)
+    assert clean.size > 0 and np.all(clean == 0.0)
+    noisy = N.HiFiGlotVoice.render_utterance(
+        voice, plan, with_consonants=True)
+    assert noisy.size == clean.size
+    assert np.any(noisy != 0.0)
+    assert float(np.max(np.abs(noisy))) <= 0.81

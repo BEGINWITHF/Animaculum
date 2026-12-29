@@ -330,18 +330,18 @@ def consonant_noise_events(segments, seed=20261228):
                 low = float(seg.get("low") or
                             max(1400.0, min(2600.0, f2 * 0.9)))
                 high = float(seg.get("high") or 7500.0)
-                amplitude = float(seg.get("amplitude", 0.34))
+                amplitude = float(seg.get("amplitude", 0.10))
                 decay, attack_ms = True, 1.2
             elif kind == "aspirate":
                 low = float(seg.get("low") or
                             max(1000.0, min(2000.0, f1 * 0.9)))
                 high = float(seg.get("high") or 6800.0)
-                amplitude = float(seg.get("amplitude", 0.24))
+                amplitude = float(seg.get("amplitude", 0.06))
                 decay, attack_ms = False, 3.0
             else:
                 low = float(seg.get("low", 2500.0))
                 high = float(seg.get("high", 6500.0))
-                amplitude = float(seg.get("amplitude", 0.22))
+                amplitude = float(seg.get("amplitude", 0.06))
                 decay, attack_ms = False, 3.0
             if amplitude > 0.0:
                 event_seed = ((int(seed) + event_index * 7919) % 2147483647) or 1
@@ -894,6 +894,10 @@ class HiFiGlotVoice:
     import stubs for the unused vendor modules listed in
     ``_build_inference_stubs`` and restores ``sys.modules`` afterwards.  The
     default remains ``False`` so normal installs behave unchanged.
+
+    Consonant noise overlay is opt-in (``with_consonants=False`` by default):
+    default rendering keeps the neural model's own voiced transitions instead
+    of layering periodic broadband bursts that sound like clicks/shakers.
     """
 
     def __init__(self, repo_path=None, checkpoint_path=None, device="cpu",
@@ -997,7 +1001,7 @@ class HiFiGlotVoice:
             smooth_width=5, with_consonants=False, identity=identity)
 
     def render_utterance(self, segments, smooth_width=5,
-                         with_consonants=True, consonant_duck=0.10,
+                         with_consonants=False, consonant_duck=0.10,
                          seed=20261228, **kwargs):
         frames = utterance_to_feature_frames(segments, **kwargs)
         if smooth_width and int(smooth_width) > 1:

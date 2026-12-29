@@ -523,6 +523,41 @@ def neural_formants(samples, rate=ARTIC_SR, count=2):
             for hz, bw in found[:int(count)]]
 
 
+def neural_profile(samples, rate=ARTIC_SR):
+    """Words-compatible 10-d profile measured with the neural ear.
+
+    Produces the same layout as ``core.words.profile`` (8 band shares followed
+    by ERB F1/F2 fractions) but reads F1/F2 with ``neural_formants`` instead of
+    the default ``formants.estimate``.  Used only for self-hearing of the
+    optional neural voice body so its own sound matches armed targets without
+    drifting source-filter-trained templates.  Returns None when no vowel-like
+    resonance can be measured.
+    """
+    data = np.asarray(samples, dtype=np.float64)
+    if data.size < 64:
+        return None
+    spectrum = np.abs(np.fft.rfft(data))
+    freqs = np.fft.rfftfreq(data.size, 1.0 / float(rate))
+    from core import words as W
+    edges = np.geomspace(W.BAND_LOW_HZ, W.BAND_HIGH_HZ, W.BANDS + 1)
+    values = []
+    for low, high in zip(edges[:-1], edges[1:]):
+        band = spectrum[(freqs >= low) & (freqs < high)]
+        values.append(float(band.mean()) if band.size else 0.0)
+    total = sum(values)
+    if total <= 0.0:
+        return None
+    bands = np.asarray(values, dtype=np.float64) / total
+    found = neural_formants(data, rate, count=2)
+    if len(found) < 2:
+        return None
+    f1 = formants.erb_fraction(found[0][0])
+    f2 = formants.erb_fraction(found[1][0])
+    if formants.hz_from_fraction(f1) > formants.MAX_F1_HZ:
+        return None
+    return np.concatenate([bands, np.array([f1, f2], dtype=np.float64)])
+
+
 # Closed-loop calibration constants for the optional neural body.  The
 # forward model is an efference-copy bias (commanded formants -> predicted
 # self-hearing), and the inverse bias shifts the next command by the heard

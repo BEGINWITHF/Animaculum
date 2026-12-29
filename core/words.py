@@ -392,9 +392,13 @@ class Words:
         # Self-hearing targets still owed a sound: [(f1, f2, at, window)].
         # A phrase arms one per syllable, in playback order (2026-11-02).
         self._expected = []
-        # Recently emitted formant pairs: [(f1_fraction, f2_fraction, at)].
+        self._expected_ears = []
+        # Recently emitted formant pairs: [(f1_fraction, f2_fraction, at, ear)].
         # Used only to ignore short own-voice residuals after a chunk boundary.
         self._recent_self = []
+        # Optional callable (samples, rate) -> 10-d profile for the neural
+        # self-ear; None resolves core.voice_neural.neural_profile lazily.
+        self.neural_profile = None
         # M5: the last phrase just spoken, waiting for a contingent answer
         # from the caregiver; ephemeral, never persisted.
         self._expected_understanding = None
@@ -476,7 +480,7 @@ class Words:
         self.spreads[index] = (self.spreads[index] * count + distance) / (
             count + 1)
 
-    def expect_self(self, f1, f2, now=None, window=2.0):
+    def expect_self(self, f1, f2, now=None, window=2.0, ear="default"):
         """
         The mouth just said something; the ear may hear it back.
 
@@ -492,6 +496,11 @@ class Words:
         last syllable recognisable, so the window is a small queue; each
         syllable that comes back consumes its own target.
 
+        `ear` tags the self-hearing path for this utterance: "default" uses
+        ``profile``/``formants.estimate`` (source-filter body) and "neural"
+        uses ``core.voice_neural.neural_profile`` (optional neural body).
+        Targets of one ear never match audio measured by the other.
+
         `window` is how long the sound is still "mine"; # ASSUMPTION: two
         seconds, because the command has a 60 s TTL but a voice in a room is
         gone in about that long.
@@ -500,14 +509,45 @@ class Words:
         self._prune_expected(now)
         self._expected.append(
             (float(f1), float(f2), float(now), float(window)))
-        del self._expected[:-8]
+        if not isinstance(self._expected_ears, list):
+            self._expected_ears = []
+        while len(self._expected_ears) < len(self._expected) - 1:
+            self._expected_ears.append("default")
+        self._expected_ears.append(self._ear_name(ear))
+        if len(self._expected) > 8:
+            del self._expected[:-8]
+            self._expected_ears = self._expected_ears[-8:]
+
+    @staticmethod
+    def _ear_name(ear):
+        return "neural" if str(ear or "default").strip().lower() == "neural" \
+            else "default"
+
+    def _expected_ear(self, index):
+        ears = getattr(self, "_expected_ears", None)
+        if isinstance(ears, list) and index < len(ears):
+            return self._ear_name(ears[index])
+        return "default"
 
     def _prune_expected(self, now):
         """Forget self-hearing targets whose sound is already over."""
         if not isinstance(self._expected, list):
             self._expected = []
-        self._expected = [target for target in self._expected
-                          if now - target[2] <= target[3]]
+        if not isinstance(self._expected_ears, list):
+            self._expected_ears = []
+        while len(self._expected_ears) < len(self._expected):
+            self._expected_ears.append("default")
+        keep = [index for index, target in enumerate(self._expected)
+                if now - target[2] <= target[3]]
+        self._expected = [self._expected[index] for index in keep]
+        self._expected_ears = [self._expected_ears[index] for index in keep]
+
+    def _remove_expected(self, index):
+        if 0 <= index < len(self._expected):
+            del self._expected[index]
+        if isinstance(self._expected_ears, list) \
+                and 0 <= index < len(self._expected_ears):
+            del self._expected_ears[index]
 
     def expected_self(self, now=None):
         """The oldest target still live, for diagnostics; None when idle."""
@@ -520,6 +560,7 @@ class Words:
     def clear_expected(self):
         """Drop every armed target (the direct loopback already calibrated)."""
         self._expected = []
+        self._expected_ears = []
 
     def target_formants(self, unit):
         """The external formants this unit is trying to match, in Hz."""
@@ -626,18 +667,18 @@ class Words:
             return None
         return f1, f2
 
-    def is_self(self, vector, now=None):
+    def is_self(self, vector, now=None, ear="default"):
         """
         Is this descriptor the bot's own voice, right now?
 
         Read-only: the window and the formant tolerance only, no drift.
         `_self_heard` uses it and then calibrates the template; the host ingest
         uses it to decide that a sound is not an observation of the world at
-        all (2026-10-31).
+        all (2026-10-31).  Only targets armed for the same ear mode match.
         """
-        return self._match_expected(vector, now) is not None
+        return self._match_expected(vector, now, ear=ear) is not None
 
-    def _match_expected(self, vector, now=None):
+    def _match_expected(self, vector, now=None, ear="default"):
         """Index of the armed target this sound matches, or None."""
         fractions = self._formant_fractions(vector)
         if fractions is None:
@@ -646,34 +687,45 @@ class Words:
             return None
         now = time.time() if now is None else now
         self._prune_expected(now)
+        ear = self._ear_name(ear)
         heard_f1 = formants.hz_from_fraction(fractions[0])
         heard_f2 = formants.hz_from_fraction(fractions[1])
         best, best_distance = None, float("inf")
         for index, (f1, f2, _at, _window) in enumerate(self._expected):
+            if self._expected_ear(index) != ear:
+                continue
             distance = (abs(heard_f1 - f1) / max(f1, 1.0)
                         + abs(heard_f2 - f2) / max(f2, 1.0))
             if distance <= 2.0 * SELF_TOLERANCE and distance < best_distance:
                 best, best_distance = index, distance
         return best
 
-    def _remember_self(self, vector, now):
+    def _remember_self(self, vector, now, ear="default"):
         fractions = self._formant_fractions(vector)
         if fractions is None:
             return
         now = time.time() if now is None else float(now)
         self._prune_recent_self(now)
         self._recent_self.append((float(fractions[0]),
-                                  float(fractions[1]), now))
+                                  float(fractions[1]), now,
+                                  self._ear_name(ear)))
         del self._recent_self[:-8]
 
     def _prune_recent_self(self, now):
         if not isinstance(self._recent_self, list):
             self._recent_self = []
-        self._recent_self = [
-            row for row in self._recent_self
-            if now - row[2] <= SELF_TAIL_WINDOW_S]
+        kept = []
+        for row in self._recent_self:
+            if not isinstance(row, (list, tuple)) or len(row) < 3:
+                continue
+            if now - row[2] > SELF_TAIL_WINDOW_S:
+                continue
+            if len(row) < 4:
+                row = (row[0], row[1], row[2], "default")
+            kept.append(tuple(row))
+        self._recent_self = kept
 
-    def _matches_recent_self(self, vector, duration_s, now):
+    def _matches_recent_self(self, vector, duration_s, now, ear="default"):
         """Is a short residual fragment of our own just-spoken sound?"""
         if duration_s is None or float(duration_s) > SELF_TAIL_MAX_S:
             return False
@@ -684,18 +736,22 @@ class Words:
         self._prune_recent_self(now)
         if not self._recent_self:
             return False
+        ear = self._ear_name(ear)
         heard_f1 = formants.hz_from_fraction(fractions[0])
         heard_f2 = formants.hz_from_fraction(fractions[1])
-        for f1, f2, _at in self._recent_self:
-            target_f1 = formants.hz_from_fraction(f1)
-            target_f2 = formants.hz_from_fraction(f2)
+        for row in self._recent_self:
+            mode = row[3] if len(row) >= 4 else "default"
+            if self._ear_name(mode) != ear:
+                continue
+            target_f1 = formants.hz_from_fraction(row[0])
+            target_f2 = formants.hz_from_fraction(row[1])
             distance = (abs(heard_f1 - target_f1) / max(target_f1, 1.0)
                         + abs(heard_f2 - target_f2) / max(target_f2, 1.0))
             if distance <= 2.0 * SELF_TOLERANCE:
                 return True
         return False
 
-    def consume_self_target(self, vector, now=None):
+    def consume_self_target(self, vector, now=None, ear="default"):
         """
         Consume one armed self-hearing target without drifting templates.
 
@@ -707,29 +763,41 @@ class Words:
         Imitation attempts still use `_self_heard` so their motor offset
         keeps being learned.
         """
-        matched = self._match_expected(vector, now)
+        ear = self._ear_name(ear)
+        matched = self._match_expected(vector, now, ear=ear)
         if matched is None:
             return False
         if self.imitation_target(now) is not None:
-            result = self._self_heard(vector, now)
+            result = self._self_heard(vector, now, ear=ear)
             if result:
-                self._remember_self(vector, now)
+                self._remember_self(vector, now, ear=ear)
             return result
-        del self._expected[matched]
+        self._remove_expected(matched)
         self.feedback_count += 1
-        self._remember_self(vector, now)
+        self._remember_self(vector, now, ear=ear)
         return True
 
-    def _audio_units(self, samples, rate):
+    def _profile_for_ear(self, ear):
+        """Profile callable for one self-hearing ear mode."""
+        if self._ear_name(ear) != "neural":
+            return profile
+        custom = getattr(self, "neural_profile", None)
+        if callable(custom):
+            return custom
+        from core.voice_neural import neural_profile
+        return neural_profile
+
+    def _audio_units(self, samples, rate, profile_fn=None):
         """(profile, duration_s) for each syllable unit in raw PCM."""
         if samples is None:
             return []
         data = np.asarray(samples)
         if data.dtype != np.int16:
             data = data.astype(np.int16)
+        reader = profile_fn if profile_fn is not None else profile
         units = []
         for start, end in units_in(data, rate):
-            vector = profile(data[start:end], rate)
+            vector = reader(data[start:end], rate)
             if vector is not None:
                 units.append((vector, (end - start) / float(rate)))
         return units
@@ -738,19 +806,29 @@ class Words:
         """Profiles of the syllable units in one raw PCM buffer."""
         return [vector for vector, _duration in self._audio_units(samples, rate)]
 
-    def is_self_audio(self, samples, rate, now=None):
+    def is_self_audio(self, samples, rate, now=None, ear="default",
+                      profile_fn=None):
         """
         Is this raw buffer the bot's own voice, read through the same unit
         cut and profile the word learner uses?  Read-only.
         """
         now = time.time() if now is None else now
-        for vector, duration in self._audio_units(samples, rate):
-            if (self.is_self(vector, now=now)
-                    or self._matches_recent_self(vector, duration, now)):
+        ear = self._ear_name(ear)
+        if profile_fn is None:
+            try:
+                profile_fn = self._profile_for_ear(ear)
+            except Exception:                 # noqa: BLE001 - optional backend
+                return False
+        for vector, duration in self._audio_units(samples, rate,
+                                                  profile_fn=profile_fn):
+            if (self.is_self(vector, now=now, ear=ear)
+                    or self._matches_recent_self(vector, duration, now,
+                                                 ear=ear)):
                 return True
         return False
 
-    def consume_self_audio(self, samples, rate, now=None):
+    def consume_self_audio(self, samples, rate, now=None, ear="default",
+                           profile_fn=None):
         """
         Consume the armed target(s) matched by this raw buffer's syllables.
 
@@ -760,43 +838,87 @@ class Words:
         first; remaining short fragments that match a recently emitted
         formant pair are treated as own-voice tails, without touching the
         pending understanding.  Returns how many self-heard events matched.
+
+        ``ear="neural"`` reads the buffer with the calibrated neural ear and
+        only matches targets armed for that ear; default behavior is
+        unchanged (source-filter body / ``formants.estimate``).
         """
         now = time.time() if now is None else now
-        units = self._audio_units(samples, rate)
+        ear = self._ear_name(ear)
+        if profile_fn is None:
+            try:
+                profile_fn = self._profile_for_ear(ear)
+            except Exception:                 # noqa: BLE001 - optional backend
+                return 0
+        units = self._audio_units(samples, rate, profile_fn=profile_fn)
         handled = [False] * len(units)
         consumed = 0
         # Full syllables first so a short fragment cannot eat the target
         # that the complete syllable in this buffer still needs.
         for index, (vector, duration) in enumerate(units):
             if duration > SELF_TAIL_MAX_S and self.consume_self_target(
-                    vector, now=now):
+                    vector, now=now, ear=ear):
                 consumed += 1
                 handled[index] = True
         for index, (vector, duration) in enumerate(units):
             if handled[index]:
                 continue
-            if self.consume_self_target(vector, now=now):
+            if self.consume_self_target(vector, now=now, ear=ear):
                 consumed += 1
-            elif self._matches_recent_self(vector, duration, now):
+            elif self._matches_recent_self(vector, duration, now, ear=ear):
                 consumed += 1
         return consumed
 
-    def _self_heard(self, vector, now):
+    def consume_self_audio_auto(self, samples, rate, now=None):
+        """Try only the ear mode(s) that actually have live self state.
+
+        This keeps the default source-filter path equivalent (it only invokes
+        the default ear) while allowing neural-armed targets and neural self
+        tails to be consumed through the neural ear.
+        """
+        now = time.time() if now is None else now
+        self._prune_expected(now)
+        self._prune_recent_self(now)
+        modes = []
+        for index in range(len(self._expected)):
+            mode = self._expected_ear(index)
+            if mode not in modes:
+                modes.append(mode)
+        for row in self._recent_self:
+            mode = self._ear_name(row[3] if len(row) >= 4 else "default")
+            if mode not in modes:
+                modes.append(mode)
+        for mode in modes:
+            consumed = self.consume_self_audio(samples, rate, now=now, ear=mode)
+            if consumed:
+                return consumed
+        return 0
+
+    def _self_heard(self, vector, now, ear="default"):
         """
         If this unit is the bot's own voice, nudge it and return True.
 
         "Own voice" is formant proximity, not a label: the sound must arrive
         inside the window and within SELF_TOLERANCE of the emitted pair.
+        Neural-ear self matches never drift templates: their band shares come
+        from a different renderer, so they consume the target and remember
+        the tail only.
         """
-        matched = self._match_expected(vector, now)
+        ear = self._ear_name(ear)
+        matched = self._match_expected(vector, now, ear=ear)
         if matched is None:
             return False
         if self._apply_imitation(vector, now) is not None:
             # An imitation attempt has its own target and its own correction;
             # do not also drift the perceptual template toward the output.
-            del self._expected[matched]
+            self._remove_expected(matched)
             self.feedback_count += 1
-            self._remember_self(vector, now)
+            self._remember_self(vector, now, ear=ear)
+            return True
+        if ear == "neural":
+            self._remove_expected(matched)
+            self.feedback_count += 1
+            self._remember_self(vector, now, ear=ear)
             return True
         # It is mine: drift the unit toward what actually came out.  The
         # nearest existing unit, never a new one - the mouth is trying to say
@@ -812,9 +934,9 @@ class Words:
         self.templates[best] = ((1.0 - SELF_FEEDBACK_GAIN)
                                 * self.templates[best]
                                 + SELF_FEEDBACK_GAIN * vector)
-        del self._expected[matched]
+        self._remove_expected(matched)
         self.feedback_count += 1
-        self._remember_self(vector, now)
+        self._remember_self(vector, now, ear=ear)
         self.last_heard[best] = now
         return True
 

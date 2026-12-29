@@ -667,18 +667,53 @@ class Words:
             return None
         return f1, f2
 
-    def is_self(self, vector, now=None, ear="default"):
+    def is_self(self, vector, now=None, ear="default", fallback=False):
         """
         Is this descriptor the bot's own voice, right now?
 
         Read-only: the window and the formant tolerance only, no drift.
         `_self_heard` uses it and then calibrates the template; the host ingest
         uses it to decide that a sound is not an observation of the world at
-        all (2026-10-31).  Only targets armed for the same ear mode match.
+        all (2026-10-31).  Only targets armed for the same ear mode match;
+        ``fallback=True`` lets the default profile match a neural target that
+        lies outside the calibrated neural-ear envelope.
         """
-        return self._match_expected(vector, now, ear=ear) is not None
+        return self._match_expected(vector, now, ear=ear,
+                                    fallback=fallback) is not None
 
-    def _match_expected(self, vector, now=None, ear="default"):
+    @staticmethod
+    def _neural_supported(f1, f2):
+        try:
+            from core.voice_neural import neural_ear_supports
+            return bool(neural_ear_supports(f1, f2))
+        except Exception:                     # noqa: BLE001 - optional backend
+            return False
+
+    def _has_unsupported_neural_target(self, now):
+        self._prune_expected(now)
+        for index, (f1, f2, _at, _window) in enumerate(self._expected):
+            if self._expected_ear(index) == "neural" \
+                    and not self._neural_supported(f1, f2):
+                return True
+        return False
+
+    def neural_self_guard(self):
+        """Read-only report of templates outside the neural-ear envelope."""
+        rows = []
+        for index in range(len(self.templates)):
+            target = self.target_formants(index)
+            if target is None:
+                continue
+            if not self._neural_supported(target[0], target[1]):
+                rows.append({"unit": index,
+                             "f1": round(float(target[0]), 1),
+                             "f2": round(float(target[1]), 1)})
+        return {"units": len(self.templates),
+                "supported": len(self.templates) - len(rows),
+                "unsupported": rows}
+
+    def _match_expected(self, vector, now=None, ear="default",
+                        fallback=False):
         """Index of the armed target this sound matches, or None."""
         fractions = self._formant_fractions(vector)
         if fractions is None:
@@ -693,6 +728,14 @@ class Words:
         best, best_distance = None, float("inf")
         for index, (f1, f2, _at, _window) in enumerate(self._expected):
             if self._expected_ear(index) != ear:
+                continue
+            if ear == "neural":
+                supported = self._neural_supported(f1, f2)
+                if fallback and supported:
+                    continue
+                if not fallback and not supported:
+                    continue
+            elif fallback:
                 continue
             distance = (abs(heard_f1 - f1) / max(f1, 1.0)
                         + abs(heard_f2 - f2) / max(f2, 1.0))
@@ -751,7 +794,8 @@ class Words:
                 return True
         return False
 
-    def consume_self_target(self, vector, now=None, ear="default"):
+    def consume_self_target(self, vector, now=None, ear="default",
+                            fallback=False):
         """
         Consume one armed self-hearing target without drifting templates.
 
@@ -764,7 +808,8 @@ class Words:
         keeps being learned.
         """
         ear = self._ear_name(ear)
-        matched = self._match_expected(vector, now, ear=ear)
+        matched = self._match_expected(vector, now, ear=ear,
+                                       fallback=fallback)
         if matched is None:
             return False
         if self.imitation_target(now) is not None:
@@ -867,6 +912,22 @@ class Words:
                 consumed += 1
             elif self._matches_recent_self(vector, duration, now, ear=ear):
                 consumed += 1
+        if consumed or ear != "neural":
+            return consumed
+        # Legacy drifted templates can lie outside the neural-ear envelope
+        # (e.g. F1~1050/F2~1196).  If such a neural target is pending, fall
+        # back to the default ear for matching it; no template drift occurs
+        # because the target's ear remains "neural".
+        if not self._has_unsupported_neural_target(now):
+            return 0
+        fallback_units = self._audio_units(samples, rate, profile_fn=profile)
+        for index, (vector, duration) in enumerate(fallback_units):
+            if self.consume_self_target(vector, now=now, ear="neural",
+                                        fallback=True):
+                consumed += 1
+            elif self._matches_recent_self(vector, duration, now,
+                                           ear="neural"):
+                consumed += 1
         return consumed
 
     def consume_self_audio_auto(self, samples, rate, now=None):
@@ -894,7 +955,7 @@ class Words:
                 return consumed
         return 0
 
-    def _self_heard(self, vector, now, ear="default"):
+    def _self_heard(self, vector, now, ear="default", fallback=False):
         """
         If this unit is the bot's own voice, nudge it and return True.
 
@@ -905,7 +966,8 @@ class Words:
         the tail only.
         """
         ear = self._ear_name(ear)
-        matched = self._match_expected(vector, now, ear=ear)
+        matched = self._match_expected(vector, now, ear=ear,
+                                       fallback=fallback)
         if matched is None:
             return False
         if self._apply_imitation(vector, now) is not None:
@@ -2032,6 +2094,7 @@ class Words:
             "unrenderable_phrases": unrenderable_phrases,
             "invalid_motor": invalid_motor,
             "motor_offsets": len(self.motor),
+            "neural_self": self.neural_self_guard(),
         }
 
     def render(self, unit):

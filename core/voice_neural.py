@@ -558,6 +558,30 @@ def neural_profile(samples, rate=ARTIC_SR):
     return np.concatenate([bands, np.array([f1, f2], dtype=np.float64)])
 
 
+# Envelope validated for the calibrated neural ear (9 benchmark vowels + the
+# 42-point grid: F1 270..730, F2 870..2290, F2-F1 >= 140).  Legacy templates
+# can drift outside this region (e.g. F1~1050 / F2~1196 where the Burg LPC
+# picks the wrong pole); the Words self-gate uses this guard to fall back to
+# the default ear instead of trusting a neural-ear reading outside the
+# calibrated range.
+NEURAL_EAR_F1_RANGE = (200.0, 850.0)
+NEURAL_EAR_F2_RANGE = (650.0, 2800.0)
+NEURAL_EAR_MIN_SEPARATION = 150.0
+
+
+def neural_ear_supports(f1, f2):
+    """Is this formant target inside the calibrated neural-ear envelope?"""
+    try:
+        f1 = float(f1)
+        f2 = float(f2)
+    except (TypeError, ValueError):
+        return False
+    if not (NEURAL_EAR_F1_RANGE[0] <= f1 <= NEURAL_EAR_F1_RANGE[1]
+            and NEURAL_EAR_F2_RANGE[0] <= f2 <= NEURAL_EAR_F2_RANGE[1]):
+        return False
+    return (f2 - f1) >= NEURAL_EAR_MIN_SEPARATION
+
+
 # Closed-loop calibration constants for the optional neural body.  The
 # forward model is an efference-copy bias (commanded formants -> predicted
 # self-hearing), and the inverse bias shifts the next command by the heard

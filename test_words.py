@@ -1587,6 +1587,9 @@ def test_drift_report_is_a_read_only_repair_signal():
     assert (0, 2, 1.0) in [tuple(row) for row in report["near_duplicates"]]
     assert report["invalid_motor"] == [0]
     assert report["unrenderable_units"] == []
+    assert report["neural_self"]["units"] == 3
+    assert report["neural_self"]["supported"] + len(
+        report["neural_self"]["unsupported"]) == 3
     assert words.state() == before
     repaired = words.repair_drift()
     assert repaired == 1
@@ -1709,3 +1712,46 @@ def test_auto_self_audio_routes_neural_targets_and_default_unchanged():
     words.expect_self(700.0, 1200.0, now=11.0, window=5.0)
     assert words.consume_self_audio_auto(pcm, RATE, now=11.5) == 1
     assert words._expected == []
+
+
+def test_neural_guard_report_and_default_ear_fallback_for_drifted_target():
+    from core import formants
+
+    words = Words()
+    words.observe(vowel(700, 1200), RATE, "cup")
+    unit = 0
+    template_before = words.templates[unit].copy()
+    pcm = (np.clip(vowel(1050.6, 1196.2), -1.0, 1.0)
+           * 32767).astype("<i2")
+    default_vector = profile(pcm, RATE)
+    drifted_f1 = formants.hz_from_fraction(default_vector[8])
+    drifted_f2 = formants.hz_from_fraction(default_vector[9])
+    # Drift the template far outside the calibrated neural-ear envelope.
+    words.templates[unit][8] = default_vector[8]
+    words.templates[unit][9] = default_vector[9]
+    template_before = words.templates[unit].copy()
+    guard = words.neural_self_guard()
+    assert guard["units"] == 1
+    assert guard["supported"] == 0
+    assert guard["unsupported"][0]["unit"] == unit
+    assert words.drift_report()["neural_self"] == guard
+    assert not words._neural_supported(drifted_f1, drifted_f2)
+    assert words._neural_supported(700.0, 1200.0)
+    # Neural profile misses the out-of-envelope target; fallback to the
+    # default ear still consumes it and leaves the template unchanged.
+    wrong = [0.1] * 8 + [formants.erb_fraction(1036.7),
+                         formants.erb_fraction(2426.5)]
+    words.neural_profile = lambda samples, rate: wrong
+    words.expect_self(drifted_f1, drifted_f2, now=10.0, window=5.0,
+                      ear="neural")
+    assert words.consume_self_audio(pcm, RATE, now=10.5, ear="neural") == 1
+    assert words._expected == []
+    assert np.array_equal(words.templates[unit], template_before)
+    # Supported neural targets never use the default-ear fallback.
+    words.observe(vowel(300, 2200), RATE, "table")
+    words.expect_self(700.0, 1200.0, now=20.0, window=5.0, ear="neural")
+    pcm_supported = (np.clip(vowel(700, 1200), -1.0, 1.0)
+                     * 32767).astype("<i2")
+    assert words.consume_self_audio(pcm_supported, RATE, now=20.5,
+                                    ear="neural") == 0
+    assert len(words._expected) == 1

@@ -337,3 +337,18 @@ def test_neural_profile_has_words_layout_and_rejects_silence():
     assert np.all(np.isfinite(first))
     assert abs(float(np.sum(first[:8])) - 1.0) < 1e-6
     assert np.allclose(first, second)
+
+
+def test_neural_ear_supports_calibrated_envelope():
+    for _label, f1, f2 in [
+            ("ball", 700.0, 1200.0), ("outside", 300.0, 2200.0),
+            ("a", 730.0, 1090.0), ("i", 270.0, 2290.0),
+            ("u", 300.0, 870.0), ("e", 530.0, 1840.0),
+            ("o", 500.0, 900.0), ("ae", 400.0, 2000.0),
+            ("mid", 600.0, 1500.0)]:
+        assert N.neural_ear_supports(f1, f2) is True
+    assert N.neural_ear_supports(1050.6, 1196.2) is False
+    assert N.neural_ear_supports(130.0, 560.0) is False
+    assert N.neural_ear_supports(1100.0, 2500.0) is False
+    assert N.neural_ear_supports(400.0, 500.0) is False
+    assert N.neural_ear_supports(None, 1000.0) is False

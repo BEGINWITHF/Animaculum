@@ -74,3 +74,34 @@ def arm_self_for_commands(words, commands, selector=None, now=None,
         words.expect_self(f1, f2, now=now, window=window, ear=ear)
         armed += 1
     return {"ear": ear, "armed": armed}
+
+
+def backend_for_commands(commands, selector=None):
+    """Return ``"neural"`` or ``"source_filter"`` for one utterance."""
+    if selector is None:
+        return "source_filter"
+    return selector.mode_for(command_segments(commands))
+
+
+def render_neural_commands(commands, selector=None, rate=16000.0, **kwargs):
+    """Render whole command utterance with the neural selector, or None.
+
+    None means the caller should use its existing source-filter speaker path
+    (selector disabled, utterance outside the neural envelope, or no selector).
+    This keeps the neural route opt-in and whole-utterance atomic.
+    """
+    if selector is None:
+        return None
+    segments = command_segments(commands)
+    if selector.mode_for(segments) != "neural":
+        return None
+    pcm, backend = selector.render(segments, lambda _items: None, **kwargs)
+    if backend != "neural" or pcm is None:
+        return None
+    import numpy as np
+    from core import formants, voice_neural
+    arr = np.asarray(pcm, dtype=np.float32)
+    if arr.size and int(rate) != int(voice_neural.ARTIC_SR):
+        arr = formants._decimate(arr, voice_neural.ARTIC_SR,
+                                 float(rate)).astype(np.float32)
+    return arr

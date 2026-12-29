@@ -2,6 +2,8 @@
 import os
 import sys
 
+import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core import voice_backend as B
@@ -74,3 +76,36 @@ def test_out_of_envelope_or_call_command_falls_back_whole_utterance():
                                          now=20.0)
         assert result["ear"] == "default"
         assert all(row[4] == "default" for row in words.calls)
+
+
+class _FakeUtteranceVoice:
+    def __init__(self):
+        self.calls = []
+
+    def render_utterance(self, segments, **kwargs):
+        self.calls.append((segments, kwargs))
+        return np.arange(64, dtype=np.float32)
+
+
+def test_backend_for_commands_and_neural_rendering_route():
+    import numpy as np
+    from test_voice_neural import _FakeSelectorVoice
+    assert B.backend_for_commands(_name_commands(), None) == "source_filter"
+    voice = _FakeUtteranceVoice()
+    selector = N.NeuralBackendSelector(voice=voice, enabled=True)
+    good = _name_commands()
+    assert B.backend_for_commands(good, selector) == "neural"
+    pcm = B.render_neural_commands(good, selector, rate=44100)
+    assert pcm is not None and pcm.size == 64
+    assert np.all(pcm == np.arange(64, dtype=np.float32))
+    assert len(voice.calls) == 1
+    bad = _name_commands(1050.6, 1196.2)
+    assert B.backend_for_commands(bad, selector) == "source_filter"
+    assert B.render_neural_commands(bad, selector, rate=44100) is None
+    disabled = N.NeuralBackendSelector(voice=voice, enabled=False)
+    assert B.backend_for_commands(good, disabled) == "source_filter"
+    assert B.render_neural_commands(good, disabled, rate=44100) is None
+    # A call/tone makes the entire utterance fall back.
+    with_call = good + [{"cmd": "tone", "notes": [[500.0, 120.0]]}]
+    assert B.backend_for_commands(with_call, selector) == "source_filter"
+    assert B.render_neural_commands(with_call, selector, rate=44100) is None

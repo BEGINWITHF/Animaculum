@@ -352,3 +352,68 @@ def test_neural_ear_supports_calibrated_envelope():
     assert N.neural_ear_supports(1100.0, 2500.0) is False
     assert N.neural_ear_supports(400.0, 500.0) is False
     assert N.neural_ear_supports(None, 1000.0) is False
+
+
+class _FakeSelectorVoice:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.calls = []
+
+    def render_utterance(self, segments, **kwargs):
+        self.calls.append(segments)
+        if self.fail:
+            raise RuntimeError("renderer failed")
+        return np.ones(16, dtype=np.float32)
+
+
+def test_neural_backend_selector_defaults_off_and_validates_envelope():
+    voice = _FakeSelectorVoice()
+    calls = []
+
+    def source(segments):
+        calls.append(segments)
+        return np.zeros(8, dtype=np.float32)
+
+    good = [{"kind": "vowel", "f1": 700.0, "f2": 1200.0, "ms": 250.0}]
+    # Default disabled: even good targets stay source-filter.
+    disabled = N.NeuralBackendSelector(voice, enabled=False)
+    assert disabled.mode_for(good) == "source_filter"
+    assert disabled.self_ear_for(good) == "default"
+    pcm, backend = disabled.render(good, source)
+    assert backend == "source_filter" and pcm.size == 8
+    # Opt-in: supported utterance uses neural; out-of-envelope / mixed / call
+    # utterances fall back whole-utterance to source-filter.
+    selector = N.NeuralBackendSelector(voice, enabled=True)
+    assert selector.mode_for(good) == "neural"
+    assert selector.self_ear_for(good) == "neural"
+    pcm, backend = selector.render(good, source)
+    assert backend == "neural" and np.all(pcm == 1.0)
+    drifted = [{"kind": "vowel", "f1": 1050.6, "f2": 1196.2, "ms": 250.0}]
+    moon = [{"kind": "vowel", "f1": 130.0, "f2": 560.0, "ms": 250.0}]
+    wave = [{"kind": "vowel", "f1": 1100.0, "f2": 2500.0, "ms": 250.0}]
+    mixed = [{"kind": "vowel", "f1": 700.0, "f2": 1200.0, "ms": 120.0},
+             {"kind": "pause", "ms": 80.0},
+             {"kind": "vowel", "f1": 1050.6, "f2": 1196.2, "ms": 120.0}]
+    call = [{"kind": "call", "notes": [[500.0, 120.0]]}]
+    only_pause = [{"kind": "pause", "ms": 200.0}]
+    for segments in (drifted, moon, wave, mixed, call, only_pause):
+        assert selector.mode_for(segments) == "source_filter"
+        assert selector.self_ear_for(segments) == "default"
+        pcm, backend = selector.render(segments, source)
+        assert backend == "source_filter" and pcm.size == 8
+    # A missing vowel target target fails closed to source-filter.
+    missing = [{"kind": "vowel", "ms": 250.0}]
+    assert selector.mode_for(missing) == "source_filter"
+    # Enabler with no voice is also source-filter.
+    assert N.NeuralBackendSelector(None, enabled=True).mode_for(good) \
+        == "source_filter"
+
+
+def test_neural_backend_selector_falls_back_when_renderer_raises():
+    failing = _FakeSelectorVoice(fail=True)
+    selector = N.NeuralBackendSelector(failing, enabled=True)
+    good = [{"kind": "vowel", "f1": 700.0, "f2": 1200.0, "ms": 250.0}]
+    pcm, backend = selector.render(good, lambda segments: np.zeros(4))
+    assert backend == "source_filter"
+    assert pcm.size == 4
+    assert len(failing.calls) == 1

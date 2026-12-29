@@ -582,6 +582,75 @@ def neural_ear_supports(f1, f2):
     return (f2 - f1) >= NEURAL_EAR_MIN_SEPARATION
 
 
+class NeuralBackendSelector:
+    """Opt-in utterance-level backend selector with source-filter fallback.
+
+    Defaults to disabled (``enabled=False``) so existing callers keep the
+    source-filter body.  When explicitly enabled with a neural voice, a whole
+    utterance uses the neural renderer only if every formant target is inside
+    the calibrated neural-ear envelope; otherwise the entire utterance falls
+    back to ``source_filter`` and the default self-hearing ear.  Caller must
+    also arm ``Words.expect_self`` with ``self_ear_for(segments)``.
+    """
+
+    FORMANT_KINDS = ("vowel", "burst", "aspirate", "fricative")
+
+    def __init__(self, voice=None, enabled=False):
+        self.voice = voice
+        self.enabled = bool(enabled)
+
+    @staticmethod
+    def _normalise_segments(segments):
+        return [dict(segment or {}) for segment in (segments or [])]
+
+    def supports(self, segments):
+        """True only if the whole utterance is inside the neural envelope."""
+        items = self._normalise_segments(segments)
+        if not items or self.voice is None:
+            return False
+        found_target = False
+        for segment in items:
+            kind = str(segment.get("kind") or "pause").lower()
+            if kind not in self.FORMANT_KINDS:
+                if kind == "pause" or float(segment.get("ms") or 0.0) <= 0.0:
+                    continue
+                return False
+            f1 = segment.get("f1")
+            f2 = segment.get("f2")
+            if f1 is None or f2 is None:
+                if kind == "vowel":
+                    return False
+                continue
+            found_target = True
+            if not neural_ear_supports(f1, f2):
+                return False
+        return found_target
+
+    def mode_for(self, segments):
+        if not self.enabled:
+            return "source_filter"
+        return "neural" if self.supports(segments) else "source_filter"
+
+    def self_ear_for(self, segments):
+        return "neural" if self.mode_for(segments) == "neural" else "default"
+
+    def render(self, segments, source_filter, **kwargs):
+        """Return ``(pcm, backend_name)`` with whole-utterance fallback.
+
+        ``source_filter`` is a callable ``segments -> pcm`` supplied by the
+        caller (e.g. the existing source-filter body).  Any neural renderer
+        failure/exception falls back to source_filter for the whole utterance.
+        """
+        items = self._normalise_segments(segments)
+        mode = self.mode_for(items)
+        if mode == "neural":
+            try:
+                return self.voice.render_utterance(items, **kwargs), "neural"
+            except Exception:                 # noqa: BLE001 - optional backend
+                mode = "source_filter"
+        return source_filter(items), "source_filter"
+
+
 # Closed-loop calibration constants for the optional neural body.  The
 # forward model is an efference-copy bias (commanded formants -> predicted
 # self-hearing), and the inverse bias shifts the next command by the heard

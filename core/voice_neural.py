@@ -22,9 +22,12 @@ remains the offline body.
 """
 from __future__ import annotations
 
+import contextlib
+import importlib.machinery
 import json
 import os
 import sys
+import types
 
 import numpy as np
 
@@ -699,10 +702,74 @@ class NeuralVoiceLoop:
         return plan
 
 
-class HiFiGlotVoice:
-    """Optional HiFi-Glot neural formant renderer (MIT code + weights)."""
+def _build_inference_stubs():
+    """Lightweight placeholders for vendor top-level imports not used in inference.
 
-    def __init__(self, repo_path=None, checkpoint_path=None, device="cpu"):
+    HiFi-Glot imports parselmouth (GPLv3), diffsptk, matplotlib, soundfile and
+    nnAudio at module import time, but ``SourceFilterFormantSynthesisGenerator``
+    inference never calls them.  Installing temporary stubs lets the optional
+    renderer run from a small torch/torchaudio/safetensors/numpy environment
+    without pulling GPLv3 Parselmouth or the heavy training extras.
+    """
+    def _module(name, package=False):
+        module = types.ModuleType(name)
+        module.__spec__ = importlib.machinery.ModuleSpec(
+            name, loader=None, is_package=package)
+        if package:
+            module.__path__ = []
+        return module
+
+    stubs = {}
+    for name in ("parselmouth", "diffsptk", "soundfile"):
+        stubs[name] = _module(name)
+    matplotlib = _module("matplotlib", package=True)
+    matplotlib.use = lambda *args, **kwargs: None
+    pylab = _module("matplotlib.pylab")
+    matplotlib.pylab = pylab
+    stubs["matplotlib"] = matplotlib
+    stubs["matplotlib.pylab"] = pylab
+    nn_audio = _module("nnAudio", package=True)
+    features = _module("nnAudio.features")
+    nn_audio.features = features
+    stubs["nnAudio"] = nn_audio
+    stubs["nnAudio.features"] = features
+    return stubs
+
+
+@contextlib.contextmanager
+def _inference_stubs():
+    """Temporarily substitute unused vendor imports, restoring sys.modules."""
+    stubs = _build_inference_stubs()
+    saved = {name: sys.modules.get(name) for name in stubs}
+    try:
+        sys.modules.update(stubs)
+        yield
+    finally:
+        for name, previous in saved.items():
+            if previous is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = previous
+
+
+def _lightweight_requested(lightweight):
+    if lightweight is not None:
+        return bool(lightweight)
+    value = str(os.environ.get("HIFIGLOT_LIGHTWEIGHT", "")).strip().lower()
+    return value in ("1", "true", "yes", "on")
+
+
+class HiFiGlotVoice:
+    """Optional HiFi-Glot neural formant renderer (MIT code + weights).
+
+    ``lightweight=True`` (or env ``HIFIGLOT_LIGHTWEIGHT=1``) installs temporary
+    import stubs for the unused vendor modules listed in
+    ``_build_inference_stubs`` and restores ``sys.modules`` afterwards.  The
+    default remains ``False`` so normal installs behave unchanged.
+    """
+
+    def __init__(self, repo_path=None, checkpoint_path=None, device="cpu",
+                 lightweight=None):
         repo = repo_path or os.environ.get("HIFIGLOT_REPO",
                                            "/tmp/opencode/HiFi-Glot")
         ckpt = checkpoint_path or os.environ.get(
@@ -710,17 +777,28 @@ class HiFiGlotVoice:
             "/tmp/opencode/hifiglot_model/model.safetensors")
         if repo not in sys.path:
             sys.path.insert(0, os.path.join(repo, "src"))
+        lightweight = _lightweight_requested(lightweight)
         try:
             import torch
             from safetensors.torch import load_file
-            from neural_formant_synthesis.third_party.hifi_gan.env import (
-                AttrDict)
-            from neural_formant_synthesis.models import (
-                SourceFilterFormantSynthesisGenerator)
+            # Import torchaudio before installing stubs so its own optional
+            # backend probing sees the real environment, not the placeholders.
+            try:
+                import torchaudio  # noqa: F401
+            except Exception:                 # noqa: BLE001 - vendor may not need
+                pass
+            with contextlib.ExitStack() as stack:
+                if lightweight:
+                    stack.enter_context(_inference_stubs())
+                from neural_formant_synthesis.third_party.hifi_gan.env import (
+                    AttrDict)
+                from neural_formant_synthesis.models import (
+                    SourceFilterFormantSynthesisGenerator)
         except Exception as exc:              # noqa: BLE001
             raise RuntimeError(
                 "HiFi-Glot dependencies/model are not installed in this "
                 "Python environment: %s" % (exc,))
+        self.lightweight = lightweight
         self.torch = torch
         self.device = device
         with open(os.path.join(repo, "configs", "hifiglot",

@@ -1587,6 +1587,9 @@ def test_drift_report_is_a_read_only_repair_signal():
     assert (0, 2, 1.0) in [tuple(row) for row in report["near_duplicates"]]
     assert report["invalid_motor"] == [0]
     assert report["unrenderable_units"] == []
+    assert report["neural_self"]["units"] == 3
+    assert report["neural_self"]["supported"] + len(
+        report["neural_self"]["unsupported"]) == 3
     assert words.state() == before
     repaired = words.repair_drift()
     assert repaired == 1
@@ -1731,6 +1734,7 @@ def test_neural_guard_report_and_default_ear_fallback_for_drifted_target():
     assert guard["units"] == 1
     assert guard["supported"] == 0
     assert guard["unsupported"][0]["unit"] == unit
+    assert words.drift_report()["neural_self"] == guard
     assert not words._neural_supported(drifted_f1, drifted_f2)
     assert words._neural_supported(700.0, 1200.0)
     # Neural profile misses the out-of-envelope target; fallback to the

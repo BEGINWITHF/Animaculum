@@ -2094,6 +2094,7 @@ class Words:
             "unrenderable_phrases": unrenderable_phrases,
             "invalid_motor": invalid_motor,
             "motor_offsets": len(self.motor),
+            "neural_self": self.neural_self_guard(),
         }
 
     def render(self, unit):

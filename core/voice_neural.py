@@ -105,7 +105,7 @@ def _smooth_runs(values, width, active):
 
 
 def utterance_to_feature_frames(segments, identity="young",
-                                phrase_pitch_drop=0.08,
+                                phrase_pitch_drop=0.015,
                                 accent_amount=0.035,
                                 coarticulation_ms=50.0,
                                 stress_db=0.5,
@@ -998,12 +998,23 @@ class HiFiGlotVoice:
         return self.render_utterance([
             {"kind": "vowel", "f1": float(f1), "f2": float(f2),
              "ms": float(ms)}],
-            smooth_width=5, with_consonants=False, identity=identity)
+            smooth_width=5, with_consonants=False, identity=identity,
+            phrase_pitch_drop=0.08, accent_amount=0.035)
 
     def render_utterance(self, segments, smooth_width=5,
                          with_consonants=False, consonant_duck=0.10,
                          seed=20261228, **kwargs):
         frames = utterance_to_feature_frames(segments, **kwargs)
+        if not with_consonants and frames.size:
+            # With no consonant noise overlay the burst/aspirate/fricative
+            # control rows would still inject periodic tilt/centroid jumps
+            # into the neural carrier, heard as unstable breath puffs.  Keep
+            # the voiced carrier on stable vowel-like tilt/centroid; formant
+            # targets and F0 contour remain the articulation plan.
+            active = frames[:, 7] > 0.0
+            if active.any():
+                frames[active, 4] = DEFAULT_TILT
+                frames[active, 5] = DEFAULT_CENTROID
         if smooth_width and int(smooth_width) > 1:
             frames = smooth_feature_frames(frames, width=int(smooth_width))
         pcm = self.render_features(frames).astype(np.float64)

@@ -420,7 +420,11 @@ def test_neural_backend_selector_falls_back_when_renderer_raises():
 
 
 class _ZeroNeuralVoice:
+    def __init__(self):
+        self.frames = []
+
     def render_features(self, frames):
+        self.frames.append(np.asarray(frames, copy=True))
         hop = 512
         return np.zeros(int(len(frames)) * hop, dtype=np.float32)
 
@@ -434,8 +438,28 @@ def test_render_utterance_default_has_no_consonant_noise_overlay():
     ]
     clean = N.HiFiGlotVoice.render_utterance(voice, plan)
     assert clean.size > 0 and np.all(clean == 0.0)
+    frames = voice.frames[-1]
+    active = frames[:, 7] > 0.0
+    assert active.any()
+    assert np.allclose(frames[active, 4], N.DEFAULT_TILT)
+    assert np.allclose(frames[active, 5], N.DEFAULT_CENTROID)
     noisy = N.HiFiGlotVoice.render_utterance(
         voice, plan, with_consonants=True)
     assert noisy.size == clean.size
     assert np.any(noisy != 0.0)
     assert float(np.max(np.abs(noisy))) <= 0.81
+    noisy_frames = voice.frames[-1]
+    noisy_active = noisy_frames[:, 7] > 0.0
+    # Explicit consonant overlay keeps the consonant-shaped control changes.
+    assert float(np.ptp(noisy_frames[noisy_active, 5])) > 100.0
+
+
+def test_default_pitch_contour_keeps_only_a_gentle_decline():
+    frames = N.utterance_to_feature_frames([
+        {"kind": "vowel", "f1": 700.0, "f2": 1200.0, "ms": 1000.0}])
+    voiced = frames[:, 7] > 0.0
+    f0 = frames[voiced, 0]
+    # A steep declination (historically 8%) made the neural carrier swell /
+    # dip like unstable breath; keep the contour within a few percent.
+    assert float(f0.max() / f0.min()) < 1.06
+    assert abs(float(f0[-1]) - float(f0[0])) / float(f0[0]) < 0.03

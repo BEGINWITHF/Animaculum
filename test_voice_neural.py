@@ -463,3 +463,24 @@ def test_default_pitch_contour_keeps_only_a_gentle_decline():
     # dip like unstable breath; keep the contour within a few percent.
     assert float(f0.max() / f0.min()) < 1.06
     assert abs(float(f0[-1]) - float(f0[0])) / float(f0[0]) < 0.03
+
+
+def test_trailing_pause_gets_a_smooth_release_ramp():
+    voice = _ZeroNeuralVoice()
+    plan = [
+        {"kind": "vowel", "f1": 700.0, "f2": 1200.0, "ms": 200.0},
+        {"kind": "pause", "ms": 140.0},
+    ]
+    N.HiFiGlotVoice.render_utterance(voice, plan)
+    frames = voice.frames[-1]
+    energies = frames[:, 6]
+    last_loud = int(np.where(energies > 7.0)[0][-1])
+    release = frames[last_loud:]
+    values = release[:, 6]
+    # Trailing silence includes intermediate release frames instead of one
+    # abrupt energy drop into the pause.
+    assert np.sum((values > -39.0) & (values < 7.99)) >= 4
+    assert float(values[-1]) <= -39.0
+    assert float(release[-1, 7]) == 0.0
+    differences = np.abs(np.diff(values))
+    assert float(np.max(differences)) < 12.0

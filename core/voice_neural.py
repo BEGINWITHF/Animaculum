@@ -286,6 +286,38 @@ def utterance_to_feature_frames(segments, identity="young",
     return frames.astype(np.float32)
 
 
+def _apply_trailing_release(frames, max_frames=12):
+    """Ramp the final voiced tail down across trailing pause frames.
+
+    An abrupt energy/voicing drop into a trailing pause makes the neural
+    generator ring/beat in the last syllable (heard as tail tremble).  Ramp
+    energy/centroid/tilt over up to ``max_frames`` (~140 ms) of trailing
+    silence while keeping formants/F0 steady, then hand over to silence.
+    """
+    arr = np.asarray(frames, dtype=np.float32).copy()
+    if arr.ndim != 2 or arr.shape[0] < 2:
+        return arr
+    active = arr[:, 7] > 0.5
+    if not active.any():
+        return arr
+    indices = np.where(active)[0]
+    last_active = int(indices[-1])
+    trailing = arr.shape[0] - last_active - 1
+    if trailing <= 0:
+        return arr
+    ramp_n = min(trailing, max(1, int(max_frames)))
+    last = arr[last_active].copy()
+    for step in range(1, ramp_n + 1):
+        idx = last_active + step
+        frac = float(step) / float(ramp_n)
+        arr[idx, 0:4] = last[0:4]
+        arr[idx, 4] = last[4] + (DEFAULT_TILT - last[4]) * frac
+        arr[idx, 5] = last[5] * (1.0 - frac)
+        arr[idx, 6] = last[6] + (-40.0 - last[6]) * frac
+        arr[idx, 7] = 1.0 if frac < 1.0 else 0.0
+    return arr
+
+
 def smooth_feature_frames(frames, width=5):
     """Smooth continuous control trajectories while keeping voicing flags."""
     arr = np.asarray(frames, dtype=np.float32).copy()
@@ -1017,6 +1049,7 @@ class HiFiGlotVoice:
                 frames[active, 5] = DEFAULT_CENTROID
         if smooth_width and int(smooth_width) > 1:
             frames = smooth_feature_frames(frames, width=int(smooth_width))
+        frames = _apply_trailing_release(frames)
         pcm = self.render_features(frames).astype(np.float64)
         if pcm.size == 0:
             return pcm.astype(np.float32)

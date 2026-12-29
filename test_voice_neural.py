@@ -153,3 +153,106 @@ def test_burg_lpc_finds_a_known_pure_tone_pole():
         if bandwidth < 200.0:
             frequencies.append(hz)
     assert any(950.0 <= hz <= 1050.0 for hz in frequencies)
+
+
+class _StubVoice:
+    """Deterministic pure-numpy stand-in for HiFiGlotVoice (closed-loop test)."""
+
+    def __init__(self, offset=(60.0, 120.0)):
+        self.offset = offset
+        self.calls = []
+
+    def render_vowel(self, f1, f2, ms=260.0, identity="young"):
+        self.calls.append((float(f1), float(f2)))
+        return np.array([float(f1) + self.offset[0],
+                         float(f2) + self.offset[1]], dtype=np.float32)
+
+
+def _stub_ear(samples, rate=44100):
+    return [(float(samples[0]), 50.0), (float(samples[1]), 50.0)]
+
+
+def test_neural_forward_model_tracks_observed_bias():
+    model = N.NeuralForwardModel(rate=0.5)
+    assert model.predict(700.0, 1200.0) == (700.0, 1200.0)
+    for _ in range(8):
+        model.observe(700.0, 1200.0, 760.0, 1260.0)
+    p1, p2 = model.predict(700.0, 1200.0)
+    assert abs(p1 - 760.0) < 5.0
+    assert abs(p2 - 1260.0) < 5.0
+
+
+def test_neural_voice_loop_adapts_to_a_deterministic_body():
+    voice = _StubVoice(offset=(60.0, 120.0))
+    loop = N.NeuralVoiceLoop(voice, ear=_stub_ear)
+    first = loop.speak(700.0, 1200.0)
+    assert first["heard_error"] > 0.05
+    for _ in range(10):
+        last = loop.speak(700.0, 1200.0)
+    assert last["heard_error"] < 0.01
+    assert last["heard_error"] < first["heard_error"]
+    assert last["forward_error"] < 0.01
+    # Corrective control stays bounded inside the physical vowel range.
+    assert 100.0 <= last["control_f1"] <= 1200.0
+    assert 200.0 <= last["control_f2"] <= 3600.0
+
+
+def test_neural_loop_clamps_out_of_range_targets_and_bias():
+    voice = _StubVoice(offset=(0.0, 0.0))
+    loop = N.NeuralVoiceLoop(voice, ear=_stub_ear)
+    plan = loop.plan(5000.0, 50.0)
+    assert plan["target_f1"] == N.NEURAL_F1_RANGE[1]
+    assert plan["target_f2"] == N.NEURAL_F2_RANGE[0]
+    for _ in range(20):
+        loop.inverse_bias = [9999.0, -9999.0]
+        plan = loop.plan(700.0, 1200.0)
+        assert 100.0 <= plan["control_f1"] <= 1200.0
+        assert 200.0 <= plan["control_f2"] <= 3600.0
+
+
+def test_hifiglot_closed_loop_adaptation_if_available():
+    """Optional: the real neural body converges under forward-model control."""
+    try:
+        from core import voice_identity as V
+        voice = N.HiFiGlotVoice()
+    except Exception:                         # noqa: BLE001 - optional backend
+        return
+    for label, f1, f2 in V.SELF_HEARING_VOWELS[:3]:
+        loop = N.NeuralVoiceLoop(voice)
+        first = loop.speak(f1, f2, ms=260.0)
+        last = first
+        for _ in range(5):
+            last = loop.speak(f1, f2, ms=260.0)
+        assert first.get("heard_error") is not None, label
+        assert last["heard_error"] < 0.30, (label, last["heard_error"])
+        assert last["heard_error"] < first["heard_error"], (label, last)
+
+
+class _CliffVoice:
+    """Stub with a root-flip cliff like the real neural body near close vowels."""
+
+    def __init__(self):
+        self.calls = []
+
+    def render_vowel(self, f1, f2, ms=260.0, identity="young"):
+        self.calls.append((float(f1), float(f2)))
+        if float(f2) < 1180.0:
+            return np.array([float(f1) + 700.0, 2600.0],
+                            dtype=np.float32)
+        return np.array([float(f1) + 50.0, float(f2) + 100.0],
+                        dtype=np.float32)
+
+
+def test_neural_voice_loop_trust_region_rolls_back_from_a_cliff():
+    voice = _CliffVoice()
+    loop = N.NeuralVoiceLoop(voice, ear=_stub_ear)
+    first = loop.speak(700.0, 1200.0)
+    for _ in range(14):
+        last = loop.speak(700.0, 1200.0)
+    assert last["heard_error"] < first["heard_error"]
+    assert last["heard_error"] < 0.25
+    assert loop.search_state[(700.0, 1200.0)]["scale"] < 1.0
+    # Once the trust region is exhausted the loop holds its best control
+    # instead of alternating across the cliff on later turns.
+    held = loop.speak(700.0, 1200.0)
+    assert abs(held["heard_error"] - last["heard_error"]) < 1e-9

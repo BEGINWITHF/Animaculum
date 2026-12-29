@@ -644,7 +644,7 @@ class NeuralBackendSelector:
         for segment in items:
             kind = str(segment.get("kind") or "pause").lower()
             if kind not in self.FORMANT_KINDS:
-                if kind == "pause" or float(segment.get("ms") or 0.0) <= 0.0:
+                if kind in ("pause", "closure", "silence"):
                     continue
                 return False
             f1 = segment.get("f1")

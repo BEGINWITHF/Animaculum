@@ -91,3 +91,99 @@ def test_single_component_repeat_confirms_only_its_component(tmp_path):
     assert words.social_confirmed == 1
     assert words.social_mismatches == 0
     assert words._expected_understanding is None
+
+
+def _items():
+    return [{"target": "tv", "text": "ball"},
+            {"target": "phone", "text": "outside"}]
+
+
+def test_m1b_compact_repeat_action_is_gated_and_fits_one_chunk():
+    assert multiword.compact_repeat_action(_items(), enabled=False) is None
+    action = multiword.compact_repeat_action(_items(), enabled=True)
+    assert action["action"] == "repeat_sequence"
+    assert action["items"] == _items()
+    total_ms = (len(action["items"]) * action["ms_each"]
+                + (len(action["items"]) - 1) * action["gap_ms"])
+    assert total_ms <= 500.0
+    try:
+        multiword.compact_repeat_action(
+            _items() + [{"target": "tv", "text": "cup"}], enabled=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected single-chunk refusal for 3 items")
+
+
+def test_m1b_teacher_action_places_compact_sequence_in_one_chunk(
+        tmp_path, monkeypatch):
+    monkeypatch.setenv("MULTIWORD_CONFIRM", "1")
+    from core.habitat import HabitatEye
+    words, ingest = _fresh_room(tmp_path)
+    eye = HabitatEye()
+    eye.habitat.tv_on = True
+    eye.habitat.phone_on = True
+    words.expect_pair_understanding("tv", "phone", [0, 1], 1,
+                                    now=time.time())
+    action = multiword.compact_repeat_action(_items(), enabled=True)
+    eye.habitat.teacher_action(action)
+    pcm = eye.hear(0.5)
+    answer = ingest("sound", pcm.tobytes(),
+                    {"device": "room", "sample_rate": 16000,
+                     "channels": 1}) or {}
+    assert answer.get("heard_units") == [0, 1]
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0
+    assert words._expected_understanding is None
+
+
+def test_m1b_repeat_sequence_action_is_inert_when_switch_off(
+        tmp_path, monkeypatch):
+    monkeypatch.delenv("MULTIWORD_CONFIRM", raising=False)
+    from core.habitat import HabitatEye
+    words, ingest = _fresh_room(tmp_path)
+    eye = HabitatEye()
+    eye.habitat.tv_on = False
+    eye.habitat.phone_on = False
+    eye.habitat.caregiver_auto = False
+    words.expect_pair_understanding("tv", "phone", [0, 1], 1,
+                                    now=time.time())
+    action = multiword.compact_repeat_action(_items(), enabled=True)
+    eye.habitat.teacher_action(action)
+    pcm = eye.hear(0.5)
+    answer = ingest("sound", pcm.tobytes(),
+                    {"device": "room", "sample_rate": 16000,
+                     "channels": 1}) or {}
+    assert answer.get("heard_units", []) == []
+    assert words.social_confirmed == 0
+    assert words.social_mismatches == 0
+    assert words._expected_understanding is not None
+
+
+def test_m1b_teacher_sequence_waits_for_bot_voice_and_stays_one_chunk(
+        tmp_path, monkeypatch):
+    monkeypatch.setenv("MULTIWORD_CONFIRM", "1")
+    from core.habitat import HabitatEye
+    words, ingest = _fresh_room(tmp_path)
+    eye = HabitatEye()
+    eye.habitat.tv_on = False
+    eye.habitat.phone_on = False
+    eye.habitat.caregiver_auto = False
+    eye.habitat._bot_voice_until = 0.7
+    words.expect_pair_understanding("tv", "phone", [0, 1], 1,
+                                    now=time.time())
+    action = multiword.compact_repeat_action(_items(), enabled=True)
+    eye.habitat.teacher_action(action)
+    chunks = []
+    for _ in range(4):
+        pcm = eye.hear(0.5)
+        answer = ingest("sound", pcm.tobytes(),
+                        {"device": "room", "sample_rate": 16000,
+                         "channels": 1}) or {}
+        chunks.append(answer.get("heard_units") or [])
+        if words.social_confirmed:
+            break
+    assert chunks[0] == []
+    assert chunks.count([0, 1]) == 1
+    assert words.social_confirmed == 1
+    assert words._expected_understanding is None

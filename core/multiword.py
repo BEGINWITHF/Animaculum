@@ -65,3 +65,43 @@ def teacher_sequence_if_enabled(pairs, enabled=None, ms_each=DEFAULT_MS_EACH,
         return None
     return single_chunk_sequence_pcm(
         pairs, ms_each=ms_each, gap_ms=gap_ms, rate=rate)
+
+
+def compact_repeat_action(items, enabled=None, ms_each=DEFAULT_MS_EACH,
+                          gap_ms=DEFAULT_GAP_MS):
+    """Build a default-off teacher action that repeats a short phrase.
+
+    ``items`` is a sequence of ``{"target": "tv", "text": "ball"}`` dicts
+    describing the teacher's own words in order.  Returns None while the
+    switch is off; with the switch on it validates that the whole sequence
+    fits one 0.5 s microphone chunk and returns a ``repeat_sequence`` action
+    for the room to place as one acoustic event.  No learner-facing text is
+    introduced: the room still speaks PCM and the learner hears only sound.
+    """
+    flag = m1b_enabled() if enabled is None else bool(enabled)
+    if not flag:
+        return None
+    clean = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            raise ValueError("sequence item must be a dict")
+        text = str(item.get("text") or "").strip()
+        if not text:
+            raise ValueError("sequence item needs a teacher text")
+        clean.append({"target": str(item.get("target") or "tv"),
+                      "text": text})
+    if len(clean) < 2:
+        raise ValueError("a multi-word sequence needs at least two items")
+    total_ms = (len(clean) * float(ms_each)
+                + (len(clean) - 1) * float(gap_ms))
+    if total_ms > SINGLE_CHUNK_MAX_S * 1000.0:
+        raise ValueError(
+            "multiword sequence %.1f ms exceeds one %.2f s chunk"
+            % (total_ms, SINGLE_CHUNK_MAX_S))
+    return {
+        "action": "repeat_sequence",
+        "items": clean,
+        "ms_each": float(ms_each),
+        "gap_ms": float(gap_ms),
+        "why": "repeating the learner's phrase",
+    }

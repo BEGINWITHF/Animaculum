@@ -477,8 +477,65 @@ class Habitat:
             pass
         else:
             self._quiet_audio = False
-        if name in ("say", "repeat", "look", "point", "ask"):
+        if name in ("say", "repeat", "look", "point", "ask",
+                    "repeat_sequence"):
             self.caregiver_auto = False
+        if name == "repeat_sequence":
+            # Default-off M1b branch: repeat a short phrase as one acoustic
+            # event that fits a single 0.5 s microphone chunk.  With the
+            # switch off the action is inert, so live behavior is unchanged.
+            from core import multiword
+            if multiword.m1b_enabled():
+                items = [item for item in ((action or {}).get("items") or [])
+                         if isinstance(item, dict)]
+                pairs = []
+                texts = []
+                for item in items:
+                    text = str(item.get("text") or "").strip()
+                    target = item.get("target")
+                    if not text:
+                        text = self._teacher_word(target)
+                    if not text:
+                        break
+                    pairs.append(self._formants_for_word(text, target))
+                    texts.append(text)
+                if len(pairs) >= 2:
+                    try:
+                        pcm = multiword.single_chunk_sequence_pcm(
+                            pairs,
+                            ms_each=float(action.get(
+                                "ms_each", multiword.DEFAULT_MS_EACH)),
+                            gap_ms=float(action.get(
+                                "gap_ms", multiword.DEFAULT_GAP_MS)),
+                            rate=SAMPLE_RATE)
+                    except ValueError:
+                        pcm = None
+                    if pcm is not None and pcm.size:
+                        samples = (np.asarray(pcm, dtype=np.float32)
+                                   / 32767.0)
+                        # Place the whole sequence inside one 0.5 s ear
+                        # window; if the learner is still speaking, delay to
+                        # the same offset in a later window (turn taking).
+                        start = self.time + 0.02
+                        bot_until = float(getattr(
+                            self, "_bot_voice_until", -1e9))
+                        if bot_until > start:
+                            earliest = bot_until + 0.05
+                            window = 0.5
+                            steps = math.ceil(
+                                (earliest - self.time - 0.02) / window)
+                            start = self.time + max(0, steps) * window + 0.02
+                            if start < earliest:
+                                start += window
+                        self._quiet_until = max(
+                            float(getattr(self, "_quiet_until", 0.0)),
+                            start + samples.size / float(SAMPLE_RATE) + 0.05)
+                        self._events.append((start, samples * 0.9))
+                        self.teacher["last_said"] = " ".join(texts)
+                        self.teacher["gaze"] = (
+                            items[0].get("target") or "bot")
+                        self.teacher["point"] = None
+            return action
         if name in ("say", "repeat"):
             text = str((action or {}).get("text") or "").strip()
             if not text:

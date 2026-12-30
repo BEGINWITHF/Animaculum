@@ -490,3 +490,29 @@ def test_m1b_component_repeat_confirms_triple_over_three_chunks(
     assert words.social_confirmed == 1
     assert words.social_mismatches == 0
     assert words._expected_understanding is None
+
+
+def test_m1b_quiet_listen_action_is_gated_and_bounded():
+    assert multiword.quiet_listen_action(enabled=False) is None
+    action = multiword.quiet_listen_action(seconds=0.1, enabled=True)
+    assert action["action"] == "quiet_listen"
+    assert action["seconds"] == 0.5
+    action2 = multiword.quiet_listen_action(seconds=1.2, enabled=True)
+    assert action2["seconds"] == 1.2
+
+
+def test_m1b_quiet_listen_action_silences_room_only_when_enabled(
+        monkeypatch):
+    from core.habitat import Habitat, _vowel
+    monkeypatch.delenv("MULTIWORD_CONFIRM", raising=False)
+    hab = Habitat()
+    hab.tv_on = True
+    hab.phone_on = True
+    hab.speak([{"cmd": "say", "f1": 700, "f2": 1200, "ms": 100}])
+    action = multiword.quiet_listen_action(seconds=1.0, enabled=True)
+    hab.teacher_action(action)
+    assert getattr(hab, "_quiet_until", 0.0) == 0.0
+    monkeypatch.setenv("MULTIWORD_CONFIRM", "1")
+    hab.teacher_action(action)
+    assert hab._quiet_until >= hab.time + 1.0
+    assert hab.audio(0.5).dtype.name == "int16"

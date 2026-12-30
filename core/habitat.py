@@ -478,8 +478,22 @@ class Habitat:
         else:
             self._quiet_audio = False
         if name in ("say", "repeat", "look", "point", "ask",
-                    "repeat_sequence", "repeat_components"):
+                    "repeat_sequence", "repeat_components", "quiet_listen"):
             self.caregiver_auto = False
+        if name == "quiet_listen":
+            # Default-off M1b quiet-listening window: keep visual screens on
+            # but silence room/caregiver audio for a bounded duration.
+            from core import multiword
+            if multiword.m1b_enabled():
+                try:
+                    seconds = float((action or {}).get("seconds") or 0.5)
+                except (TypeError, ValueError):
+                    seconds = 0.5
+                seconds = max(0.5, seconds)
+                self._quiet_until = max(
+                    float(getattr(self, "_quiet_until", 0.0)),
+                    self.time + seconds)
+            return action
         if name == "repeat_components":
             # Default-off M1b v2 branch: one teacher word per 0.5 s ear
             # window, matching the live reduplicated word forms through

@@ -72,6 +72,22 @@ def teacher_sequence_if_enabled(pairs, enabled=None, ms_each=DEFAULT_MS_EACH,
         pairs, ms_each=ms_each, gap_ms=gap_ms, rate=rate)
 
 
+def quiet_listen_action(seconds=0.5, enabled=None):
+    """Build a default-off teacher action that briefly mutes room loops.
+
+    Used by the offline quiet-listening-window design: the room keeps its
+    screens on but suppresses their audio until ``time + seconds`` so a
+    teacher-side ear can listen to learner PCM without loop interference.
+    Returns None while the switch is off; never called by live paths.
+    """
+    flag = m1b_enabled() if enabled is None else bool(enabled)
+    if not flag:
+        return None
+    duration = max(0.5, float(seconds))
+    return {"action": "quiet_listen", "seconds": duration,
+            "why": "listening quietly to the learner"}
+
+
 def component_repeat_action(items, enabled=None):
     """Build a default-off component-wise teacher repeat action.
 

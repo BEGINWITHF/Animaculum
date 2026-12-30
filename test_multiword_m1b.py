@@ -416,3 +416,77 @@ def test_m1b_component_repeat_unrelated_word_keeps_pending(
     assert words.social_mismatches == 0
     assert words._expected_understanding is not None
     assert words._expected_understanding.get("confirmed_components") == []
+
+
+
+def test_m1b_component_repeat_reverse_order_confirms_pair(
+        tmp_path, monkeypatch):
+    from core.habitat import HabitatEye
+    monkeypatch.setenv("MULTIWORD_CONFIRM", "1")
+    words, ingest = _fresh_room_long(tmp_path)
+    words.expect_pair_understanding("tv", "phone", [0, 0, 1, 1], 2,
+                                    now=time.time())
+    eye = HabitatEye()
+    eye.habitat.tv_on = False
+    eye.habitat.phone_on = False
+    eye.habitat.caregiver_auto = False
+    action = multiword.component_repeat_action(
+        [{"target": "phone", "text": "outside"},
+         {"target": "tv", "text": "ball"}], enabled=True)
+    eye.habitat.teacher_action(action)
+    first = ingest("sound", eye.hear(0.5).tobytes(),
+                   {"device": "room", "sample_rate": 16000,
+                    "channels": 1}) or {}
+    assert first.get("heard_units") == [1]
+    assert words._expected_understanding.get("confirmed_components") == [1]
+    second = ingest("sound", eye.hear(0.5).tobytes(),
+                    {"device": "room", "sample_rate": 16000,
+                     "channels": 1}) or {}
+    assert second.get("heard_units") == [0]
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0
+    assert words._expected_understanding is None
+
+
+def test_m1b_component_repeat_confirms_triple_over_three_chunks(
+        tmp_path, monkeypatch):
+    from core.habitat import HabitatEye
+    monkeypatch.setenv("MULTIWORD_CONFIRM", "1")
+    senses = SensorySystem(str(tmp_path / "senses"))
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "memory"),
+                              policy={"min_salience": -10.0})
+    ingest = HostIngest(senses, pipeline, threading.RLock())
+    words = senses.words
+    words.observe(_pcm(700, 1200, 300), 16000, "tv")
+    words.observe(_pcm(300, 2200, 300), 16000, "phone")
+    words.observe(_pcm(1100, 2500, 300), 16000, "tv2")
+    words.bind_phrase("tv", [0, 0], count=2)
+    words.bind_phrase("phone", [1, 1], count=2)
+    words.bind_phrase("tv2", [2, 2], count=2)
+    words.expect_sequence_understanding(
+        ["tv", "phone", "tv2"], [0, 0, 1, 1, 2, 2], [2, 4],
+        now=time.time())
+    eye = HabitatEye()
+    eye.habitat.tv_on = False
+    eye.habitat.phone_on = False
+    eye.habitat.caregiver_auto = False
+    action = multiword.component_repeat_action(
+        [{"target": "tv", "text": "ball"},
+         {"target": "phone", "text": "outside"},
+         {"target": "tv", "text": "wave"}], enabled=True)
+    eye.habitat.teacher_action(action)
+    seen = []
+    for index in range(3):
+        answer = ingest("sound", eye.hear(0.5).tobytes(),
+                        {"device": "room", "sample_rate": 16000,
+                         "channels": 1}) or {}
+        seen.append(answer.get("heard_units"))
+        if index < 2:
+            assert words.social_confirmed == 0
+            assert words._expected_understanding is not None
+            assert len(words._expected_understanding.get(
+                "confirmed_components") or []) == index + 1
+    assert seen == [[0], [1], [2]]
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0
+    assert words._expected_understanding is None

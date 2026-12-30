@@ -72,6 +72,35 @@ def teacher_sequence_if_enabled(pairs, enabled=None, ms_each=DEFAULT_MS_EACH,
         pairs, ms_each=ms_each, gap_ms=gap_ms, rate=rate)
 
 
+def component_repeat_action(items, enabled=None):
+    """Build a default-off component-wise teacher repeat action.
+
+    Each item is one teacher word; the room says each word in its own 0.5 s
+    ear window so a live two-syllable word form is matched by its component
+    single-syllable repetition instead of squeezing four syllables into one
+    chunk.  Returns None while the switch is off.
+    """
+    flag = m1b_enabled() if enabled is None else bool(enabled)
+    if not flag:
+        return None
+    clean = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            raise ValueError("component item must be a dict")
+        text = str(item.get("text") or "").strip()
+        if not text:
+            raise ValueError("component item needs a teacher text")
+        clean.append({"target": str(item.get("target") or "tv"),
+                      "text": text})
+    if not (2 <= len(clean) <= 3):
+        raise ValueError("component repeat needs two or three components")
+    return {
+        "action": "repeat_components",
+        "items": clean,
+        "why": "repeating each word in turn",
+    }
+
+
 def compact_repeat_action(items, enabled=None, ms_each=DEFAULT_MS_EACH,
                           gap_ms=DEFAULT_GAP_MS):
     """Build a default-off teacher action that repeats a short phrase.

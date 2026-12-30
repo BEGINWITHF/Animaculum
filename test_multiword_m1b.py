@@ -255,3 +255,95 @@ def test_m1b_own_pair_then_teacher_repeat_confirms(tmp_path, monkeypatch):
     assert words.social_confirmed == 1
     assert words.social_mismatches == 0
     assert words._expected_understanding is None
+
+
+def _fresh_room_long(tmp_path):
+    senses = SensorySystem(str(tmp_path / "senses"))
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "memory"),
+                              policy={"min_salience": -10.0})
+    ingest = HostIngest(senses, pipeline, threading.RLock())
+    words = senses.words
+    words.observe(_pcm(700, 1200, 300), 16000, "tv")
+    words.observe(_pcm(300, 2200, 300), 16000, "phone")
+    words.bind_phrase("tv", [0, 0], count=2)
+    words.bind_phrase("phone", [1, 1], count=2)
+    return words, ingest
+
+
+def test_m1b_component_repeat_action_is_gated():
+    assert multiword.component_repeat_action(_items(),
+                                             enabled=False) is None
+    action = multiword.component_repeat_action(_items(), enabled=True)
+    assert action["action"] == "repeat_components"
+    assert action["items"] == _items()
+    try:
+        multiword.component_repeat_action(_items()[:1], enabled=True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected refusal for a single component")
+
+
+def test_m1b_component_repeat_confirms_reduplicated_pair_over_two_chunks(
+        tmp_path, monkeypatch):
+    from core.habitat import HabitatEye
+    words, ingest = _fresh_room_long(tmp_path)
+    monkeypatch.setenv("MULTIWORD_CONFIRM", "1")
+    composed = words.compose("tv", "phone")
+    assert composed["units"] == [0, 0, 1, 1]
+    assert composed["boundary"] == 2
+    words.expect_pair_understanding("tv", "phone", composed["units"],
+                                    composed["boundary"], now=time.time())
+    pending = words._expected_understanding
+    assert pending.get("component_confirm") is True
+    assert pending.get("confirmed_components") == []
+    eye = HabitatEye()
+    eye.habitat.tv_on = False
+    eye.habitat.phone_on = False
+    eye.habitat.caregiver_auto = False
+    action = multiword.component_repeat_action(_items(), enabled=True)
+    eye.habitat.teacher_action(action)
+    first = ingest("sound", eye.hear(0.5).tobytes(),
+                   {"device": "room", "sample_rate": 16000,
+                    "channels": 1}) or {}
+    assert first.get("heard_units") == [0]
+    # A partial component confirms only its own bind and stays pending;
+    # the phrase-level social confirmation counts once on completion.
+    assert words.social_confirmed == 0
+    assert words.social_mismatches == 0
+    assert words._expected_understanding is not None
+    assert words._expected_understanding.get("confirmed_components") == [0]
+    # Repeating the first component again must not confirm the second.
+    assert words.acknowledge_hearing("tv", now=time.time(),
+                                     units=[0]) is False
+    assert words.social_confirmed == 0
+    assert words._expected_understanding is not None
+    second = ingest("sound", eye.hear(0.5).tobytes(),
+                    {"device": "room", "sample_rate": 16000,
+                     "channels": 1}) or {}
+    assert second.get("heard_units") == [1]
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0
+    assert words._expected_understanding is None
+
+
+def test_m1b_component_repeat_action_inert_when_switch_off(
+        tmp_path, monkeypatch):
+    from core.habitat import HabitatEye
+    monkeypatch.delenv("MULTIWORD_CONFIRM", raising=False)
+    words, ingest = _fresh_room_long(tmp_path)
+    words.expect_pair_understanding("tv", "phone", [0, 0, 1, 1], 2,
+                                    now=time.time())
+    assert "component_confirm" not in words._expected_understanding
+    eye = HabitatEye()
+    eye.habitat.tv_on = False
+    eye.habitat.phone_on = False
+    eye.habitat.caregiver_auto = False
+    eye.habitat.teacher_action(
+        multiword.component_repeat_action(_items(), enabled=True))
+    answer = ingest("sound", eye.hear(0.5).tobytes(),
+                    {"device": "room", "sample_rate": 16000,
+                     "channels": 1}) or {}
+    assert answer.get("heard_units", []) == []
+    assert words.social_confirmed == 0
+    assert words._expected_understanding is not None

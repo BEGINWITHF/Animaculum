@@ -453,9 +453,16 @@ class Operator:
 
     def status(self):
         with INGEST_LOCK:
-            stats = pipeline.stats()
-            overall = senses.get_overall_state()
-            learning = brain.get_stats()
+            current_senses = (self.senses if self.senses is not None
+                              else senses)
+            current_pipeline = (self.pipeline if self.pipeline is not None
+                                else pipeline)
+            current_brain = (self.brain if self.brain is not None
+                             else brain)
+            stats = current_pipeline.stats()
+            overall = current_senses.get_overall_state()
+            brain_stats = getattr(current_brain, "get_stats", None)
+            learning = brain_stats() if callable(brain_stats) else {}
             uplink_stats = self.uplink.stats if self.uplink is not None else None
             pending = self.uplink.pending if self.uplink is not None else 0
             body = None
@@ -490,7 +497,7 @@ class Operator:
                 {k: r.get(k) for k in
                  ("started", "reason", "state", "pressure", "replayed",
                   "promoted", "dropped_below_threshold")}
-                for r in pipeline.sleep_reports[-3:]
+                for r in current_pipeline.sleep_reports[-3:]
             ]
         world = None
         if self.world is not None:
@@ -552,8 +559,9 @@ class Operator:
             "uptime_s": round(time.time() - self.started, 1),
             "senses": overall,
             "learning": learning,
-            "words": (senses.words.stats()
-                      if senses is not None and getattr(senses, "words", None)
+            "words": (current_senses.words.stats()
+                      if current_senses is not None
+                      and getattr(current_senses, "words", None)
                       else None),
             "uplink": uplink_stats,
             # Panel display policy; not a memory field and not a parameter
@@ -575,10 +583,10 @@ class Operator:
             # CAP-10: what the knobs are currently set to, so the panel's
             # sliders show the truth rather than the last thing typed.
             "params": {
-                "min_salience": pipeline.policy["min_salience"],
-                "replay_salience": pipeline.policy["replay_salience"],
-                "startle_salience": pipeline.policy["startle_salience"],
-                "recent_capacity": pipeline.policy["recent_capacity"],
+                "min_salience": current_pipeline.policy["min_salience"],
+                "replay_salience": current_pipeline.policy["replay_salience"],
+                "startle_salience": current_pipeline.policy["startle_salience"],
+                "recent_capacity": current_pipeline.policy["recent_capacity"],
                 "fatigue_gate": P.FATIGUE_GATE,
                 "boredom_gate": P.BOREDOM_GATE,
                 "voice_fatigue": P.VOICE_FATIGUE_AT,

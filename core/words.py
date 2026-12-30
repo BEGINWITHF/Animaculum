@@ -1574,6 +1574,14 @@ class Words:
             "at": now,
         }
 
+    @staticmethod
+    def _m1b_component_confirm_enabled():
+        try:
+            from core import multiword
+            return bool(multiword.m1b_enabled())
+        except Exception:                     # noqa: BLE001 - optional branch
+            return False
+
     def expect_pair_understanding(self, first, second, units, boundary,
                                   now=None):
         """
@@ -1593,7 +1601,7 @@ class Words:
             self._expected_understanding = None
             return
         now = time.time() if now is None else float(now)
-        self._expected_understanding = {
+        pending = {
             "scene": "%s|%s" % (first, second),
             "first": str(first),
             "second": str(second),
@@ -1601,6 +1609,10 @@ class Words:
             "boundary": boundary,
             "at": now,
         }
+        if self._m1b_component_confirm_enabled():
+            pending["component_confirm"] = True
+            pending["confirmed_components"] = []
+        self._expected_understanding = pending
 
     def expect_sequence_understanding(self, scenes, units, boundaries,
                                       now=None):
@@ -1619,13 +1631,17 @@ class Words:
             self._expected_understanding = None
             return
         now = time.time() if now is None else float(now)
-        self._expected_understanding = {
+        pending = {
             "scene": "|".join(scenes),
             "scenes": scenes,
             "units": units,
             "boundaries": boundaries,
             "at": now,
         }
+        if self._m1b_component_confirm_enabled():
+            pending["component_confirm"] = True
+            pending["confirmed_components"] = []
+        self._expected_understanding = pending
 
     @staticmethod
     def _sequence_edit_distance(left, right):
@@ -1759,18 +1775,27 @@ class Words:
             expected = [int(unit) for unit in pending.get("units", [])]
             heard = [int(unit) for unit in units]
             ends = boundaries + [len(expected)]
+            component_confirm = bool(pending.get("component_confirm"))
+            confirmed = ([int(index) for index in (
+                pending.get("confirmed_components") or [])]
+                if component_confirm else [])
             if not self._units_all_equivalent(heard, expected):
                 # The caregiver repeated one component word while the pending
                 # utterance was a multi-word answer: confirm only that word.
                 component = None
+                scene_index = None
                 if scene is not None and str(scene) in scenes:
-                    component = scenes.index(str(scene))
+                    scene_index = scenes.index(str(scene))
+                if scene_index is not None and scene_index not in confirmed:
+                    component = scene_index
                 else:
                     # A homophone may make the top scene another visual
                     # scene sharing the sound; a heard slice consistent with
                     # one pending component still names that component.
                     best_index, best_score = None, -1.0
                     for index, end in enumerate(ends):
+                        if component_confirm and index in confirmed:
+                            continue
                         start = 0 if index == 0 else ends[index - 1]
                         part = expected[start:end]
                         exact = self._sequence_matches(heard, part)
@@ -1785,11 +1810,27 @@ class Words:
                 if component is not None:
                     start = 0 if component == 0 else ends[component - 1]
                     end = ends[component]
+                    if component_confirm:
+                        confirmed.append(component)
+                        complete = len(set(confirmed)) >= len(scenes)
+                        if complete:
+                            self._expected_understanding = None
+                        else:
+                            pending["confirmed_components"] = sorted(
+                                set(confirmed))
+                            self._expected_understanding = pending
+                        self.bind_phrase(scenes[component],
+                                         expected[start:end], count=1)
+                        if complete:
+                            self.social_confirmed += 1
+                        return True
                     self._expected_understanding = None
                     self.bind_phrase(scenes[component], expected[start:end],
                                      count=1)
                     self.social_confirmed += 1
                     return True
+                if component_confirm and confirmed:
+                    return False
                 if len(expected) < int(P.PAIR_REPEAT_MIN_UNITS):
                     return False
                 if self._sequence_unit_distance(heard, expected) > int(
@@ -1797,7 +1838,10 @@ class Words:
                     return False
             self._expected_understanding = None
             start = 0
-            for component, end in zip(scenes, ends):
+            for index, (component, end) in enumerate(zip(scenes, ends)):
+                if component_confirm and index in confirmed:
+                    start = end
+                    continue
                 self.bind_phrase(component, expected[start:end], count=1)
                 start = end
             self.social_confirmed += 1

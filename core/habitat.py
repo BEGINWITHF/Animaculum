@@ -478,8 +478,62 @@ class Habitat:
         else:
             self._quiet_audio = False
         if name in ("say", "repeat", "look", "point", "ask",
-                    "repeat_sequence"):
+                    "repeat_sequence", "repeat_components"):
             self.caregiver_auto = False
+        if name == "repeat_components":
+            # Default-off M1b v2 branch: one teacher word per 0.5 s ear
+            # window, matching the live reduplicated word forms through
+            # component-wise acknowledgement.  Inert while the switch is off.
+            from core import multiword
+            if multiword.m1b_enabled():
+                items = [item for item in ((action or {}).get("items") or [])
+                         if isinstance(item, dict)]
+                resolved = []
+                for item in items:
+                    text = str(item.get("text") or "").strip()
+                    target = item.get("target")
+                    if not text:
+                        text = self._teacher_word(target)
+                    if not text:
+                        break
+                    resolved.append((target, text))
+                if len(resolved) >= 2:
+                    start = self.time + 0.02
+                    bot_until = float(getattr(
+                        self, "_bot_voice_until", -1e9))
+                    guard = float(getattr(
+                        multiword, "REPEAT_SELF_GUARD_S", 0.0))
+                    earliest = max(start, bot_until + 0.05)
+                    if guard > 0.0 and bot_until > -1e8:
+                        earliest = max(earliest, bot_until + guard)
+                    if earliest > start:
+                        window = 0.5
+                        steps = math.ceil(
+                            (earliest - self.time - 0.02) / window)
+                        start = self.time + max(0, steps) * window + 0.02
+                        if start < earliest:
+                            start += window
+                    texts = []
+                    first_target = None
+                    for index, (target, text) in enumerate(resolved):
+                        f1, f2 = self._formants_for_word(text, target)
+                        samples = np.asarray(
+                            _vowel(f1, f2, 300), dtype=np.float32)
+                        if not samples.size:
+                            continue
+                        at = start + index * 0.5
+                        self._events.append((at, samples * 0.9))
+                        self._quiet_until = max(
+                            float(getattr(self, "_quiet_until", 0.0)),
+                            at + samples.size / float(SAMPLE_RATE) + 0.05)
+                        texts.append(text)
+                        if first_target is None:
+                            first_target = target
+                    if texts:
+                        self.teacher["last_said"] = " ".join(texts)
+                        self.teacher["gaze"] = first_target or "bot"
+                        self.teacher["point"] = None
+            return action
         if name == "repeat_sequence":
             # Default-off M1b branch: repeat a short phrase as one acoustic
             # event that fits a single 0.5 s microphone chunk.  With the

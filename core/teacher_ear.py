@@ -98,3 +98,61 @@ class PromptAlignedTeacherEar:
     def stats(self):
         return {"words": len(self.words),
                 "exposures": dict(self.exposures)}
+
+
+def prompt_word_for_action(action, observation):
+    """Return the teacher word a prompt/point turn refers to, else None.
+
+    Only the teacher's own action and observation are consulted (on screen +
+    word), never learner memory or internal scene labels.
+    """
+    if not isinstance(action, dict) or not isinstance(observation, dict):
+        return None
+    name = str(action.get("action") or "").strip().lower()
+    why = str(action.get("why") or "").strip().lower()
+    if name == "ask":
+        pass
+    elif name == "point" and why == "waiting for the learner's word":
+        pass
+    else:
+        return None
+    target = action.get("target")
+    if target not in ("tv", "phone"):
+        return None
+    screen = observation.get(target) or {}
+    if not screen.get("on"):
+        return None
+    word = str(screen.get("word") or "").strip()
+    return word or None
+
+
+class PromptAlignedTurnCalibrator:
+    """Offline wiring helper: align ask/point turns to teacher ear updates.
+
+    ``note_teacher_action`` records the word of an ask or waiting-point turn;
+    the next ``observe_learner_sound`` call updates the ear for that word and
+    clears the pending prompt so one prompt cannot label multiple chunks.
+    Callers must pass the learner's response PCM (not room loops or teacher
+    audio).  Not called by any live path.
+    """
+
+    def __init__(self, ear=None):
+        self.ear = ear if ear is not None else PromptAlignedTeacherEar()
+        self.pending_word = None
+
+    def note_teacher_action(self, action, observation):
+        self.pending_word = prompt_word_for_action(action, observation)
+        return self.pending_word
+
+    def observe_learner_sound(self, samples, rate=None):
+        word = self.pending_word
+        if word is None:
+            return None
+        self.pending_word = None
+        if self.ear.observe_aligned(word, samples, rate):
+            return word
+        return None
+
+    def stats(self):
+        return {"pending_word": self.pending_word,
+                "ear": self.ear.stats()}

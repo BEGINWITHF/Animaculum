@@ -61,3 +61,45 @@ def test_fixed_ear_remains_unchanged_without_alignment_calls():
     assert ear.exposures == {word: 0 for word in WORD_FORMANTS}
     for word, vec in before.items():
         assert np.allclose(ear.prototypes[word], vec)
+
+
+def test_prompt_word_for_action_reads_only_teacher_observation():
+    from core.teacher_ear import prompt_word_for_action
+    obs = {"tv": {"on": True, "word": "ball"},
+           "phone": {"on": False, "word": "outside"}}
+    assert prompt_word_for_action(
+        {"action": "ask", "target": "tv"}, obs) == "ball"
+    assert prompt_word_for_action(
+        {"action": "point", "target": "tv",
+         "why": "waiting for the learner's word"}, obs) == "ball"
+    assert prompt_word_for_action(
+        {"action": "point", "target": "phone",
+         "why": "waiting for the learner's word"}, obs) is None
+    assert prompt_word_for_action(
+        {"action": "point", "target": "tv",
+         "why": "pointing at something else"}, obs) is None
+    assert prompt_word_for_action({"action": "say", "target": "tv"},
+                                  obs) is None
+    assert prompt_word_for_action({"action": "ask", "target": "tv"},
+                                  {"tv": {"on": False, "word": "ball"}}) is None
+
+
+def test_turn_calibrator_aligns_one_prompt_to_one_response():
+    from core.teacher_ear import PromptAlignedTurnCalibrator
+    ear = PromptAlignedTeacherEar(lr=0.5)
+    calibrator = PromptAlignedTurnCalibrator(ear=ear)
+    obs = {"tv": {"on": True, "word": "moon"},
+           "phone": {"on": True, "word": "ball"}}
+    drifted = _vowel_pcm(213.0, 1266.0, 300, sigma=0.006, seed=0)
+    assert calibrator.observe_learner_sound(drifted) is None
+    for index in range(5):
+        prompt = calibrator.note_teacher_action(
+            {"action": "ask", "target": "tv"}, obs)
+        assert prompt == "moon"
+        assert calibrator.observe_learner_sound(drifted) == "moon"
+    # One prompt cannot label a second chunk.
+    assert calibrator.observe_learner_sound(drifted) is None
+    assert ear.exposures["moon"] == 5
+    result = ear.recognize(
+        _vowel_pcm(213.0, 1266.0, 300, sigma=0.006, seed=1))
+    assert result is not None and result["word"] == "moon"

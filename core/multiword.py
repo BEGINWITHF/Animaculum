@@ -19,6 +19,11 @@ MULTIWORD_CONFIRM_ENV = "MULTIWORD_CONFIRM"
 SINGLE_CHUNK_MAX_S = 0.5
 DEFAULT_MS_EACH = 180.0
 DEFAULT_GAP_MS = 60.0
+# A compact sequence's syllables are shorter than SELF_TAIL_MAX_S, so they
+# can look like a residual own-voice tail if the teacher repeats while the
+# learner's recent-self window is still alive.  Wait past that window
+# (core.words.SELF_TAIL_WINDOW_S = 2.5 s) before placing the repeat.
+REPEAT_SELF_GUARD_S = 2.6
 
 
 def m1b_enabled(env=None):

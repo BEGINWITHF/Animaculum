@@ -514,13 +514,18 @@ class Habitat:
                         samples = (np.asarray(pcm, dtype=np.float32)
                                    / 32767.0)
                         # Place the whole sequence inside one 0.5 s ear
-                        # window; if the learner is still speaking, delay to
+                        # window; if the learner is still speaking (or its
+                        # recent-self tail window is still alive), delay to
                         # the same offset in a later window (turn taking).
                         start = self.time + 0.02
                         bot_until = float(getattr(
                             self, "_bot_voice_until", -1e9))
-                        if bot_until > start:
-                            earliest = bot_until + 0.05
+                        guard = float(getattr(
+                            multiword, "REPEAT_SELF_GUARD_S", 0.0))
+                        earliest = max(start, bot_until + 0.05)
+                        if guard > 0.0 and bot_until > -1e8:
+                            earliest = max(earliest, bot_until + guard)
+                        if earliest > start:
                             window = 0.5
                             steps = math.ceil(
                                 (earliest - self.time - 0.02) / window)

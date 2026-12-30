@@ -13,6 +13,7 @@ from core.habitat import _vowel
 from core.host_ingest import HostIngest
 from core.memory_pipeline import MemoryPipeline
 from core.sensory import SensorySystem
+from core.voice import Voice
 
 
 def _pcm(f1, f2, ms=300, rate=16000):
@@ -175,7 +176,7 @@ def test_m1b_teacher_sequence_waits_for_bot_voice_and_stays_one_chunk(
     action = multiword.compact_repeat_action(_items(), enabled=True)
     eye.habitat.teacher_action(action)
     chunks = []
-    for _ in range(4):
+    for _ in range(10):
         pcm = eye.hear(0.5)
         answer = ingest("sound", pcm.tobytes(),
                         {"device": "room", "sample_rate": 16000,
@@ -185,5 +186,72 @@ def test_m1b_teacher_sequence_waits_for_bot_voice_and_stays_one_chunk(
             break
     assert chunks[0] == []
     assert chunks.count([0, 1]) == 1
+    # 0.7 s bot speech + 2.6 s recent-self guard aligns into chunk 7.
+    assert chunks.index([0, 1]) >= 7
     assert words.social_confirmed == 1
+    assert words._expected_understanding is None
+
+
+def test_m1b_keeps_word_boundary_transition_only_when_enabled(
+        tmp_path, monkeypatch):
+    from core import parameters as P
+    words, _ingest = _fresh_room(tmp_path)
+    monkeypatch.delenv("MULTIWORD_CONFIRM", raising=False)
+    off = Voice().speak_pair(words, "tv", "phone", time.time())
+    off_says = [c for c in off if c.get("cmd") == "say"]
+    assert off_says[1].get("transition_ms") == P.VOICE_TRANSITION_MS
+    monkeypatch.setenv("MULTIWORD_CONFIRM", "1")
+    on = Voice().speak_pair(words, "tv", "phone", time.time())
+    on_says = [c for c in on if c.get("cmd") == "say"]
+    assert on_says[0].get("transition_ms") is None
+    assert on_says[1].get("transition_ms") is None
+
+
+def test_m1b_own_pair_then_teacher_repeat_confirms(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import core.host_ingest as host_mod
+    import core.words as words_mod
+    from core import voice_backend
+    from core.body import Body
+    from core.habitat import HabitatEye
+    words, ingest = _fresh_room(tmp_path)
+    monkeypatch.setenv("MULTIWORD_CONFIRM", "1")
+    eye = HabitatEye()
+    eye.habitat.tv_on = False
+    eye.habitat.phone_on = False
+    eye.habitat.caregiver_auto = False
+    clock = [1000.0]
+    fake = SimpleNamespace(time=lambda: clock[0])
+    monkeypatch.setattr(words_mod, "time", fake)
+    monkeypatch.setattr(host_mod, "time", fake)
+    now = clock[0]
+    calls = Voice().speak_pair(words, "tv", "phone", now, Body())
+    voice_backend.arm_self_for_commands(words, calls, selector=None,
+                                        now=now, window=5.0)
+    eye.speak(calls)
+    own = []
+    for _ in range(2):
+        answer = ingest("sound", eye.hear(0.5).tobytes(),
+                        {"device": "room", "sample_rate": 16000,
+                         "channels": 1}) or {}
+        own.append(answer.get("heard_units") or [])
+        clock[0] += 0.5
+    assert own == [[0], [1]]
+    assert words._expected == []
+    words.expect_pair_understanding("tv", "phone", [0, 1], 1, now=clock[0])
+    action = multiword.compact_repeat_action(_items(), enabled=True)
+    eye.habitat.teacher_action(action)
+    chunks = []
+    for _ in range(12):
+        answer = ingest("sound", eye.hear(0.5).tobytes(),
+                        {"device": "room", "sample_rate": 16000,
+                         "channels": 1}) or {}
+        chunks.append({"self": answer.get("self"),
+                       "units": answer.get("heard_units") or []})
+        clock[0] += 0.5
+        if words.social_confirmed:
+            break
+    assert sum(1 for row in chunks if row["units"] == [0, 1]) == 1
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0
     assert words._expected_understanding is None

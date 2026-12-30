@@ -180,7 +180,12 @@ def estimate(samples, rate, count=2):
         # looser-bandwidth fallback is used.
         extra = _lpc(data, base_order + 4)
         extra_found = _found(extra, True) if extra is not None else []
-        if len(extra_found) >= count:
+        recovered_low = (
+            len(extra_found) >= count
+            and (not found
+                 or min(item[0] for item in extra_found)
+                 < 0.75 * found[0][0]))
+        if recovered_low:
             found = extra_found
         else:
             # The strict bandwidth is what keeps a harmonic from being taken

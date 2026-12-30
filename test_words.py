@@ -671,6 +671,21 @@ def test_the_formants_of_a_synthetic_vowel_are_found():
     assert abs(high - 2200) < 300
 
 
+def test_low_formant_vowel_keeps_formants_under_room_noise():
+    from core import formants
+    from core.habitat import _vowel
+    clean = (np.clip(_vowel(130.0, 560.0, 300), -1.0, 1.0)
+             * 32767.0).astype("<i2")
+    noisy = (clean.astype(float)
+             + np.random.default_rng(0).normal(0.0, 0.006 * 32767.0,
+                                               len(clean))).astype("<i2")
+    found = formants.estimate(noisy, RATE, count=2)
+    assert len(found) == 2
+    low, high = found[0][0], found[1][0]
+    assert 120.0 < low < 240.0
+    assert 500.0 < high < 630.0
+
+
 def test_two_vowels_with_the_same_brightness_are_told_apart():
     """
     The failure that started this: /u/-like and /a/-like merged.  Their band

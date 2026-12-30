@@ -1,0 +1,93 @@
+"""Tests for the default-off M1b single-chunk multi-word prototype."""
+import os
+import sys
+import threading
+import time
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from core import multiword
+from core.habitat import _vowel
+from core.host_ingest import HostIngest
+from core.memory_pipeline import MemoryPipeline
+from core.sensory import SensorySystem
+
+
+def _pcm(f1, f2, ms=300, rate=16000):
+    vowel = _vowel(f1, f2, ms, rate=rate)
+    return (np.clip(vowel, -1.0, 1.0) * 32767.0).astype("<i2")
+
+
+def _fresh_room(tmp_path):
+    senses = SensorySystem(str(tmp_path / "senses"))
+    pipeline = MemoryPipeline(data_dir=str(tmp_path / "memory"),
+                              policy={"min_salience": -10.0})
+    ingest = HostIngest(senses, pipeline, threading.RLock())
+    words = senses.words
+    words.observe(_pcm(700, 1200, 300), 16000, "tv")
+    words.observe(_pcm(300, 2200, 300), 16000, "phone")
+    words.bind_phrase("tv", [0], count=2)
+    words.bind_phrase("phone", [1], count=2)
+    return words, ingest
+
+
+def test_m1b_is_default_off_and_sequence_is_gated():
+    assert multiword.m1b_enabled({}) is False
+    assert multiword.m1b_enabled({"MULTIWORD_CONFIRM": "0"}) is False
+    assert multiword.m1b_enabled({"MULTIWORD_CONFIRM": "1"}) is True
+    assert multiword.m1b_enabled({"MULTIWORD_CONFIRM": "off"}) is False
+    pairs = [(700, 1200), (300, 2200)]
+    assert multiword.teacher_sequence_if_enabled(pairs) is None
+    pcm = multiword.teacher_sequence_if_enabled(pairs, enabled=True)
+    assert pcm is not None and pcm.dtype == np.int16
+    assert len(pcm) <= int(16000 * 0.5)
+    assert len(pcm) >= int(16000 * 0.35)
+
+
+def test_single_chunk_limit_is_enforced():
+    # 180*3 + 60*2 = 660 ms > 500 ms: refuse to build a sequence that would
+    # span two microphone chunks.
+    try:
+        multiword.single_chunk_sequence_pcm(
+            [(700, 1200), (300, 2200), (500, 1500)])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected single-chunk limit refusal")
+    assert multiword.single_chunk_sequence_pcm([]).size == 0
+
+
+def test_single_chunk_two_word_sequence_confirms_both_components(tmp_path):
+    words, ingest = _fresh_room(tmp_path)
+    seq = multiword.single_chunk_sequence_pcm(
+        [(700, 1200), (300, 2200)])
+    assert seq.dtype == np.int16 and len(seq) <= 8000
+    heard = words.recognize(seq, 16000)
+    assert [int(unit) for unit, _similarity in heard] == [0, 1]
+    words.expect_sequence_understanding(["tv", "phone"], [0, 1], [1],
+                                        now=time.time())
+    answer = ingest("sound", seq.tobytes(),
+                    {"device": "room", "sample_rate": 16000,
+                     "channels": 1}) or {}
+    assert answer.get("heard_units") == [0, 1]
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0
+    assert words._expected_understanding is None
+
+
+def test_single_component_repeat_confirms_only_its_component(tmp_path):
+    words, ingest = _fresh_room(tmp_path)
+    words.expect_sequence_understanding(["tv", "phone"], [0, 1], [1],
+                                        now=time.time())
+    ball = _pcm(700, 1200, 220)
+    buf = np.zeros(8000, dtype=np.int16)
+    buf[:len(ball)] = ball[:8000]
+    answer = ingest("sound", buf.tobytes(),
+                    {"device": "room", "sample_rate": 16000,
+                     "channels": 1}) or {}
+    assert answer.get("heard_units") == [0]
+    assert words.social_confirmed == 1
+    assert words.social_mismatches == 0
+    assert words._expected_understanding is None

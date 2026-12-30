@@ -156,3 +156,77 @@ class PromptAlignedTurnCalibrator:
     def stats(self):
         return {"pending_word": self.pending_word,
                 "ear": self.ear.stats()}
+
+
+class QuietListenTrigger:
+    """Offline trigger state machine for quiet listen windows.
+
+    Only accepts chunks while ``bot_vocalizing`` is true, above ``min_rms``,
+    and recognised over the similarity/margin thresholds.  Two distinct words
+    inside ``window_s`` fire one trigger and start ``cooldown_s``.  Not wired
+    into any live path; callers must supply the quiet-window action
+    separately.
+    """
+
+    def __init__(self, ear=None, similarity=0.95, margin=0.01,
+                 min_rms=0.01, window_s=3.0, cooldown_s=6.0):
+        self.ear = ear if ear is not None else PromptAlignedTeacherEar()
+        self.similarity = float(similarity)
+        self.margin = float(margin)
+        self.min_rms = float(min_rms)
+        self.window_s = float(window_s)
+        self.cooldown_s = float(cooldown_s)
+        self.words = []
+        self.last_at = None
+        self.cooldown_until = None
+        self.triggers = 0
+
+    @staticmethod
+    def _rms(samples):
+        data = np.asarray(samples)
+        if data.size == 0:
+            return 0.0
+        if data.dtype != np.int16:
+            data = (np.clip(data, -1.0, 1.0) * 32767.0).astype("<i2")
+        values = data.astype(np.float64) / 32768.0
+        return float(np.sqrt(np.mean(values * values)))
+
+    def reset(self):
+        self.words = []
+        self.last_at = None
+
+    def observe_chunk(self, samples, now, bot_vocalizing, rate=None):
+        now = float(now)
+        if not bot_vocalizing:
+            self.reset()
+            return None
+        if self.cooldown_until is not None and now < self.cooldown_until:
+            return None
+        if self.last_at is not None and now - self.last_at > self.window_s:
+            self.reset()
+        if self._rms(samples) < self.min_rms:
+            return None
+        result = self.ear.recognize(samples, rate)
+        if (result is None
+                or float(result.get("similarity", 0.0)) < self.similarity
+                or float(result.get("margin", 0.0)) < self.margin):
+            return None
+        word = str(result.get("word") or "")
+        if not word:
+            return None
+        if not self.words or self.words[-1] != word:
+            if word not in self.words:
+                self.words.append(word)
+        self.last_at = now
+        if len(self.words) >= 2:
+            fired = list(self.words)
+            self.reset()
+            self.cooldown_until = now + self.cooldown_s
+            self.triggers += 1
+            return fired
+        return None
+
+    def stats(self):
+        return {"buffered": list(self.words),
+                "triggers": self.triggers,
+                "cooldown_until": self.cooldown_until}

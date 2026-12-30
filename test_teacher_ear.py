@@ -103,3 +103,63 @@ def test_turn_calibrator_aligns_one_prompt_to_one_response():
     result = ear.recognize(
         _vowel_pcm(213.0, 1266.0, 300, sigma=0.006, seed=1))
     assert result is not None and result["word"] == "moon"
+
+
+class _StubEar:
+    def __init__(self, results):
+        self.results = list(results)
+
+    def recognize(self, samples, rate=None):
+        if not self.results:
+            return None
+        return self.results.pop(0)
+
+
+def _chunk(amplitude=2000, size=8000):
+    return np.full(size, int(amplitude), dtype="<i2")
+
+
+def test_quiet_listen_trigger_fires_once_and_respects_cooldown():
+    from core.teacher_ear import QuietListenTrigger
+    ear = _StubEar([
+        {"word": "ball", "similarity": 0.99, "margin": 0.05},
+        {"word": "outside", "similarity": 0.99, "margin": 0.05},
+        {"word": "ball", "similarity": 0.99, "margin": 0.05},
+        {"word": "outside", "similarity": 0.99, "margin": 0.05},
+    ])
+    trig = QuietListenTrigger(ear=ear, window_s=3.0, cooldown_s=5.0)
+    assert trig.observe_chunk(_chunk(), 0.0, True) is None
+    assert trig.observe_chunk(_chunk(), 0.5, True) == ["ball", "outside"]
+    assert trig.triggers == 1
+    # During cooldown, new words are ignored.
+    assert trig.observe_chunk(_chunk(), 1.0, True) is None
+    assert trig.triggers == 1
+    # After cooldown the pair can fire again.
+    assert trig.observe_chunk(_chunk(), 6.0, True) is None
+    assert trig.observe_chunk(_chunk(), 6.5, True) == ["ball", "outside"]
+    assert trig.triggers == 2
+
+
+def test_quiet_listen_trigger_gates_vocalizing_energy_same_word_and_window():
+    from core.teacher_ear import QuietListenTrigger
+    ear = _StubEar([
+        {"word": "ball", "similarity": 0.99, "margin": 0.05},
+        {"word": "ball", "similarity": 0.99, "margin": 0.05},
+        {"word": "outside", "similarity": 0.99, "margin": 0.05},
+        {"word": "outside", "similarity": 0.99, "margin": 0.05},
+        {"word": "ball", "similarity": 0.90, "margin": 0.05},
+    ])
+    trig = QuietListenTrigger(ear=ear, window_s=3.0, cooldown_s=5.0)
+    # Quiet/inaudible chunk ignored and consumes no ear call.
+    assert trig.observe_chunk(np.zeros(8000, dtype="<i2"), 0.0, True) is None
+    assert trig.observe_chunk(_chunk(), 0.5, True) is None  # ball
+    # Same word again does not form a pair.
+    assert trig.observe_chunk(_chunk(), 1.0, True) is None  # ball
+    # bot_vocalizing False resets the buffer.
+    assert trig.observe_chunk(_chunk(), 1.5, False) is None
+    assert trig.observe_chunk(_chunk(), 2.0, True) is None  # outside (fresh)
+    # Window expiry resets before next word.
+    assert trig.observe_chunk(_chunk(), 6.0, True) is None  # outside (fresh)
+    # Below similarity threshold is ignored.
+    assert trig.observe_chunk(_chunk(), 6.5, True) is None
+    assert trig.triggers == 0

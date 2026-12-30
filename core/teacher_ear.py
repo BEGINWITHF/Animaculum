@@ -1,0 +1,100 @@
+"""
+Offline prototype: a teacher-side ear calibrated by its own known words.
+
+The live learner never reads this module.  It is an offline helper for the
+M1b v2 trigger investigation: a teacher that only uses its own spoken/observed
+word labels plus room PCM can align its acoustic prototypes to a learner's
+drifted forms without reading any learner-internal scene label.
+
+Default behavior is fixed: prototypes start from the room's fixed teacher
+word formants, and only explicit ``observe_aligned`` calls update them.  No
+production path imports or enables this class.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from core.habitat import WORD_FORMANTS, _vowel
+from core.words import profile, similarity, units_in
+
+
+def _pcm_vowel(f1, f2, ms=300, rate=16000):
+    vowel = np.clip(_vowel(float(f1), float(f2), ms, rate=rate), -1.0, 1.0)
+    return (vowel * 32767.0).astype("<i2")
+
+
+class PromptAlignedTeacherEar:
+    """Teacher-side prototype ear updated only by prompt-aligned PCM."""
+
+    def __init__(self, word_forms=None, lr=0.5, sample_rate=16000):
+        self.word_forms = dict(word_forms or WORD_FORMANTS)
+        self.words = list(self.word_forms)
+        self.lr = float(lr)
+        self.sample_rate = int(sample_rate)
+        self.exposures = {word: 0 for word in self.words}
+        self.prototypes = {
+            word: self._fixed_profile(formants)
+            for word, formants in self.word_forms.items()
+        }
+
+    def _fixed_profile(self, formants):
+        f1, f2 = formants
+        return profile(_pcm_vowel(f1, f2, 300, rate=self.sample_rate),
+                       self.sample_rate)
+
+    @staticmethod
+    def _unit_profile(samples, rate):
+        data = np.asarray(samples)
+        if data.size == 0:
+            return None
+        if data.dtype != np.int16:
+            data = np.clip(data, -1.0, 1.0)
+            data = (data * 32767.0).astype("<i2")
+        cuts = units_in(data, rate)
+        for start, end in cuts:
+            vector = profile(data[start:end], rate)
+            if vector is not None:
+                return vector
+        return profile(data, rate)
+
+    def recognize(self, samples, rate=None):
+        """Return {'word', 'similarity', 'margin'} for one uttered unit."""
+        rate = int(rate or self.sample_rate)
+        vector = self._unit_profile(samples, rate)
+        if vector is None:
+            return None
+        scores = []
+        for word in self.words:
+            proto = self.prototypes.get(word)
+            if proto is None:
+                continue
+            scores.append((float(similarity(vector, proto)), word))
+        if not scores:
+            return None
+        scores.sort(reverse=True)
+        best_sim, best_word = scores[0]
+        runner_up = scores[1][0] if len(scores) > 1 else 0.0
+        return {"word": best_word,
+                "similarity": round(best_sim, 4),
+                "margin": round(best_sim - runner_up, 4)}
+
+    def observe_aligned(self, word, samples, rate=None):
+        """Update one prototype from PCM whose word the teacher already knows."""
+        word = str(word)
+        if word not in self.prototypes:
+            return False
+        proto = self.prototypes.get(word)
+        if proto is None:
+            return False
+        rate = int(rate or self.sample_rate)
+        vector = self._unit_profile(samples, rate)
+        if vector is None:
+            return False
+        lr = max(0.0, min(1.0, self.lr))
+        self.prototypes[word] = (1.0 - lr) * proto + lr * vector
+        self.exposures[word] = self.exposures.get(word, 0) + 1
+        return True
+
+    def stats(self):
+        return {"words": len(self.words),
+                "exposures": dict(self.exposures)}

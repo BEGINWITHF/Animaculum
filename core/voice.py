@@ -440,6 +440,7 @@ class Voice:
 
         commands = []
         previous = None
+        m1b = None
         for index, (unit, partials) in enumerate(rendered):
             if index:
                 between_words = index == boundary
@@ -450,6 +451,16 @@ class Voice:
                     "notes": [[0, int(P.VOICE_PHRASE_GAP_MS if between_words
                                       else P.VOICE_SYLLABLE_GAP_MS)]],
                 })
+                if between_words:
+                    # Optional M1b branch: no coarticulation across the
+                    # 250 ms silent phrase gap, so the second word's own
+                    # profile is not smeared by the first word's formants.
+                    # Default off keeps existing behavior unchanged.
+                    if m1b is None:
+                        from core import multiword
+                        m1b = multiword.m1b_enabled()
+                    if m1b:
+                        previous = None
             command = {
                 "cmd": "say", "call": "pair",
                 "why": "two things named together",
@@ -522,6 +533,7 @@ class Voice:
 
         commands = []
         previous = None
+        m1b = None
         for index, (unit, partials) in enumerate(rendered):
             if index:
                 between_words = index in boundaries
@@ -532,6 +544,12 @@ class Voice:
                     "notes": [[0, int(P.VOICE_PHRASE_GAP_MS if between_words
                                       else P.VOICE_SYLLABLE_GAP_MS)]],
                 })
+                if between_words:
+                    if m1b is None:
+                        from core import multiword
+                        m1b = multiword.m1b_enabled()
+                    if m1b:
+                        previous = None
             command = {
                 "cmd": "say", "call": "triple",
                 "why": "three things named together",

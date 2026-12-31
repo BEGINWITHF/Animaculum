@@ -151,35 +151,50 @@ def estimate(samples, rate, count=2):
     # Pre-emphasis before the fit: flatten the source's spectral tilt so the
     # poles are the vocal tract's resonances and not the glottal pulse.
     data = np.append(data[:1], data[1:] - PRE_EMPHASIS * data[:-1])
-    order = int(2 + ANALYSIS_RATE / 1000.0)
-    coefficients = _lpc(data, order)
-    if coefficients is None:
-        return []
+    base_order = int(2 + ANALYSIS_RATE / 1000.0)
 
-    found = []
-    for root in np.roots(coefficients):
-        if np.imag(root) <= 0:
-            continue
-        hz = abs(np.angle(root)) * ANALYSIS_RATE / (2.0 * np.pi)
-        bandwidth = -np.log(max(abs(root), 1e-9)) * ANALYSIS_RATE / np.pi
-        if LOW_HZ <= hz <= HIGH_HZ and bandwidth < MAX_BANDWIDTH_HZ:
-            found.append((hz, bandwidth))
-
-    if len(found) < count:
-        # The strict bandwidth is what keeps a harmonic from being taken for
-        # a formant, but on a real rendered voice it sometimes leaves only
-        # one pole - measured on Miku V4: six of thirty-four windows.  A
-        # second look with a looser limit is better than reporting a vowel
-        # with no F2 at all; the alternative was F1 copied into F2, which
-        # opened a category of its own.
+    def _found(coefficients, strict):
+        out = []
         for root in np.roots(coefficients):
             if np.imag(root) <= 0:
                 continue
             hz = abs(np.angle(root)) * ANALYSIS_RATE / (2.0 * np.pi)
             bandwidth = -np.log(max(abs(root), 1e-9)) * ANALYSIS_RATE / np.pi
-            if (LOW_HZ <= hz <= HIGH_HZ
-                    and MAX_BANDWIDTH_HZ <= bandwidth < 700.0):
-                found.append((hz, bandwidth))
+            if strict:
+                ok = (LOW_HZ <= hz <= HIGH_HZ
+                      and bandwidth < MAX_BANDWIDTH_HZ)
+            else:
+                ok = (LOW_HZ <= hz <= HIGH_HZ
+                      and MAX_BANDWIDTH_HZ <= bandwidth < 700.0)
+            if ok:
+                out.append((hz, bandwidth))
+        return out
+
+    coefficients = _lpc(data, base_order)
+    if coefficients is None:
+        return []
+    found = _found(coefficients, True)
+    if len(found) < count:
+        # Very low formants can lose their lowest narrow pole under quiet
+        # room noise; a slightly higher-order fit recovers it before the
+        # looser-bandwidth fallback is used.
+        extra = _lpc(data, base_order + 4)
+        extra_found = _found(extra, True) if extra is not None else []
+        recovered_low = (
+            len(extra_found) >= count
+            and (not found
+                 or min(item[0] for item in extra_found)
+                 < 0.75 * found[0][0]))
+        if recovered_low:
+            found = extra_found
+        else:
+            # The strict bandwidth is what keeps a harmonic from being taken
+            # for a formant, but on a real rendered voice it sometimes leaves
+            # only one pole - measured on Miku V4: six of thirty-four windows.
+            # A second look with a looser limit is better than reporting a
+            # vowel with no F2 at all; the alternative was F1 copied into F2,
+            # which opened a category of its own.
+            found.extend(_found(coefficients, False))
 
     found.sort(key=lambda item: item[0])
     return [(round(hz, 1), round(bandwidth, 1))

@@ -671,6 +671,21 @@ def test_the_formants_of_a_synthetic_vowel_are_found():
     assert abs(high - 2200) < 300
 
 
+def test_low_formant_vowel_keeps_formants_under_room_noise():
+    from core import formants
+    from core.habitat import _vowel
+    clean = (np.clip(_vowel(130.0, 560.0, 300), -1.0, 1.0)
+             * 32767.0).astype("<i2")
+    noisy = (clean.astype(float)
+             + np.random.default_rng(0).normal(0.0, 0.006 * 32767.0,
+                                               len(clean))).astype("<i2")
+    found = formants.estimate(noisy, RATE, count=2)
+    assert len(found) == 2
+    low, high = found[0][0], found[1][0]
+    assert 120.0 < low < 240.0
+    assert 500.0 < high < 630.0
+
+
 def test_two_vowels_with_the_same_brightness_are_told_apart():
     """
     The failure that started this: /u/-like and /a/-like merged.  Their band
@@ -1587,6 +1602,9 @@ def test_drift_report_is_a_read_only_repair_signal():
     assert (0, 2, 1.0) in [tuple(row) for row in report["near_duplicates"]]
     assert report["invalid_motor"] == [0]
     assert report["unrenderable_units"] == []
+    assert report["neural_self"]["units"] == 3
+    assert report["neural_self"]["supported"] + len(
+        report["neural_self"]["unsupported"]) == 3
     assert words.state() == before
     repaired = words.repair_drift()
     assert repaired == 1
@@ -1663,3 +1681,92 @@ def test_unknown_scene_corrections_rebind_after_three_consistent_replies():
     words.expect_understanding("cup", [1], now=16.0)
     assert words.acknowledge_hearing("any", now=17.0, units=[1]) is True
     assert words.social_confirmed == 1
+
+
+def test_neural_self_ear_targets_are_isolated_and_keep_templates():
+    words = Words()
+    words.observe(vowel(700, 1200), RATE, "cup")
+    unit = 0
+    template_before = words.templates[unit].copy()
+    vector = list(words.templates[unit])
+    pcm = (np.clip(vowel(700, 1200), -1.0, 1.0) * 32767).astype("<i2")
+    words.expect_self(700.0, 1200.0, now=10.0, window=5.0, ear="default")
+    words.expect_self(700.0, 1200.0, now=10.0, window=5.0, ear="neural")
+    assert words._expected_ears == ["default", "neural"]
+    # Explicit neural mode consumes only the neural target; the default
+    # target stays armed for the default ear.
+    words.neural_profile = lambda samples, rate: vector
+    assert words.consume_self_audio(pcm, RATE, now=11.0, ear="neural") == 1
+    assert words._expected_ears == ["default"]
+    assert np.array_equal(words.templates[unit], template_before)
+    # Default ear does not match the neural tail or the neural target mode.
+    assert words._matches_recent_self(vector, 0.10, 11.1, ear="neural") is True
+    assert words._matches_recent_self(vector, 0.10, 11.1, ear="default") is False
+    assert words.consume_self_audio(pcm, RATE, now=11.2, ear="default") == 1
+    assert words._expected == [] and words._expected_ears == []
+    assert np.array_equal(words.templates[unit], template_before)
+    # Even the direct neural self-heard path must not drift templates.
+    words.expect_self(700.0, 1200.0, now=12.0, window=5.0, ear="neural")
+    assert words._self_heard(vector, 12.1, ear="neural") is True
+    assert np.array_equal(words.templates[unit], template_before)
+
+
+def test_auto_self_audio_routes_neural_targets_and_default_unchanged():
+    words = Words()
+    words.observe(vowel(700, 1200), RATE, "cup")
+    unit = 0
+    vector = list(words.templates[unit])
+    template_before = words.templates[unit].copy()
+    pcm = (np.clip(vowel(700, 1200), -1.0, 1.0) * 32767).astype("<i2")
+    words.expect_self(700.0, 1200.0, now=10.0, window=5.0, ear="neural")
+    words.neural_profile = lambda samples, rate: vector
+    assert words.consume_self_audio_auto(pcm, RATE, now=10.5) == 1
+    assert words._expected == []
+    assert np.array_equal(words.templates[unit], template_before)
+    # Default-only state still takes the original source-filter path.
+    words.expect_self(700.0, 1200.0, now=11.0, window=5.0)
+    assert words.consume_self_audio_auto(pcm, RATE, now=11.5) == 1
+    assert words._expected == []
+
+
+def test_neural_guard_report_and_default_ear_fallback_for_drifted_target():
+    from core import formants
+
+    words = Words()
+    words.observe(vowel(700, 1200), RATE, "cup")
+    unit = 0
+    template_before = words.templates[unit].copy()
+    pcm = (np.clip(vowel(1050.6, 1196.2), -1.0, 1.0)
+           * 32767).astype("<i2")
+    default_vector = profile(pcm, RATE)
+    drifted_f1 = formants.hz_from_fraction(default_vector[8])
+    drifted_f2 = formants.hz_from_fraction(default_vector[9])
+    # Drift the template far outside the calibrated neural-ear envelope.
+    words.templates[unit][8] = default_vector[8]
+    words.templates[unit][9] = default_vector[9]
+    template_before = words.templates[unit].copy()
+    guard = words.neural_self_guard()
+    assert guard["units"] == 1
+    assert guard["supported"] == 0
+    assert guard["unsupported"][0]["unit"] == unit
+    assert words.drift_report()["neural_self"] == guard
+    assert not words._neural_supported(drifted_f1, drifted_f2)
+    assert words._neural_supported(700.0, 1200.0)
+    # Neural profile misses the out-of-envelope target; fallback to the
+    # default ear still consumes it and leaves the template unchanged.
+    wrong = [0.1] * 8 + [formants.erb_fraction(1036.7),
+                         formants.erb_fraction(2426.5)]
+    words.neural_profile = lambda samples, rate: wrong
+    words.expect_self(drifted_f1, drifted_f2, now=10.0, window=5.0,
+                      ear="neural")
+    assert words.consume_self_audio(pcm, RATE, now=10.5, ear="neural") == 1
+    assert words._expected == []
+    assert np.array_equal(words.templates[unit], template_before)
+    # Supported neural targets never use the default-ear fallback.
+    words.observe(vowel(300, 2200), RATE, "table")
+    words.expect_self(700.0, 1200.0, now=20.0, window=5.0, ear="neural")
+    pcm_supported = (np.clip(vowel(700, 1200), -1.0, 1.0)
+                     * 32767).astype("<i2")
+    assert words.consume_self_audio(pcm_supported, RATE, now=20.5,
+                                    ear="neural") == 0
+    assert len(words._expected) == 1

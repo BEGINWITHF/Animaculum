@@ -1005,6 +1005,13 @@ TEACHER_POINT_HOLD_S = 6.0
 # caregiver for this long before retrying the network (OPEN-69).
 # # ASSUMPTION (engineering): 30 s backoff, not a measured teacher trait.
 TEACHER_FAILURE_BACKOFF_S = 30.0
+# Local model guard misses normally fall back to the scripted caregiver
+# without a full network backoff, so one mistaken reply does not cost 30 s.
+# A room that keeps triggering the same guard (e.g. a model repeatedly naming
+# an OFF screen) wastes slow model calls; after this many consecutive guard
+# misses, apply the same 30 s backoff before trying the model again.
+# # ASSUMPTION (engineering): 3 consecutive guard misses.
+TEACHER_GUARD_STREAK_LIMIT = 3
 # Scripts that do not put spaces between words cannot be split by whitespace
 # in the teacher guard.  A short token is allowed unchanged; a long run in
 # such a script is refused (fallback to the scripted caregiver) instead of

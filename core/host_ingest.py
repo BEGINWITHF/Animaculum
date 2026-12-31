@@ -338,7 +338,8 @@ class HostIngest:
         if words is not None and what:
             heard_now = time.time()
             own = False
-            consume_audio = getattr(words, "consume_self_audio", None)
+            consume_audio = (getattr(words, "consume_self_audio_auto", None)
+                             or getattr(words, "consume_self_audio", None))
             if consume_audio is not None:
                 try:
                     own = bool(consume_audio(samples, rate, now=heard_now))

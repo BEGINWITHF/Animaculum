@@ -604,3 +604,45 @@ def test_a_stale_look_no_longer_counts_as_looking_at_the_screen():
     habitat._last_look["tv"] = habitat.time - 0.1
     observation = habitat.teacher_observation()
     assert observation["bot"]["looking_at"] == "tv"
+
+
+def test_local_teacher_repeated_guard_misses_pause_after_streak():
+    from core import parameters as P
+    from core.teacher import LocalTeacher
+
+    calls = []
+
+    class LocalResponse:
+        status_code = 200
+
+        def __init__(self, content):
+            self._content = content
+
+        def json(self):
+            return {"message": {"role": "assistant",
+                                "content": self._content}}
+
+    def post(endpoint, payload, timeout):
+        calls.append(payload)
+        return LocalResponse('{"action":"say","target":"tv","text":"ball"}')
+
+    teacher = LocalTeacher(post=post)
+    obs = {"time": 0.0,
+           "bot": {"looking_at": "tv", "vocalizing": False},
+           "tv": {"on": False, "word": "ball"},
+           "phone": {"on": True, "word": "outside"}}
+    # First two guard misses still try the model on the next turn.
+    for t in (0.0, 1.0):
+        teacher.act({**obs, "time": t})
+    assert len(calls) == 2 and teacher.cooldown_skips == 0
+    # Third consecutive guard miss enters the 30 s backoff; fallback keeps
+    # teaching but no slow model request is made inside the window.
+    teacher.act({**obs, "time": 2.0})
+    assert len(calls) == 3
+    teacher.act({**obs, "time": 3.0})
+    assert len(calls) == 3
+    assert teacher.cooldown_skips == 1
+    later = 2.0 + P.TEACHER_FAILURE_BACKOFF_S + 1.0
+    teacher.act({**obs, "time": later})
+    assert len(calls) == 4
+    assert teacher._guard_streak == 1  # retried model missed again on retry

@@ -300,13 +300,23 @@ class DeepSeekTeacher:
                 raise ValueError("guard: %s" % rejection)
             self.last_error = None
             self._retry_after = None
+            if hasattr(self, "_guard_streak"):
+                self._guard_streak = 0
             return action
         except Exception as exc:          # noqa: BLE001 - a teacher must not stop the room
             from core import parameters as P
             self.failures += 1
             self.last_error = "%s: %s" % (type(exc).__name__, exc)
-            guard_miss = (str(exc).startswith("guard:")
+            guard_reject = str(exc).startswith("guard:")
+            guard_miss = (guard_reject
                           and not getattr(self, "backoff_on_guard", True))
+            if guard_miss:
+                streak = int(getattr(self, "_guard_streak", 0)) + 1
+                self._guard_streak = streak
+                limit = int(getattr(self, "guard_failure_streak_limit", 0) or 0)
+                if limit and streak >= limit:
+                    self._guard_streak = 0
+                    guard_miss = False
             if not guard_miss:
                 self._retry_after = now_value + float(
                     P.TEACHER_FAILURE_BACKOFF_S)
@@ -345,6 +355,9 @@ class LocalTeacher(DeepSeekTeacher):
             temperature=temperature)
         self.think = bool(think)
         self.max_tokens = max(16, int(max_tokens))
+        self._guard_streak = 0
+        from core import parameters as _P
+        self.guard_failure_streak_limit = int(_P.TEACHER_GUARD_STREAK_LIMIT)
 
     class _Response:
         def __init__(self, status_code, body):

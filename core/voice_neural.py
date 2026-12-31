@@ -286,13 +286,47 @@ def utterance_to_feature_frames(segments, identity="young",
     return frames.astype(np.float32)
 
 
-def _apply_trailing_release(frames, max_frames=12):
+def _apply_leading_attack(frames, max_frames=20):
+    """Ramp the voiced onset up across leading pause frames.
+
+    An abrupt jump from silence (-40 dB / unvoiced) into a loud voiced frame
+    makes the neural generator ring/beat for the first ~80 ms (heard as an
+    opening tremble).  Use leading pause frames when present to glide
+    energy in with a raised-cosine shape while keeping F0/formants steady.
+    """
+    arr = np.asarray(frames, dtype=np.float32).copy()
+    if arr.ndim != 2 or arr.shape[0] < 2:
+        return arr
+    active = arr[:, 7] > 0.5
+    if not active.any():
+        return arr
+    indices = np.where(active)[0]
+    first_active = int(indices[0])
+    leading = first_active
+    if leading <= 0:
+        return arr
+    ramp_n = min(leading, max(1, int(max_frames)))
+    first = arr[first_active].copy()
+    for k in range(ramp_n):
+        idx = first_active - ramp_n + k
+        frac = (k + 1) / float(ramp_n)
+        shape = 0.5 - 0.5 * np.cos(np.pi * frac)
+        arr[idx, 0:4] = first[0:4]
+        arr[idx, 4] = DEFAULT_TILT
+        arr[idx, 5] = first[5]
+        arr[idx, 6] = -40.0 + (first[6] + 40.0) * shape
+        arr[idx, 7] = 1.0 if shape > 0.2 else 0.0
+    return arr
+
+
+def _apply_trailing_release(frames, max_frames=20):
     """Ramp the final voiced tail down across trailing pause frames.
 
     An abrupt energy/voicing drop into a trailing pause makes the neural
-    generator ring/beat in the last syllable (heard as tail tremble).  Ramp
-    energy/centroid/tilt over up to ``max_frames`` (~140 ms) of trailing
-    silence while keeping formants/F0 steady, then hand over to silence.
+    generator ring/beat in the last syllable (heard as tail tremble).  Use a
+    raised-cosine energy ramp over up to ``max_frames`` (~230 ms) of trailing
+    pause while keeping F0/formants/tilt/centroid steady, then hand over to
+    silence.  Rendering smooths the result afterwards.
     """
     arr = np.asarray(frames, dtype=np.float32).copy()
     if arr.ndim != 2 or arr.shape[0] < 2:
@@ -307,14 +341,15 @@ def _apply_trailing_release(frames, max_frames=12):
         return arr
     ramp_n = min(trailing, max(1, int(max_frames)))
     last = arr[last_active].copy()
-    for step in range(1, ramp_n + 1):
-        idx = last_active + step
-        frac = float(step) / float(ramp_n)
+    for k in range(ramp_n):
+        idx = last_active + 1 + k
+        frac = (k + 1) / float(ramp_n)
+        shape = 0.5 - 0.5 * np.cos(np.pi * frac)
         arr[idx, 0:4] = last[0:4]
-        arr[idx, 4] = last[4] + (DEFAULT_TILT - last[4]) * frac
-        arr[idx, 5] = last[5] * (1.0 - frac)
-        arr[idx, 6] = last[6] + (-40.0 - last[6]) * frac
-        arr[idx, 7] = 1.0 if frac < 1.0 else 0.0
+        arr[idx, 4] = last[4]
+        arr[idx, 5] = last[5]
+        arr[idx, 6] = last[6] + (-40.0 - last[6]) * shape
+        arr[idx, 7] = 1.0 if k < ramp_n - 1 else 0.0
     return arr
 
 
@@ -1047,9 +1082,13 @@ class HiFiGlotVoice:
             if active.any():
                 frames[active, 4] = DEFAULT_TILT
                 frames[active, 5] = DEFAULT_CENTROID
+        # Shape both edges before the final feature smoothing so the ramps
+        # themselves are smoothed too (unsmoothed edge ramps still produced
+        # ~20-30 Hz amplitude flutter at the first/last syllable).
+        frames = _apply_leading_attack(frames)
+        frames = _apply_trailing_release(frames)
         if smooth_width and int(smooth_width) > 1:
             frames = smooth_feature_frames(frames, width=int(smooth_width))
-        frames = _apply_trailing_release(frames)
         pcm = self.render_features(frames).astype(np.float64)
         if pcm.size == 0:
             return pcm.astype(np.float32)

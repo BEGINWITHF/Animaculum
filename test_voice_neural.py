@@ -484,3 +484,24 @@ def test_trailing_pause_gets_a_smooth_release_ramp():
     assert float(release[-1, 7]) == 0.0
     differences = np.abs(np.diff(values))
     assert float(np.max(differences)) < 12.0
+
+
+def test_leading_pause_gets_a_smooth_attack_ramp():
+    voice = _ZeroNeuralVoice()
+    plan = [
+        {"kind": "pause", "ms": 300.0},
+        {"kind": "vowel", "f1": 700.0, "f2": 1200.0, "ms": 200.0},
+        {"kind": "pause", "ms": 300.0},
+    ]
+    N.HiFiGlotVoice.render_utterance(voice, plan)
+    frames = voice.frames[-1]
+    energies = frames[:, 6]
+    first_loud = int(np.where(energies > 7.0)[0][0])
+    attack = frames[:first_loud]
+    values = attack[:, 6]
+    assert np.sum((values > -39.0) & (values < 7.99)) >= 4
+    assert float(values[0]) <= -39.0
+    differences = np.abs(np.diff(values))
+    assert float(np.max(differences)) < 12.0
+    assert np.allclose(attack[-6:, 4], N.DEFAULT_TILT)
+    assert np.allclose(attack[-6:, 5], frames[first_loud, 5])
